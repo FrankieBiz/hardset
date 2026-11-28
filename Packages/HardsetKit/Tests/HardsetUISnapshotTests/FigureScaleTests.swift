@@ -77,6 +77,23 @@ struct FigureScaleTests {
     #expect(StatLedger.Item.volume(12_800, unit: .pounds).unit == "lb volume")
   }
 
+  /// The sum is of labels the lifter read off machines, so the caption says so, in words that follow
+  /// the machines' `loadType`. With no machine in the workout there is no label to name.
+  @Test func trainsMonumentCaptionSaysWhatTheLoadsAre() {
+    #expect(
+      StatLedger.Item.volume(800, unit: .pounds, loadTypes: [.unknown]).label
+        == "Sum of weight × reps, as labelled on each machine.")
+    #expect(StatLedger.Item.volume(800, unit: .pounds).label == "Sum of weight × reps.")
+    #expect(
+      StatLedger.Item.volume(800, unit: .kilograms, loadTypes: [.plateLoaded]).label
+        == "Sum of weight × reps, as the plates you added to each machine.")
+    // The caption is wording: the figure, its unit word and its role are what they were.
+    let item = StatLedger.Item.volume(800, unit: .pounds, loadTypes: [.cable])
+    #expect(item.value == "800")
+    #expect(item.unit == "lb volume")
+    #expect(StatLedger.figureRole(for: item, monument: .aside) == .monumentAside)
+  }
+
   /// The three scale roles stop at accessibility1 and every other role keeps growing, measured by
   /// rendering one figure at three settings and comparing widths.
   @Test func theScaleRolesStopGrowingAtAccessibility1() throws {

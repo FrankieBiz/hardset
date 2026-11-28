@@ -182,9 +182,15 @@ extension StatLedger.Item {
   /// is. A bare "800 lb" under a movement reads as a lift, so the unit word carries "volume" beside
   /// the figure, as History's "800 lb volume" does, and the caption says how it was worked out.
   /// The figure's size and role are the ledger's and do not change.
-  public static func volume(_ displayed: Double, unit: WeightUnit) -> StatLedger.Item {
+  ///
+  /// The caption says what the sum adds up, in words `MachineLoadType` supplies from the machines
+  /// the workout's working sets were on: loads are the machines' own labels, never a measured force
+  /// at the handle, and with no machine in the workout it says only what the figure is.
+  public static func volume(
+    _ displayed: Double, unit: WeightUnit, loadTypes: Set<MachineLoadType> = []
+  ) -> StatLedger.Item {
     StatLedger.Item(
-      label: "Weight × reps",
+      label: MachineLoadType.volumeCaption(for: loadTypes),
       value: displayed.formatted(.number.precision(.fractionLength(0))),
       unit: "\(unit.abbreviation) volume")
   }

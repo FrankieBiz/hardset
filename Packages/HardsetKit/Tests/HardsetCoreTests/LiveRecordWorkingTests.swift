@@ -88,7 +88,8 @@ struct LiveRecordWorkingTests {
     #expect(account.rule.contains("Sets above 12 reps are not estimated."))
 
     #expect(
-      account.sections.map(\.id) == ["group-live", "estimate-fed", "estimate-left", "comparison-left"])
+      account.sections.map(\.id)
+        == ["group-live", "estimate-fed", "estimate-left", "estimate-other-formulas", "comparison-left"])
 
     // One line for each record on screen, in the order the notice shows them, each naming the set it beat.
     let records = account.sections[0]
@@ -115,8 +116,15 @@ struct LiveRecordWorkingTests {
     #expect(estimateLeft.lines.allSatisfy { $0.standing == .excluded })
     #expect(estimateLeft.lines.map(\.headline).contains("50 kg × 5"))
 
+    // The estimate's other-formulas line: how far seven published formulas disagree about the set
+    // that is the figure, 100 kg × 8.
+    let otherFormulas = account.sections[3]
+    #expect(otherFormulas.heading == "This session's estimate · Other formulas")
+    #expect(otherFormulas.note?.hasPrefix("Seven published formulas give ") == true)
+    #expect(otherFormulas.lines.isEmpty)
+
     // And what the comparison was never made against, counted.
-    let left = account.sections[3]
+    let left = account.sections[4]
     #expect(left.heading == "Left out of the comparison")
     #expect(left.lines.map(\.id) == ["comparison-warmups", "comparison-elsewhere", "comparison-imported"])
     #expect(left.lines.map(\.headline) == ["2 warm-up sets", "1 set on other equipment", "1 imported set"])

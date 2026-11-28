@@ -163,8 +163,12 @@ confidence", with what it is about before it ("From another machine · Low confi
 info glyph that says it opens. The words carry the level and no hue does; see `CertaintyBadge`.
 
 An estimate derived from a formula is never High: an estimated one-rep max tops out at Moderate,
-because the research behind it finds the formula overestimating from about five reps, and only a
-measured single, which estimates nothing, is High. `StrengthMath.estimatedOneRepMax` decides this
+because the error that matters is between people and between exercises (the standard error of a
+one-rep max predicted from a 5-rep max was 2.98 kg on a chest press and 16.16 kg on a leg press) and no
+choice of formula removes it, and only a measured single, which estimates nothing, is High. The
+10-rep boundary is supported by the validation studies; Low at 11 and 12 reps and nothing above is
+Hardset's own extrapolation from them and not a cited cut. Every reps-to-failure equation also assumes
+the set went to failure, so a set stopped short understates the max. `StrengthMath.estimatedOneRepMax` decides this
 beside the figure, and every badge, record line and disclosure beside an estimate reads it from
 there. This matches the Volume ladder, which never exceeds Moderate either.
 
@@ -622,8 +626,10 @@ Selection rows, the unit switch and pickers stay silent.
   as a length and never as a clock face ("2 min", "1 h 44 min", nothing under a minute, so "1:44" is
   never read as an hour and forty-four minutes; History says it the same way), a
   chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb volume"
-  beside the figure, as History says "800 lb volume", and "Weight × reps" under it, so a bare "800 lb"
-  is never read as a lift:
+  beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as labelled on
+  each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines the working sets
+  were on, and say only "Sum of weight × reps" when none was on a machine), so a bare "800 lb"
+  is never read as a lift or as a force measured at a handle:
   the subject of this screen is starting a workout, so the number sits beside the action and does not outrank it)
   over a `StatLedger` of working sets and reps at `figureXL`, and the movements in `label` and
   `chalkDim`. With no volume, as in a bodyweight session, there is no monument and the ledger is
@@ -773,7 +779,13 @@ Selection rows, the unit switch and pickers stay silent.
   line as imported history, an imported series has a working of its own and says what its records were
   compared with, and a movement a workout import created is marked as one on the lines that count it. Its
   confidence is whatever the estimator gives, and the account states the ladder from the estimator itself,
-  so a formula's figure never reads higher than Moderate. A correction to a finished set shows in the
+  so a formula's figure never reads higher than Moderate. A machine's estimated max says it is on that machine's
+  scale, and Train's volume says its loads are as labelled on each machine, in words that follow the machine's
+  `loadType` (`MachineLoadType`, wording only; `unknown`, which every machine is today, still says what the
+  number is). An estimated max in the 2 to 12 rep range also carries one "Other formulas" line, "Seven
+  published formulas give 112.5–119 kg", computed by `StrengthMath.formulaRange` from the figure's own load
+  and reps and labelled as disagreement between formulas and not as the estimate's error; it is a sentence
+  and not a band, and it leaves the figure alone. A correction to a finished set shows in the
   working as it shows in the figure: a receipt's records are derived from the receipt as it is read now,
   found again by the set's id, and a chart's from the history as it is read now, so neither explains a
   record or an estimate from the figures before the correction. It adds no token and no motion.

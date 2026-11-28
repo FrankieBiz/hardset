@@ -269,6 +269,8 @@ public nonisolated struct ProgressionStore: Sendable {
     let names: [MachineID: String]
     /// Each machine's real load step, so a record on a 5 kg stack needs a genuine 5 kg.
     let increments: [MachineID: Double]
+    /// Each machine's `loadType`, for the words that say what a labelled load is.
+    let loadTypes: [MachineID: MachineLoadType]
     let estimatesOneRepMax: Bool
     let assumesAddedLoad: Bool
     let requiresMachineIdentity: Bool
@@ -289,6 +291,7 @@ public nonisolated struct ProgressionStore: Sendable {
     let machines = try readMachines(ids, in: db)
     return HistoryInputs(
       samples: samples, warmups: warmups, names: machines.names, increments: machines.increments,
+      loadTypes: machines.loadTypes,
       estimatesOneRepMax: estimates,
       assumesAddedLoad: knownModality == nil,
       requiresMachineIdentity: knownModality == .machine || knownModality == .cable
@@ -319,7 +322,8 @@ public nonisolated struct ProgressionStore: Sendable {
       assumesAddedLoad: inputs.assumesAddedLoad,
       requiresMachineIdentity: inputs.requiresMachineIdentity,
       recordSessionIDs: recordSessions, bestAtWeight: ledgers,
-      samples: inputs.samples, warmupSamples: inputs.warmups, incrementsKg: inputs.increments
+      samples: inputs.samples, warmupSamples: inputs.warmups, incrementsKg: inputs.increments,
+      loadTypes: inputs.loadTypes
     )
   }
 
@@ -372,20 +376,23 @@ public nonisolated struct ProgressionStore: Sendable {
     try readMachines(ids, in: db).names
   }
 
-  /// Names and real load steps for the given machines, from a single query.
+  /// Names, real load steps and load types for the given machines, from a single query.
   private static func readMachines(_ ids: [MachineID], in db: Database) throws
-    -> (names: [MachineID: String], increments: [MachineID: Double])
+    -> (names: [MachineID: String], increments: [MachineID: Double],
+      loadTypes: [MachineID: MachineLoadType])
   {
-    guard !ids.isEmpty else { return ([:], [:]) }
+    guard !ids.isEmpty else { return ([:], [:], [:]) }
     let raws = ids.map(\.rawValue)
     var names: [MachineID: String] = [:]
     var increments: [MachineID: Double] = [:]
+    var loadTypes: [MachineID: MachineLoadType] = [:]
     for row in try Machine.where({ $0.id.in(raws) }).fetchAll(db) {
       let id = MachineID(rawValue: row.id)
       names[id] = row.name
       if let step = row.stackIncrementKg { increments[id] = step }
+      loadTypes[id] = MachineLoadType(storedValue: row.loadType)
     }
-    return (names, increments)
+    return (names, increments, loadTypes)
   }
 }
 
@@ -414,6 +421,9 @@ public nonisolated struct ProgressionHistory: Hashable, Sendable {
   /// Each machine's real load step, as the record replay was given it, so the account of a record
   /// states the margin that was applied.
   public let incrementsKg: [MachineID: Double]
+  /// Each machine's `loadType`, for the words that say what a labelled load is. A machine missing
+  /// from it reads as `.unknown`. Wording only.
+  public let loadTypes: [MachineID: MachineLoadType]
 
   public init(
     series: [ProgressionSeries],
@@ -426,7 +436,8 @@ public nonisolated struct ProgressionHistory: Hashable, Sendable {
     bestAtWeight: [ProgressionKey: [BestAtWeight]] = [:],
     samples: [ProgressionSample] = [],
     warmupSamples: [ProgressionSample] = [],
-    incrementsKg: [MachineID: Double] = [:]
+    incrementsKg: [MachineID: Double] = [:],
+    loadTypes: [MachineID: MachineLoadType] = [:]
   ) {
     self.series = series
     self.machineChanges = machineChanges
@@ -439,12 +450,18 @@ public nonisolated struct ProgressionHistory: Hashable, Sendable {
     self.samples = samples
     self.warmupSamples = warmupSamples
     self.incrementsKg = incrementsKg
+    self.loadTypes = loadTypes
   }
 
   /// The load step the record replay used for a series: its machine's own, or `nil` when it has
   /// none saved, where the detector assumes one 5 lb plate.
   public func incrementKg(for key: ProgressionKey) -> Double? {
     key.machineID.flatMap { incrementsKg[$0] }
+  }
+
+  /// How a series' machine produces its labelled load, for the words about its scale.
+  public func loadType(for key: ProgressionKey) -> MachineLoadType {
+    key.machineID.flatMap { loadTypes[$0] } ?? .unknown
   }
 
   /// Label for a series. Free-weight work and a deleted machine are named rather than blank.
@@ -470,6 +487,9 @@ public nonisolated struct SessionSummary: Hashable, Sendable, Identifiable {
   /// Written by a workout import, so History can tag it. The receipt already reads the same marker
   /// from the session's notes; this puts the word where the workout is listed.
   public let isImported: Bool
+  /// The load types of the machines the working sets were done on, for the words under the volume
+  /// that say what a labelled load is. Empty when no working set was on a machine.
+  public let loadTypes: Set<MachineLoadType>
 
   public init(
     id: SessionID,
@@ -477,7 +497,8 @@ public nonisolated struct SessionSummary: Hashable, Sendable, Identifiable {
     timeline: SessionTimeline,
     exerciseNames: [String],
     volume: SessionVolume,
-    isImported: Bool = false
+    isImported: Bool = false,
+    loadTypes: Set<MachineLoadType> = []
   ) {
     self.id = id
     self.title = title
@@ -485,6 +506,7 @@ public nonisolated struct SessionSummary: Hashable, Sendable, Identifiable {
     self.exerciseNames = exerciseNames
     self.volume = volume
     self.isImported = isImported
+    self.loadTypes = loadTypes
   }
 
   /// A session recorded as implausibly long is quarantined rather than displayed as an
@@ -591,6 +613,15 @@ public nonisolated struct HistoryStore: Sendable {
 
     let setsBySession = Dictionary(grouping: sets, by: \.sessionID)
 
+    // One read of the machines the working sets were done on, for the words under each volume.
+    let machineIDs = Array(Set(sets.filter { !$0.isWarmup }.compactMap(\.machineID)))
+    let loadTypes = machineIDs.isEmpty
+      ? [:]
+      : try Machine
+        .where { $0.id.in(machineIDs) }
+        .fetchAll(db)
+        .reduce(into: [UUID: MachineLoadType]()) { $0[$1.id] = MachineLoadType(storedValue: $1.loadType) }
+
     return sessions.map { session in
       let own = setsBySession[session.id] ?? []
       var seen = Set<UUID>()
@@ -606,7 +637,11 @@ public nonisolated struct HistoryStore: Sendable {
         exerciseNames: ordered,
         volume: Self.volume(of: own),
         // The same marker the receipt withholds its scorecard and records on.
-        isImported: session.notes.hasPrefix("Imported from ")
+        isImported: session.notes.hasPrefix("Imported from "),
+        // A working set whose machine row is gone has no load type to read, and reads as unknown.
+        loadTypes: Set(own.filter { !$0.isWarmup }.compactMap { set in
+          set.machineID.map { loadTypes[$0] ?? .unknown }
+        })
       )
     }
   }

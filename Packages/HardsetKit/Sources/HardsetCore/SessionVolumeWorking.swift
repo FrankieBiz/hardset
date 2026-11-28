@@ -22,6 +22,9 @@ public struct SessionVolumeWorking: Hashable, Sendable {
     public let weightKg: Double
     public let reps: Int
     public let isWarmup: Bool
+    /// How the machine's labelled load is produced, or `nil` when the set had no machine. Wording
+    /// only: volume is the same sum whatever it is.
+    public let loadType: MachineLoadType?
 
     /// What the set adds to volume: weight × reps, and nothing for a warm-up.
     public var volumeKg: Double { isWarmup ? 0 : weightKg * Double(reps) }
@@ -54,17 +57,28 @@ public struct SessionVolumeWorking: Hashable, Sendable {
       entries: lines.enumerated().map { offset, line in
         Entry(
           id: offset, exerciseName: line.exerciseName, equipment: line.equipmentLabel,
-          weightKg: line.weightKg, reps: line.reps, isWarmup: line.isWarmup)
+          weightKg: line.weightKg, reps: line.reps, isWarmup: line.isWarmup,
+          loadType: line.machineLoadType)
       })
   }
 
   // MARK: - Words
 
-  static func rule(format: WorkedFromFormat) -> String {
+  /// The load types of the machines the working sets were done on. Empty when none was on a machine.
+  var loadTypes: Set<MachineLoadType> {
+    Set(entries.filter { !$0.isWarmup }.compactMap(\.loadType))
+  }
+
+  /// - Parameter loadTypes: The machines' load types, which say what a labelled load is. With none,
+  ///   no set was on a machine and there is no label to caution about.
+  static func rule(format: WorkedFromFormat, loadTypes: Set<MachineLoadType> = []) -> String {
     let nearest = format.unit == .kilograms ? "kilogram" : "pound"
-    return "Volume is the sum of weight × reps over the working sets of the workout. Warm-ups are left "
+    let base = "Volume is the sum of weight × reps over the working sets of the workout. Warm-ups are left "
       + "out, and a set with no load adds nothing to it. It is a sum of what you logged, so it carries "
       + "no confidence rating. It is shown to the nearest \(nearest); each line below is exact."
+    guard !loadTypes.isEmpty else { return base }
+    let common = MachineLoadType.common(of: loadTypes)
+    return base + " Each load is taken \(common.loadBasis). " + common.handleCaveat
   }
 
   /// The volume as the Train screen writes it: whole units, no grouping surprises.
@@ -123,7 +137,8 @@ public struct SessionVolumeWorking: Hashable, Sendable {
     return WorkedFromAccount(
       title: "Volume", figure: figure,
       figureCaption: "\(title) · counted from sets you logged, not estimated",
-      ruleHeading: "How volume is summed", rule: Self.rule(format: format), sections: sections,
+      ruleHeading: "How volume is summed", rule: Self.rule(format: format, loadTypes: loadTypes),
+      sections: sections,
       spoken: "Volume, \(figure), \(title), counted from sets you logged, not estimated. "
         + "\(working.count == 1 ? "1 working set" : "\(working.count) working sets"), "
         + "\(summary.reps == 1 ? "1 rep" : "\(summary.reps) reps"). \(leftSentence)")

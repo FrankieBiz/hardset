@@ -732,7 +732,7 @@ public struct HardsetRootView: View {
         // The monument is a number the lifter cannot be asked to take on trust, so it opens the sets
         // it was summed from. Its own control beneath the block's button, never inside it, so a tap
         // here explains the figure and a tap anywhere above opens the receipt.
-        if ledgerItems(lastWorkout.volume).volume != nil {
+        if ledgerItems(lastWorkout).volume != nil {
           WorkedFromButton("Worked from", style: .inline) { showVolumeWorking(for: lastWorkout) }
             .accessibilityLabel("Worked from, volume")
             .accessibilityHint("Shows the sets this volume was summed from")
@@ -846,7 +846,7 @@ public struct HardsetRootView: View {
         // outranked the Start button would make it harder to use. The counts sit under it at 44 pt.
         // With no volume, as in a bodyweight session, there is nothing honest to lead with and the
         // counts are the ledger.
-        let ledger = ledgerItems(summary.volume)
+        let ledger = ledgerItems(summary)
         StatLedger(ledger.counts, monument: ledger.volume, monumentKind: .aside)
       }
 
@@ -874,8 +874,9 @@ public struct HardsetRootView: View {
   /// Volume is left out when it rounds to zero rather than shown as "0 kg": bodyweight work has
   /// real sets and reps and no added load, and a zero there reads as a session that did nothing.
   private func ledgerItems(
-    _ volume: SessionVolume
+    _ summary: SessionSummary
   ) -> (counts: [StatLedger.Item], volume: StatLedger.Item?) {
+    let volume = summary.volume
     let counts: [StatLedger.Item] = [
       StatLedger.Item(
         label: volume.workingSets == 1 ? "Working set" : "Working sets",
@@ -885,7 +886,7 @@ public struct HardsetRootView: View {
     ]
     let displayed = unit.fromKilograms(volume.volumeKg).rounded()
     guard displayed > 0 else { return (counts, nil) }
-    return (counts, StatLedger.Item.volume(displayed, unit: unit))
+    return (counts, StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes))
   }
 
   /// "Thursday 5 November", with the year added only when it is not this year, so an old session
