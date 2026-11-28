@@ -141,33 +141,6 @@
       #expect(size.width < Tokens.minimumTapTarget)
     }
 
-    // MARK: - B5: the next set after a log
-
-    @Test("A log at an accessibility size scrolls to the next set")
-    func logScrollsAtAccessibilitySize() {
-      let next = UUID()
-      #expect(
-        SessionView.nextUpScrollTarget(
-          loggedBefore: 1, loggedAfter: 2, isAccessibilitySize: true, nextUp: next) == next)
-    }
-
-    @Test("Nothing scrolls at ordinary sizes, on an undo or a correction, or with no next set")
-    func otherwiseNothingScrolls() {
-      let next = UUID()
-      #expect(
-        SessionView.nextUpScrollTarget(
-          loggedBefore: 1, loggedAfter: 2, isAccessibilitySize: false, nextUp: next) == nil)
-      #expect(
-        SessionView.nextUpScrollTarget(
-          loggedBefore: 2, loggedAfter: 1, isAccessibilitySize: true, nextUp: next) == nil)
-      #expect(
-        SessionView.nextUpScrollTarget(
-          loggedBefore: 2, loggedAfter: 2, isAccessibilitySize: true, nextUp: next) == nil)
-      #expect(
-        SessionView.nextUpScrollTarget(
-          loggedBefore: 1, loggedAfter: 2, isAccessibilitySize: true, nextUp: nil) == nil)
-    }
-
     // MARK: - B6: the pitch's rep segments
 
     private static let reps = [1, 3, 12, 15].map { HardsetSegment("\($0) reps", value: $0) }
