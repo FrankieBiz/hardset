@@ -225,10 +225,12 @@ struct WorkoutReceiptScreen: View {
             WorkedFromSheet(account: presentation.account)
               .hardsetSheet()
           }
-          .confirmationDialog(
+          // An alert and not a confirmation dialog: inside a sheet the dialog is drawn as a popover
+          // anchored near the top of the receipt, and a popover has no Cancel button, so the only way
+          // out was a tap outside it. An alert always carries Cancel in the accessibility tree.
+          .alert(
             "Delete this set?",
             isPresented: Binding(get: { pendingSet != nil }, set: { if !$0 { pendingSet = nil } }),
-            titleVisibility: .visible,
             presenting: pendingSet
           ) { line in
             Button("Delete set", role: .destructive) { Task { await deleteSet(line) } }

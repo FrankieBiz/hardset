@@ -151,6 +151,11 @@ public struct WeeklyVolumeScreen: View {
             // screen while the new read runs.
             historySnapshot = SnapshotLoader()
             presented = .muscleHistory
+            // Started here as well as by the sheet's own task: a UI run saw the sheet open on its
+            // development-build note and never publish a read, so the read no longer depends on the
+            // presented sheet's task alone. The sheet's task reads again, which cancels this one.
+            NSLog("MHDIAG action starts read")
+            Task { await loadHistory() }
           } label: {
             HStack(spacing: Tokens.Spacing.snug) {
               Text(MuscleHistoryCopy.title)
@@ -250,6 +255,7 @@ public struct WeeklyVolumeScreen: View {
       // value means the first opening and every later transition take one path, and a gate that
       // does not change never reads twice.
       .task(id: lifetime.gate) {
+        NSLog("MHDIAG task fired gate=\(lifetime.gate)")
         guard lifetime.gate == .content else { return }
         await loadHistory()
       }
@@ -330,11 +336,13 @@ public struct WeeklyVolumeScreen: View {
   /// or restore opens it after the sheet is already up. Safe to re-run: the retry the failure state
   /// offers calls it a second time against the same store.
   private func loadHistory() async {
+    NSLog("MHDIAG loadHistory begin")
     let store = historyStore
     let openedAt = now()
     await historySnapshot.load {
       try await store.load(endingAt: openedAt)
     }
+    NSLog("MHDIAG loadHistory end value=\(historySnapshot.value != nil) failed=\(historySnapshot.loadFailed) cancelled=\(Task.isCancelled)")
   }
 }
 
