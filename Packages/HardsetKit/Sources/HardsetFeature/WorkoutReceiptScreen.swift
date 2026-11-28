@@ -533,10 +533,11 @@ struct WorkoutReceiptScreen: View {
       }
       .buttonStyle(HardsetButtonStyle(.destructive))
       .disabled(isDeleting)
-      .confirmationDialog(
+      // An alert for the reason the set deletion above is one: a confirmation dialog inside a sheet is
+      // drawn as a popover with no Cancel row, so its only way out was a tap outside it.
+      .alert(
         "Delete this workout?",
         isPresented: $isConfirmingWorkoutDeletion,
-        titleVisibility: .visible,
         presenting: receipt
       ) { receipt in
         Button("Delete workout", role: .destructive) { Task { await deleteWorkout() } }

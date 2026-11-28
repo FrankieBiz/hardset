@@ -896,26 +896,39 @@ final class AppScreensUITests: XCTestCase {
       return
     }
     capture(app, "59b-receipt-remove-confirm")
-    // On a phone the dialog is drawn as a popover anchored near the top of the receipt, and a popover
-    // has no Cancel button: the way out is a tap outside it (run 46162292237, 59b-receipt-remove-confirm).
+    // The confirmation is an alert, so Cancel is in the accessibility tree. As a confirmation dialog
+    // inside this sheet it was a popover with no Cancel row (run 46162292237, 59b).
     let cancelDelete = app.buttons["Cancel"]
-    let popoverDismiss = app.otherElements["PopoverDismissRegion"]
-    if cancelDelete.waitForExistence(timeout: 2) {
-      cancelDelete.tap()
-    } else if popoverDismiss.exists {
-      note("Remove a set: the 'Delete this set?' confirmation is a popover with no Cancel button; dismissed by tapping outside it.")
-      popoverDismiss.tap()
-    } else {
-      note("Remove a set: the confirmation has no Cancel button and no dismiss region; dismissed by a tap in the right margin.")
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.6)).tap()
+    guard cancelDelete.waitForExistence(timeout: 5) else {
+      XCTFail("'Delete this set?' offered no Cancel")
+      return
     }
+    cancelDelete.tap()
     XCTAssertTrue(waitUntilGone(confirmDelete), "Cancel closes the confirmation")
     XCTAssertTrue(
       app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete set,'")).firstMatch.exists,
       "Cancelling must leave the set where it was")
 
-    // The first Done ends the mode; the second closes the receipt.
+    // The first Done ends the mode. The workout's own deletion is read next, from the bottom of the
+    // receipt, and cancelled: it is the same kind of confirmation as the set's.
     tapDone(app, in: "Workout receipt")
+    let deleteWorkout = app.buttons["Delete workout"]
+    if scrollUntilHittable(deleteWorkout, in: app, maxSwipes: 8) {
+      deleteWorkout.tap()
+      let cancelWorkout = app.buttons["Cancel"]
+      if cancelWorkout.waitForExistence(timeout: 5) {
+        capture(app, "59c-receipt-delete-workout-confirm")
+        cancelWorkout.tap()
+        XCTAssertTrue(waitUntilGone(cancelWorkout), "Cancel closes the confirmation")
+      } else {
+        capture(app, "59c-receipt-delete-workout-confirm")
+        XCTFail("'Delete this workout?' offered no Cancel")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.6)).tap()
+      }
+    } else {
+      XCTFail("The receipt did not offer 'Delete workout'")
+    }
+    // The second Done closes the receipt.
     tapDone(app, in: "Workout receipt")
     XCTAssertTrue(
       waitUntilGone(app.navigationBars["Workout receipt"]), "Done closes the receipt")
