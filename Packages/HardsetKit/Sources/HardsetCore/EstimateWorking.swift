@@ -67,6 +67,11 @@ public struct EstimateWorking: Hashable, Sendable {
   public let entries: [Entry]
   /// Sets in other sessions on other equipment or in imported history, never mixed into this line.
   public let setsOnOtherSeries: Int
+  /// How the machine's labelled load is produced, from `machines.loadType`, for the words that say
+  /// what the figure's scale is. `nil` when the series is not a machine's: free weights, sets with
+  /// no machine recorded and imported history have no machine's scale to name. Wording only: no
+  /// arithmetic reads it.
+  public let machineLoadType: MachineLoadType?
 
   /// How many sets share the figure exactly.
   public var figureSetCount: Int { entries.filter { $0.standing == .figure }.count }
@@ -106,6 +111,7 @@ public struct EstimateWorking: Hashable, Sendable {
     warmups: [ProgressionSample] = [],
     estimatesOneRepMax: Bool,
     assumesAddedLoad: Bool = false,
+    loadType: MachineLoadType = .unknown,
     label: (ProgressionKey) -> String
   ) -> EstimateWorking? {
     func series(of sample: ProgressionSample) -> ProgressionKey {
@@ -170,7 +176,8 @@ public struct EstimateWorking: Hashable, Sendable {
       key: key, sessionID: sessionID, date: own.map(\.completedAt).min() ?? .distantPast,
       seriesLabel: seriesLabel, figureKg: winner?.value, certainty: winner?.certainty ?? .unevaluated,
       entries: entries,
-      setsOnOtherSeries: samples.filter { $0.sessionID != sessionID && !key.contains($0) }.count)
+      setsOnOtherSeries: samples.filter { $0.sessionID != sessionID && !key.contains($0) }.count,
+      machineLoadType: key.machineID != nil && !key.isImported ? loadType : nil)
   }
 
   /// The working behind a series' latest session that has an estimate: the one its legend row shows.
@@ -180,6 +187,7 @@ public struct EstimateWorking: Hashable, Sendable {
     warmups: [ProgressionSample] = [],
     estimatesOneRepMax: Bool,
     assumesAddedLoad: Bool = false,
+    loadType: MachineLoadType = .unknown,
     label: (ProgressionKey) -> String
   ) -> EstimateWorking? {
     let own = samples.filter { key.contains($0) }
@@ -199,7 +207,8 @@ public struct EstimateWorking: Hashable, Sendable {
     guard let latest else { return nil }
     return derive(
       key: key, sessionID: latest.id, samples: samples, warmups: warmups,
-      estimatesOneRepMax: estimatesOneRepMax, assumesAddedLoad: assumesAddedLoad, label: label)
+      estimatesOneRepMax: estimatesOneRepMax, assumesAddedLoad: assumesAddedLoad,
+      loadType: loadType, label: label)
   }
 
   // MARK: - Words
@@ -237,6 +246,32 @@ public struct EstimateWorking: Hashable, Sendable {
       return "\(span) is \(run.certainty.rawValue)"
     }
     return "Confidence follows the set: \(phrases.joined(separator: ", "))."
+  }
+
+  /// The figure's set, whose reps and load the other formulas are run on. When several sets tie for
+  /// the figure, the first performed.
+  private var figureEntry: Entry? { entries.first { $0.standing == .figure } }
+
+  /// "Seven published formulas give 112–119 kg." for the set that is the figure, or `nil` where the
+  /// figure is not a formula's (a measured single, or no estimate), so no line claims a spread the
+  /// figure was not made from. The load and reps are the figure's own and the range comes from
+  /// `StrengthMath.formulaRange`, so the line is computed and never typed.
+  ///
+  /// - Parameter spoken: Words for VoiceOver, "120 to 127.5 kilograms", where the screen has the
+  ///   dash and the abbreviation.
+  func otherFormulasSentence(format: WorkedFromFormat, spoken: Bool = false) -> String? {
+    guard figureKg != nil, let entry = figureEntry, !entry.isMeasuredSingle,
+      let range = StrengthMath.formulaRange(weightKg: entry.weightKg, reps: entry.reps)
+    else { return nil }
+    let count = StrengthMath.publishedFormulaNames.count
+    let words = count == 7 ? "Seven" : "\(count)"
+    let low = LoadText.estimate(range.lowerBound, in: format.unit, locale: format.locale)
+    let high = LoadText.estimate(range.upperBound, in: format.unit, locale: format.locale)
+    let unit = spoken ? format.unitSpoken : format.unit.abbreviation
+    let dash = spoken ? " to " : "–"
+    return low == high
+      ? "\(words) published formulas all give \(low) \(unit)."
+      : "\(words) published formulas give \(low)\(dash)\(high) \(unit)."
   }
 
   /// What the account says, built from this derivation and nothing else.
@@ -282,6 +317,23 @@ public struct EstimateWorking: Hashable, Sendable {
           : "Warm-ups, other machines and imported history are never mixed into this line.",
         lines: leftLines))
 
+    // Last, so the sections above keep their places. A note and no lines: this is a sentence about
+    // the figure's set, not a set that fed or missed the figure.
+    var otherFormulasSpoken = ""
+    if let sentence = otherFormulasSentence(format: format) {
+      let names = StrengthMath.publishedFormulaNames
+      let listed = names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
+      let aloud = otherFormulasSentence(format: format, spoken: true) ?? sentence
+      otherFormulasSpoken = " \(aloud) That is how far the formulas disagree, not the error of this estimate."
+      sections.append(
+        WorkedFromAccount.Section(
+          id: "other-formulas", heading: "Other formulas",
+          note: sentence + " This is disagreement between formulas, not the estimate's error, "
+            + "which comes from differences between people and between exercises. "
+            + "The same load and reps were run through \(listed). The figure above is unchanged.",
+          lines: []))
+    }
+
     let figureSet = entries.first { $0.standing == .figure }
     let origin: String
     if figureKg == nil {
@@ -297,12 +349,13 @@ public struct EstimateWorking: Hashable, Sendable {
     let counted = "\(fed.count) \(fed.count == 1 ? "set" : "sets") counted"
     let spoken =
       "Estimated one-rep max, \(figureKg.map { format.estimateSpoken($0) } ?? "no estimate"), "
-      + "\(confidence), \(seriesLabel), \(day). \(origin) \(counted), \(leftCount) left out."
+      + "\(confidence), \(seriesLabel), \(day). \(origin) \(counted), \(leftCount) left out.\(otherFormulasSpoken)"
 
     return WorkedFromAccount(
       title: "Estimated one-rep max", figure: figure,
       figureCaption: "\(confidence) · \(seriesLabel) · \(day)",
-      ruleHeading: "Formula", rule: Self.rule(format: format),
+      ruleHeading: "Formula",
+      rule: Self.rule(format: format) + (machineLoadType.map { " " + $0.estimateScaleSentence } ?? ""),
       sections: sections, spoken: spoken)
   }
 

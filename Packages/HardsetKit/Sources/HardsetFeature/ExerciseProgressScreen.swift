@@ -136,7 +136,8 @@ public struct ExerciseProgressScreen: View {
       let working = EstimateWorking.deriveLatest(
         key: key, samples: history.samples, warmups: history.warmupSamples,
         estimatesOneRepMax: history.estimatesOneRepMax,
-        assumesAddedLoad: history.assumesAddedLoad, label: history.label(for:))
+        assumesAddedLoad: history.assumesAddedLoad, loadType: history.loadType(for: key),
+        label: history.label(for:))
     else { return }
     presented = .working(WorkedFromPresentation(working.account(format: WorkedFromFormat(unit: unit))))
   }
