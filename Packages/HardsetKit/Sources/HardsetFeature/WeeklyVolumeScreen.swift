@@ -37,15 +37,8 @@ private nonisolated enum VolumeSheet: Identifiable {
 @MainActor
 public struct WeeklyVolumeScreen: View {
   @State private var snapshot = SnapshotLoader<VolumeWindow>()
-  /// Muscle history's own read, loaded for each opening of the sheet and again whenever the gate
-  /// opens it, including a purchase or restore completed while the sheet is already up. It is a
-  /// different snapshot because it covers all history, not the week the free screen is showing.
-  @State private var historySnapshot = SnapshotLoader<MuscleHistoryReading>()
   /// The sheet that is up, or `nil`. One value for both, so the screen holds one presentation.
   @State private var presented: VolumeSheet?
-  /// The working a lifter opened from inside muscle history. That sheet is itself a sheet, so this
-  /// is presented over it, from its own stack, and closing it returns to muscle history.
-  @State private var historyWorking: WorkedFromPresentation?
   /// How many whole weeks before now the window ends. Zero is the last seven days.
   @State private var weeksBack = 0
   /// Bumped when the app returns to the foreground, so the rolling window is recomputed from now.
@@ -147,9 +140,8 @@ public struct WeeklyVolumeScreen: View {
             .frame(height: Tokens.Stroke.hairline)
             .accessibilityHidden(true)
           Button {
-            // A fresh opening reads the history again; a previous opening's figures are not left on
-            // screen while the new read runs.
-            historySnapshot = SnapshotLoader()
+            // The sheet reads its own history, fresh for each opening: it owns its loader, so there
+            // is nothing here to reset and nothing to keep in step with what it draws.
             presented = .muscleHistory
           } label: {
             HStack(spacing: Tokens.Spacing.snug) {
@@ -174,7 +166,10 @@ public struct WeeklyVolumeScreen: View {
     }
     .sheet(item: $presented) { sheet in
       switch sheet {
-      case .muscleHistory: muscleHistorySheet
+      case .muscleHistory:
+        MuscleHistorySheet(
+          lifetime: lifetime, historyStore: historyStore, now: now, onShowLibrary: onShowLibrary,
+          onClose: { presented = nil })
       case .methodology: methodologySheet
       case .working(let presentation):
         WorkedFromSheet(account: presentation.account)
@@ -191,74 +186,6 @@ public struct WeeklyVolumeScreen: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { reloadToken &+= 1 }
     }
-  }
-
-  private var muscleHistorySheet: some View {
-    NavigationStack {
-      ScrollView {
-        switch lifetime.gate {
-        case .checking:
-          // Says it is checking rather than flashing the purchase offer before the entitlement is
-          // known.
-          HardsetLoadingState("Checking your purchase…")
-        case .offer:
-          // A free lifter sees what they would get, stated once, in the one offer this app has.
-          // Never their own figures, blurred or truncated: a blurred number is still a claim about
-          // their data (D24 §2.4).
-          LifetimePurchaseSection(access: lifetime).padding(Tokens.Spacing.loose)
-        case .content:
-          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            // States why the sheet is open when it was not bought, such as a development build.
-            LifetimeDevelopmentNote(access: lifetime).padding(.horizontal, Tokens.Spacing.loose)
-            if let reading = historySnapshot.value {
-              MuscleHistoryView(
-                history: reading.history,
-                onShowWorking: { muscle, figure in
-                  historyWorking = historyWorkingPresentation(
-                    for: muscle, figure: figure, in: reading)
-                },
-                onShowLibrary: onShowLibrary)
-            } else if historySnapshot.loadFailed {
-              // A read that genuinely failed says so rather than leaving "Reading your history…"
-              // up forever, and offers the one thing that can move it forward. No figures are
-              // drawn in its place: an unread history is not an empty one (D24 §2.4).
-              HardsetEmptyState(
-                title: "Could not read your history",
-                detail: "Your logged sets are safe. Try again.",
-                systemImage: "exclamationmark.triangle",
-                actionTitle: "Try again",
-                actionSystemImage: "arrow.clockwise",
-                style: .quiet,
-                action: { Task { await loadHistory() } }
-              )
-              .padding(.horizontal, Tokens.Spacing.loose)
-            } else {
-              HardsetLoadingState("Reading your history…")
-            }
-          }
-        }
-      }
-      .background(Tokens.Color.canvas)
-      .hardsetNavigationTitle(MuscleHistoryCopy.title)
-      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { presented = nil } } }
-      .task {
-        await lifetime.load()
-      }
-      // Keyed on the gate rather than run once on appearance: a purchase or a restore completed
-      // while this sheet is already up flips `checking`/`offer` to `content` without a new
-      // appearance, and the content branch has nothing to show until this read runs. Keying on the
-      // value means the first opening and every later transition take one path, and a gate that
-      // does not change never reads twice.
-      .task(id: lifetime.gate) {
-        guard lifetime.gate == .content else { return }
-        await loadHistory()
-      }
-      .sheet(item: $historyWorking) { presentation in
-        WorkedFromSheet(account: presentation.account)
-          .hardsetSheet()
-      }
-    }
-    .hardsetSheet()
   }
 
   private var methodologySheet: some View {
@@ -291,21 +218,6 @@ public struct WeeklyVolumeScreen: View {
       working.account(windowLabel: window.description, format: WorkedFromFormat(unit: .kilograms)))
   }
 
-  /// The working behind a muscle's four-week comparison or lifetime figure, derived from the same
-  /// inputs and through the same `MuscleCountWorking` derivation the figure came from (D24 §3.6).
-  private func historyWorkingPresentation(
-    for muscle: Muscle, figure: MuscleHistoryFigure, in reading: MuscleHistoryReading
-  ) -> WorkedFromPresentation {
-    let account = reading.history.account(
-      muscle: muscle, figure: figure,
-      muscleName: ExercisePickerView.displayName(MuscleKey(muscle)),
-      attribution: reading.attribution, imported: reading.importedMovements,
-      name: reading.name(for:),
-      // A count holds no load, so the unit is never read; only the locale and dates are.
-      format: WorkedFromFormat(unit: .kilograms))
-    return WorkedFromPresentation(account)
-  }
-
   private func header(subtitle: String) -> some View {
     ScreenHeader(Self.title, subtitle: subtitle) {
       if let onShowSettings {
@@ -325,16 +237,124 @@ public struct WeeklyVolumeScreen: View {
       return VolumeWindow(reading: reading, range: range)
     }
   }
+}
+
+/// Muscle history, the paid unlock: the purchase gate, and behind it the read of all history.
+///
+/// A view of its own, with its own loader, so each opening starts from a fresh read and the view
+/// that draws the result is the view that asked for it. The read used to live on the Volume screen,
+/// which replaced a shared loader as the sheet opened and started the read from the sheet's task. A
+/// UI run (46171610969) logged the read finishing with a value on its first opening while the sheet
+/// stayed on "Reading your history…": what read the result and what drew it were not the same
+/// loader. The second opening drew in about a second.
+///
+/// The contract: with the gate on content and the sheet up, the sheet shows the figures, the failure
+/// with its retry, or the reading line while a read is running, and one `.task` keyed on the gate is
+/// the only thing that starts it, so a purchase completed while the sheet is up reads once too.
+@MainActor
+private struct MuscleHistorySheet: View {
+  let lifetime: LifetimeAccess
+  let historyStore: MuscleHistoryStore
+  let now: () -> Date
+  let onShowLibrary: (() -> Void)?
+  let onClose: () -> Void
+
+  @State private var snapshot = SnapshotLoader<MuscleHistoryReading>()
+  /// The working a lifter opened from inside muscle history, presented over this sheet, so closing
+  /// it returns here.
+  @State private var working: WorkedFromPresentation?
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        switch lifetime.gate {
+        case .checking:
+          // Says it is checking rather than flashing the purchase offer before the entitlement is
+          // known.
+          HardsetLoadingState("Checking your purchase…")
+        case .offer:
+          // A free lifter sees what they would get, stated once, in the one offer this app has.
+          // Never their own figures, blurred or truncated: a blurred number is still a claim about
+          // their data (D24 §2.4).
+          LifetimePurchaseSection(access: lifetime).padding(Tokens.Spacing.loose)
+        case .content:
+          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+            // States why the sheet is open when it was not bought, such as a development build.
+            LifetimeDevelopmentNote(access: lifetime).padding(.horizontal, Tokens.Spacing.loose)
+            if let reading = snapshot.value {
+              MuscleHistoryView(
+                history: reading.history,
+                onShowWorking: { muscle, figure in
+                  working = Self.historyWorkingPresentation(for: muscle, figure: figure, in: reading)
+                },
+                onShowLibrary: onShowLibrary)
+            } else if snapshot.loadFailed {
+              // A read that genuinely failed says so rather than leaving "Reading your history…"
+              // up forever, and offers the one thing that can move it forward. No figures are
+              // drawn in its place: an unread history is not an empty one (D24 §2.4).
+              HardsetEmptyState(
+                title: "Could not read your history",
+                detail: "Your logged sets are safe. Try again.",
+                systemImage: "exclamationmark.triangle",
+                actionTitle: "Try again",
+                actionSystemImage: "arrow.clockwise",
+                style: .quiet,
+                action: { Task { await load() } }
+              )
+              .padding(.horizontal, Tokens.Spacing.loose)
+            } else {
+              HardsetLoadingState("Reading your history…")
+            }
+          }
+        }
+      }
+      .background(Tokens.Color.canvas)
+      .hardsetNavigationTitle(MuscleHistoryCopy.title)
+      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onClose) } }
+      .task {
+        await lifetime.load()
+      }
+      // Keyed on the gate rather than run once on appearance: a purchase or a restore completed
+      // while this sheet is already up flips `checking`/`offer` to `content` without a new
+      // appearance, and the content branch has nothing to show until this read runs. Keying on the
+      // value means the first opening and every later transition take one path, and a gate that
+      // does not change never reads twice.
+      .task(id: lifetime.gate) {
+        guard lifetime.gate == .content else { return }
+        await load()
+      }
+      .sheet(item: $working) { presentation in
+        WorkedFromSheet(account: presentation.account)
+          .hardsetSheet()
+      }
+    }
+    .hardsetSheet()
+  }
 
   /// Reads all-history figures as of the moment the gate opens the sheet, and again if a purchase
   /// or restore opens it after the sheet is already up. Safe to re-run: the retry the failure state
   /// offers calls it a second time against the same store.
-  private func loadHistory() async {
+  private func load() async {
     let store = historyStore
     let openedAt = now()
-    await historySnapshot.load {
+    await snapshot.load {
       try await store.load(endingAt: openedAt)
     }
+  }
+
+  /// The working behind a muscle's four-week comparison or lifetime figure, derived from the same
+  /// inputs and through the same `MuscleCountWorking` derivation the figure came from (D24 §3.6).
+  private static func historyWorkingPresentation(
+    for muscle: Muscle, figure: MuscleHistoryFigure, in reading: MuscleHistoryReading
+  ) -> WorkedFromPresentation {
+    let account = reading.history.account(
+      muscle: muscle, figure: figure,
+      muscleName: ExercisePickerView.displayName(MuscleKey(muscle)),
+      attribution: reading.attribution, imported: reading.importedMovements,
+      name: reading.name(for:),
+      // A count holds no load, so the unit is never read; only the locale and dates are.
+      format: WorkedFromFormat(unit: .kilograms))
+    return WorkedFromPresentation(account)
   }
 }
 
