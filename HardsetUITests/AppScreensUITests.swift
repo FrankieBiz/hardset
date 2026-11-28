@@ -699,28 +699,30 @@ final class AppScreensUITests: XCTestCase {
       NSPredicate(format: "label BEGINSWITH 'Worked from,' AND label ENDSWITH 'last four weeks'")
     ).firstMatch
     if !working.waitForExistence(timeout: 20) {
-      // Run 46162292237: the sheet opened on its development-build note and stayed on "Reading your
-      // history…" for the whole wait. Close it and open it once more, to say whether the stall is the
-      // first opening or every opening.
+      // The first opening is the assertion: a lifter meets the sheet once, cold, and a spinner that
+      // never resolves is the defect. Runs 46162292237 and 46171610969 both stalled here.
       capture(app, "53-muscle-history-stalled")
-      note(
-        "Muscle history: the first opening stayed on 'Reading your history…' for 20 seconds with five "
-          + "finished workouts behind it (53-muscle-history-stalled).")
+      XCTFail(
+        "Muscle history stayed on 'Reading your history…' for 20 seconds on its first opening, with "
+          + "five finished workouts behind it")
+      note("Muscle history: the first opening stalled on 'Reading your history…' (53-muscle-history-stalled).")
+      // DIAGNOSTIC ONLY, not a pass. Close the sheet and open it again, so the run says whether the
+      // stall is the first opening alone, and so the captures after it can still be taken. The test
+      // has already failed above and stays failed whatever the second opening does.
       tapDone(app, in: "Muscle history")
       _ = waitUntilGone(app.navigationBars["Muscle history"])
       guard open.waitForExistence(timeout: 10) else {
-        XCTFail("Volume lost 'Muscle history' after closing the stalled sheet")
+        note("Muscle history diagnostic: Volume lost 'Muscle history' after the sheet closed.")
         return
       }
       open.tap()
       guard working.waitForExistence(timeout: 20) else {
         capture(app, "53b-muscle-history-stalled-again")
-        note("Muscle history: the second opening stalled the same way (53b-muscle-history-stalled-again).")
-        XCTFail("Muscle history did not draw a four-week 'Worked from' beside any muscle, on two openings")
+        note("Muscle history diagnostic: the second opening stalled too (53b-muscle-history-stalled-again).")
         dismissSheets(app)
         return
       }
-      note("Muscle history: the second opening read its history; only the first stalled.")
+      note("Muscle history diagnostic: the second opening drew; only the first stalled.")
     }
     capture(app, "53-muscle-history")
     audit(app, screen: "muscle history")
