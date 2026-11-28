@@ -161,10 +161,15 @@ public struct MuscleHistoryView: View {
           .foregroundStyle(Tokens.Color.chalkDim)
           .fixedSize(horizontal: false, vertical: true)
       }
-      Text(MuscleHistoryCopy.comparison(current: current, previous: previous, format: Self.format))
-        .font(Tokens.Text.provenance)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .fixedSize(horizontal: false, vertical: true)
+      // Nothing when the line above already says the earlier window held none.
+      if let sentence = MuscleHistoryCopy.rowComparison(
+        current: current, previous: previous, format: Self.format)
+      {
+        Text(sentence)
+          .font(Tokens.Text.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 
@@ -195,23 +200,35 @@ public struct MuscleHistoryView: View {
 
   @ViewBuilder private func workingControls(_ muscle: Muscle) -> some View {
     if let onShowWorking {
-      let layout = typeSize.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.snug))
-        : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Spacing.regular))
-      layout {
-        WorkedFromButton("Worked from: last 4 weeks", style: .compact) {
-          onShowWorking(muscle, .fourWeeks)
+      // Side by side only while each label fits on one line. At a phone's width "Worked from:
+      // lifetime" wrapped to two lines beside a one-line "Worked from: last 4 weeks"; ViewThatFits
+      // measures the unwrapped labels, so the pair stacks, one to a line, whenever they would not fit
+      // together, and accessibility sizes, where they never do, take the same path.
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
+          workingButtons(muscle, onShowWorking)
         }
-        .accessibilityLabel(
-          "Worked from, \(ExercisePickerView.displayName(MuscleKey(muscle))), last four weeks")
-        WorkedFromButton("Worked from: lifetime", style: .compact) {
-          onShowWorking(muscle, .lifetime)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+          workingButtons(muscle, onShowWorking)
         }
-        .accessibilityLabel(
-          "Worked from, \(ExercisePickerView.displayName(MuscleKey(muscle))), lifetime")
       }
       .padding(.top, Tokens.Spacing.hairline)
     }
+  }
+
+  @ViewBuilder private func workingButtons(
+    _ muscle: Muscle, _ onShowWorking: @escaping (Muscle, MuscleHistoryFigure) -> Void
+  ) -> some View {
+    WorkedFromButton("Worked from: last 4 weeks", style: .compact) {
+      onShowWorking(muscle, .fourWeeks)
+    }
+    .accessibilityLabel(
+      "Worked from, \(ExercisePickerView.displayName(MuscleKey(muscle))), last four weeks")
+    WorkedFromButton("Worked from: lifetime", style: .compact) {
+      onShowWorking(muscle, .lifetime)
+    }
+    .accessibilityLabel(
+      "Worked from, \(ExercisePickerView.displayName(MuscleKey(muscle))), lifetime")
   }
 
   // MARK: - Empty

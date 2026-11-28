@@ -48,4 +48,21 @@ public struct RestMetadata: Codable, Hashable, Sendable {
     if let plannedSets { return "Set \(setOrdinal) of \(plannedSets)" }
     return "Set \(setOrdinal)"
   }
+
+  /// True when the rest follows a logged set. A rest the lifter starts from the card before logging
+  /// anything has no set to name, and `setOrdinal` is 0 for it.
+  public var followsLoggedSet: Bool { setOrdinal > 0 }
+
+  /// The words under "Resting" in the rest bar: the movement and, only when a set was logged, which
+  /// one ("Chest Press, set 2 of 4"). A rest started before any set is the movement alone, because
+  /// naming a set that does not exist would be wrong and "Resting" above already says what this is.
+  public var barContext: String {
+    followsLoggedSet ? "\(exerciseName), \(setLabel.lowercased())" : exerciseName
+  }
+
+  /// The same, as spoken after the countdown: "after Chest Press, Set 2 of 4" when a set came
+  /// first, "for Chest Press" when none did, so it never says "after" a set that was not logged.
+  public var spokenContext: String {
+    followsLoggedSet ? "after \(exerciseName), \(setLabel)" : "for \(exerciseName)"
+  }
 }

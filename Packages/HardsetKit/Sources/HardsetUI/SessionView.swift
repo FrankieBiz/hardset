@@ -347,10 +347,11 @@ public struct SessionView: View {
     onDiscard: (() -> Void)?
   ) -> some View {
     content
-      .confirmationDialog(
+      // Alerts, not confirmation dialogs: a confirmation dialog can be drawn as a popover that drops
+      // its cancel-role button, leaving a tap outside as the only way out.
+      .alert(
         "Remove this movement?",
         isPresented: isConfirmingRemoval,
-        titleVisibility: .visible,
         presenting: removal
       ) { request in
         Button("Remove \(request.name)", role: .destructive) {
@@ -360,10 +361,9 @@ public struct SessionView: View {
       } message: { request in
         Text(Self.removalMessage(for: request))
       }
-      .confirmationDialog(
+      .alert(
         "Discard this workout?",
-        isPresented: isConfirmingDiscard,
-        titleVisibility: .visible
+        isPresented: isConfirmingDiscard
       ) {
         Button("Discard workout", role: .destructive) { onDiscard?() }
         Button("Keep workout", role: .cancel) {}

@@ -139,9 +139,10 @@ struct DataPortabilitySection: View {
       }
     }
     .task { await refreshUndo() }
-    .confirmationDialog("Undo last import?", isPresented: Binding(
+    // An alert, not a confirmation dialog: a dialog can be drawn as a popover with no Cancel row.
+    .alert("Undo last import?", isPresented: Binding(
       get: { undoToConfirm != nil }, set: { if !$0 { undoToConfirm = nil } }
-    ), titleVisibility: .visible, presenting: undoToConfirm) { confirmed in
+    ), presenting: undoToConfirm) { confirmed in
       Button("Delete imported workouts", role: .destructive) { undo(confirmed) }
       Button("Cancel", role: .cancel) { undoToConfirm = nil }
     } message: { confirmed in

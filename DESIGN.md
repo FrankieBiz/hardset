@@ -828,6 +828,9 @@ Selection rows, the unit switch and pickers stay silent.
   the list they would cover the set being logged. The movement and set are still read aloud, the card's
   rest control still sets the next rest, and "Paused" is kept, since a frozen number is otherwise
   indistinguishable from a running one.
+  Under "Resting" the bar names the movement and, only when a set was logged, which one ("Chest press,
+  set 2 of 4"). A rest started from the card before any set is the movement alone, and is spoken "for"
+  the movement and never "after" a set that does not exist (`RestMetadata.barContext`).
 - **Navigation titles** (`hardsetNavigationTitle`): the one title that may shrink, with
   `minimumScaleFactor(0.8)`, so a long exercise name stays on a single line in a bar. It is a
   documented exception to "adaptive layouts in place of shrinking text".
@@ -1119,6 +1122,10 @@ components rather than native spinners.
 - The machine picker’s load-step editor uses the existing numeric pad and an explicit
   Save action. Blank means unknown. Changing a saved step preserves all current draft
   values; logger VoiceOver actions expose the same one-step adjustments as the buttons.
+- The denied-alarms caveat above every tab is one control at every size, "Rest alerts are off" with its
+  symbol, opening the full words and Open Settings in a sheet; the message and button drawn in full
+  pinned about a quarter of the live session and clipped the movement header. The failures a retry
+  can fix keep their words and button in view at ordinary sizes.
 - Rest recovery failure appears above every tab and prevents new timer commands until
   recovery succeeds. It does not block the workout database, personal history or export.
 
