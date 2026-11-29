@@ -399,6 +399,17 @@ public enum MuscleHistoryCopy {
     return "No credited sets in either four-week stretch."
   }
 
+  /// The comparison as a muscle's row draws it, directly under a line that already reads "against N in
+  /// the 4 weeks before". When that N is zero the line has said it, and "None in the 4 weeks before."
+  /// would repeat it one line down, so the row has no sentence then. Every other case is
+  /// `comparison`, word for word, because only a zero previous window is stated by the figure line.
+  public static func rowComparison(
+    current: Double, previous: Double, format: WorkedFromFormat
+  ) -> String? {
+    if current > 0, previous <= 0 { return nil }
+    return comparison(current: current, previous: previous, format: format)
+  }
+
   /// "12 weeks, Sep 2, 2026 to Nov 23, 2026", or "1 week" when only the current window holds
   /// history. The count is the points drawn, so the label names exactly the span the shape covers.
   public static func shapeSpan(

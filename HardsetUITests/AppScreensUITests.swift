@@ -224,6 +224,22 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertTrue(corrected.label.contains(", 5 reps"), "Correcting the weight must keep the reps.")
     capture(app, "40b-correction-saved")
 
+    // Removing a movement that holds a saved set asks first. The question is an alert, so "Keep it" is in
+    // the accessibility tree: as a confirmation dialog it can be drawn as a popover with no Cancel row.
+    let optionsWithSet = app.buttons["Barbell Bench Press options"]
+    XCTAssertTrue(optionsWithSet.waitForExistence(timeout: 5))
+    optionsWithSet.tap()
+    let removeWithSet = app.buttons["Remove movement"]
+    XCTAssertTrue(removeWithSet.waitForExistence(timeout: 5))
+    removeWithSet.tap()
+    if cancelAlert(
+      app, titledPrefix: "Remove this movement?", cancelLabel: "Keep it",
+      captureAs: "40c-remove-movement-confirm")
+    {
+      XCTAssertTrue(
+        corrected.exists, "Keep it must leave the movement and its saved set where they were")
+    }
+
     // Undo it from the row's long-press menu. The menu intermittently does not open on the first
     // press under automation, so this one press is retried once; see `longPressForMenu`.
     let undo = app.buttons["Undo log"]
@@ -255,6 +271,15 @@ final class AppScreensUITests: XCTestCase {
     let confirm = app.buttons.matching(NSPredicate(format: "label == 'Discard workout'")).firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 5))
     capture(app, "46-discard-confirm")
+    // Keep workout is the way out, and it must leave the workout open. Then the question is asked again
+    // and answered.
+    if cancelAlert(app, titledPrefix: "Discard this workout?", cancelLabel: "Keep workout") {
+      XCTAssertTrue(addMovement.waitForExistence(timeout: 5), "Keep workout must leave the workout open")
+      XCTAssertFalse(app.buttons["Start workout"].exists, "Keep workout must not discard the workout")
+      workoutMenu.tap()
+      app.buttons["Discard workout"].firstMatch.tap()
+      XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    }
     confirm.tap()
     XCTAssertTrue(app.buttons["Start workout"].waitForExistence(timeout: 5))
     capture(app, "47-start-after-discard")
@@ -288,6 +313,30 @@ final class AppScreensUITests: XCTestCase {
     app.buttons["Add"].tap()
     XCTAssertTrue(app.buttons["Start workout"].waitForExistence(timeout: 5))
     capture(app, "22-start-with-gym")
+
+    // Removing a gym asks first, as an alert. Cancel must leave the gym where it was.
+    app.buttons["Settings"].tap()
+    XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10), "Settings opens")
+    let manageGyms = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rename or remove'")).firstMatch
+    if scrollUntilHittable(manageGyms, in: app, maxSwipes: 8) {
+      manageGyms.tap()
+      let removeGym = app.buttons.matching(
+        NSPredicate(format: "label BEGINSWITH 'Remove Metroflex Gym'")
+      ).firstMatch
+      if removeGym.waitForExistence(timeout: 10) {
+        removeGym.tap()
+        if cancelAlert(
+          app, titledPrefix: "Remove Metroflex Gym?", captureAs: "23-gym-remove-confirm")
+        {
+          XCTAssertTrue(removeGym.exists, "Cancel must leave the gym on the list")
+        }
+      } else {
+        XCTFail("The gyms list did not offer to remove the gym that was added")
+      }
+    } else {
+      XCTFail("Settings did not offer 'Rename or remove' for gyms and machines")
+    }
+    dismissSheets(app)
 
     writeAuditReport(named: "accessibility-audit-gym")
   }
@@ -381,6 +430,94 @@ final class AppScreensUITests: XCTestCase {
     done.tap()
     XCTAssertTrue(waitUntilGone(done), "Done closes the load history")
     XCTAssertTrue(addMovement.waitForExistence(timeout: 5), "and the workout is where it was left")
+
+    // Removing a machine asks first, as an alert. A selected machine cannot be removed, so a second one is
+    // added and chosen, and the first is asked about from the picker's long-press menu.
+    steppedChip.tap()
+    XCTAssertTrue(addMachine.waitForExistence(timeout: 10), "The machine picker opens again")
+    addMachine.tap()
+    let secondName = app.textFields.firstMatch
+    XCTAssertTrue(secondName.waitForExistence(timeout: 5))
+    secondName.typeText("Second Press")
+    app.buttons["Add"].tap()
+    let secondChip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Second Press'")).firstMatch
+    XCTAssertTrue(secondChip.waitForExistence(timeout: 10), "The second machine is chosen and the picker closes")
+    XCTAssertTrue(waitUntilGone(addMachine))
+    secondChip.tap()
+    let firstMachine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hammer Strength'")).firstMatch
+    let removeMachine = app.buttons["Remove machine"]
+    if firstMachine.waitForExistence(timeout: 10) {
+      longPressForMenu(firstMachine, items: [removeMachine], dx: 0.5)
+      if removeMachine.waitForExistence(timeout: 5) {
+        removeMachine.tap()
+        if cancelAlert(
+          app, titledPrefix: "Remove Hammer Strength", captureAs: "84-machine-remove-confirm")
+        {
+          XCTAssertTrue(firstMachine.exists, "Cancel must leave the machine on the list")
+        }
+      } else {
+        XCTFail("A long press on a machine did not offer 'Remove machine'")
+      }
+    } else {
+      XCTFail("The machine picker did not list the first machine")
+    }
+    dismissSheets(app)
+  }
+
+  /// A saved workout's own deletion, from its editor. Its confirmation is an alert, so Cancel is in the
+  /// accessibility tree, and cancelling must leave the workout and the editor where they were.
+  @MainActor
+  func testSavedWorkoutDeleteCancelDark() throws {
+    continueAfterFailure = true
+    let app = XCUIApplication()
+    launch(app)
+
+    guard waitForStartScreen(app) else { return }
+    let newSaved = app.buttons["New saved workout"]
+    guard scrollUntilHittable(newSaved, in: app, maxSwipes: 4) else {
+      XCTFail("Train did not offer 'New saved workout'")
+      return
+    }
+    newSaved.tap()
+    let name = app.textFields.firstMatch
+    guard name.waitForExistence(timeout: 10) else {
+      XCTFail("'New saved workout' did not open the editor with a name field")
+      return
+    }
+    name.tap()
+    name.typeText("Push day")
+    let keyboardReturn = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'return'")).firstMatch
+    if keyboardReturn.exists { keyboardReturn.tap() }
+    guard addMovement(app, named: "Barbell Bench Press") else { return }
+    let save = app.buttons["Save workout"]
+    guard scrollUntilHittable(save, in: app, maxSwipes: 6) else {
+      XCTFail("The editor did not offer 'Save workout' once it had a name and a movement")
+      return
+    }
+    save.tap()
+    let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit Push day'")).firstMatch
+    guard edit.waitForExistence(timeout: 10) else {
+      XCTFail("The saved workout did not appear on Train with an Edit control")
+      return
+    }
+    edit.tap()
+    let delete = app.buttons["Delete workout"]
+    guard scrollUntilHittable(delete, in: app, maxSwipes: 8) else {
+      XCTFail("A saved workout's editor did not offer 'Delete workout'")
+      dismissSheets(app)
+      return
+    }
+    delete.tap()
+    if cancelAlert(
+      app, titledPrefix: "Delete this workout?", captureAs: "85-saved-workout-delete-confirm")
+    {
+      XCTAssertTrue(delete.exists, "Cancel must leave the editor open on the saved workout")
+    }
+    dismissSheets(app)
+    XCTAssertTrue(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit Push day'")).firstMatch
+        .waitForExistence(timeout: 5),
+      "Cancelling the deletion must leave the saved workout on Train")
   }
 
   /// The main screens again in light mode, over a finished workout it makes for itself, so the
@@ -679,6 +816,22 @@ final class AppScreensUITests: XCTestCase {
     audit(app, screen: "progress worked from")
     tapDone(app, in: "Worked from")
     dismissSheets(app)
+
+    // Scrolled to its end, the last row's certainty phrase must sit clear of the floating tab bar.
+    openTab(app, "Progress")
+    for _ in 0..<5 { app.swipeUp() }
+    capture(app, "50b-progress-board-end")
+    let lastCertainty = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'High confidence'")
+    ).firstMatch
+    let tabBar = app.tabBars.firstMatch
+    if lastCertainty.exists, tabBar.exists {
+      XCTAssertLessThanOrEqual(
+        lastCertainty.frame.maxY, tabBar.frame.minY + 1,
+        "The last Progress row's certainty phrase is still under the tab bar at the end of the list")
+    } else {
+      XCTFail("Progress's end-of-list check could not find the Deadlift row's certainty phrase or the tab bar")
+    }
   }
 
   // MARK: Muscle history
@@ -726,7 +879,24 @@ final class AppScreensUITests: XCTestCase {
     }
     capture(app, "53-muscle-history")
     audit(app, screen: "muscle history")
+    // The row's figure line says the earlier window held none; the sentence under it must not say it again.
+    XCTAssertFalse(
+      app.staticTexts.matching(NSPredicate(format: "label == 'None in the 4 weeks before.'")).firstMatch.exists,
+      "A muscle with sets now and none before must not repeat 'None in the 4 weeks before.' under its figure")
     if !working.isHittable { _ = scrollUntilHittable(working, in: app, maxSwipes: 6) }
+    // The two links to the working are either side by side on one line each or stacked: never one of them
+    // wrapped to two lines beside the other.
+    let lifetimeWorking = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Worked from,' AND label ENDSWITH 'lifetime'")
+    ).firstMatch
+    if lifetimeWorking.exists {
+      XCTAssertEqual(
+        working.frame.height, lifetimeWorking.frame.height, accuracy: 1,
+        "'Worked from: lifetime' wrapped beside a one-line 'Worked from: last 4 weeks'")
+    } else {
+      XCTFail("A muscle row offered 'Worked from' for four weeks but not for its lifetime")
+    }
+    capture(app, "53c-muscle-history-link-row")
     working.tap()
     guard app.navigationBars["Worked from"].waitForExistence(timeout: 10) else {
       XCTFail("Muscle history's 'Worked from' did not open")
@@ -932,6 +1102,25 @@ final class AppScreensUITests: XCTestCase {
     tapDone(app, in: "Workout receipt")
     XCTAssertTrue(
       waitUntilGone(app.navigationBars["Workout receipt"]), "Done closes the receipt")
+
+    // A workout's deletion from its card's long-press menu: an alert, with a Cancel that leaves the card.
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS ' volume'")).firstMatch
+    guard card.waitForExistence(timeout: 10) else {
+      XCTFail("History did not list a workout after its receipt closed")
+      return
+    }
+    let deleteItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete workout'")).firstMatch
+    longPressForMenu(card, items: [deleteItem], dx: 0.5)
+    if deleteItem.waitForExistence(timeout: 5) {
+      deleteItem.tap()
+      if cancelAlert(
+        app, titledPrefix: "Delete this workout?", captureAs: "59d-history-delete-confirm")
+      {
+        XCTAssertTrue(card.exists, "Cancel must leave the workout in History")
+      }
+    } else {
+      XCTFail("A long press on a History card did not offer 'Delete workout'")
+    }
   }
 
   // MARK: Settings, data transfer
@@ -999,6 +1188,10 @@ final class AppScreensUITests: XCTestCase {
         "Data transfer import preview: not driven. 'Choose workout file' did not put a picker with a "
           + "Cancel control in front of the test within 8 seconds, so no fixture could be selected.")
     }
+    note(
+      "'Undo last import?': its Cancel row is not asserted. The alert is only raised after an import has "
+        + "been committed, which needs a file chosen in the Files picker (see above). It is the same alert "
+        + "shape as the six that are asserted.")
     dismissSheets(app)
   }
 
@@ -1045,6 +1238,14 @@ final class AppScreensUITests: XCTestCase {
     }
     capture(app, "70-rest-running")
     audit(app, screen: "rest running")
+    // Started from the card before any set was logged, so the rest names the movement and no set, and
+    // does not say it came "after" one.
+    XCTAssertTrue(
+      resting.label.contains("for Barbell Bench Press"),
+      "A rest before any set names the movement: \(resting.label)")
+    XCTAssertFalse(
+      resting.label.lowercased().contains("set") || resting.label.contains("after"),
+      "A rest before any set must not name a set: \(resting.label)")
 
     let nextRest = app.buttons["Next rest, 3 minutes"]
     if nextRest.waitForExistence(timeout: 5) {
@@ -1086,11 +1287,35 @@ final class AppScreensUITests: XCTestCase {
       note(
         "Rest issue banner and details sheet: not forced. The simulator answered the rest start without "
           + "denying alarms (no permission prompt was denied and no 'Rest alerts are off' banner drew), so "
-          + "there was no issue to open. The details sheet is only reachable at an accessibility size, where "
-          + "the banner becomes one control, and that needs the issue first.")
+          + "there was no issue to open.")
       return
     }
     capture(app, "73-rest-issue-banner")
+    // At the default size the caveat is one control, not a banner and a button pinning the top of the
+    // live session: it must stay a small part of the screen and leave the movement header readable.
+    let defaultIssue = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS 'Rest alerts are off'")
+    ).firstMatch
+    if defaultIssue.exists {
+      XCTAssertLessThan(
+        defaultIssue.frame.height, app.frame.height * 0.1,
+        "The denied-alarms caveat still takes too much of the top of the live session")
+      XCTAssertTrue(
+        app.buttons["Barbell Bench Press options"].isHittable,
+        "The movement header is still clipped under the denied-alarms caveat")
+      defaultIssue.tap()
+      if app.navigationBars["Rest timer"].waitForExistence(timeout: 10) {
+        capture(app, "73b-rest-issue-details-default")
+        XCTAssertTrue(
+          app.buttons["Open Settings"].exists, "The details must still offer 'Open Settings'")
+        tapDone(app, in: "Rest timer")
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Rest timer"]))
+      } else {
+        XCTFail("Rest: the compact issue control did not open its details at the default size")
+      }
+    } else {
+      XCTFail("Rest: the denied-alarms caveat was not one control at the default size")
+    }
 
     // At an accessibility size the banner is one control that opens the same words in a sheet. The
     // rest is stored as an absolute deadline, so it is still running after the relaunch.
@@ -1117,6 +1342,39 @@ final class AppScreensUITests: XCTestCase {
   }
 
   // MARK: Coverage helpers
+
+  /// Asserts that a destructive question was raised as an alert and that its Cancel row is in the
+  /// accessibility tree, then taps it and waits for the alert to go. The caller asserts that nothing the
+  /// question was about changed. As a confirmation dialog inside a sheet, a question like this one is
+  /// drawn as a popover that drops its cancel-role button (run 46162292237, 59b).
+  ///
+  /// - Parameters:
+  ///   - titledPrefix: What the alert's title begins with; some titles name the thing asked about.
+  ///   - cancelLabel: The cancel-role button's words, which are not always "Cancel".
+  ///   - captureAs: A capture taken while the alert is up.
+  /// - Returns: Whether the alert was found and cancelled.
+  @discardableResult
+  @MainActor
+  private func cancelAlert(
+    _ app: XCUIApplication, titledPrefix: String, cancelLabel: String = "Cancel",
+    captureAs name: String? = nil
+  ) -> Bool {
+    let alert = app.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", titledPrefix)).firstMatch
+    guard alert.waitForExistence(timeout: 5) else {
+      if let name { capture(app, name) }
+      XCTFail("'\(titledPrefix)' was not raised as an alert")
+      return false
+    }
+    if let name { capture(app, name) }
+    let cancel = alert.buttons[cancelLabel]
+    guard cancel.exists else {
+      XCTFail("'\(titledPrefix)' offered no '\(cancelLabel)' row")
+      return false
+    }
+    cancel.tap()
+    XCTAssertTrue(waitUntilGone(alert), "'\(cancelLabel)' must close '\(titledPrefix)'")
+    return true
+  }
 
   /// Opens the picker from the live session's "Add movement" and chooses `name`, typing it into the
   /// search field when the row is not already on screen. The catalogue is long, and a row below the

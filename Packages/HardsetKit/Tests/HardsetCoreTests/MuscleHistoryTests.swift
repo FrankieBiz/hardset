@@ -108,6 +108,21 @@ struct MuscleHistoryTests {
     #expect(!words.contains("%"))
   }
 
+  @Test("The row drops the sentence its figure line already says, and only that one")
+  func rowComparisonDoesNotRepeatAZeroPreviousWindow() {
+    // "9 sets · against 0 in the 4 weeks before" has said it; the sentence under it would not add to it.
+    #expect(MuscleHistoryCopy.rowComparison(current: 9, previous: 0, format: format) == nil)
+    #expect(
+      MuscleHistoryCopy.comparison(current: 9, previous: 0, format: format)
+        == "None in the 4 weeks before.")
+    // Every other case is the shared sentence, so the sheet and the row cannot disagree.
+    for (current, previous) in [(9.0, 6.0), (6.0, 9.0), (6.0, 6.0), (0.0, 6.0), (0.0, 0.0)] {
+      #expect(
+        MuscleHistoryCopy.rowComparison(current: current, previous: previous, format: format)
+          == MuscleHistoryCopy.comparison(current: current, previous: previous, format: format))
+    }
+  }
+
   // MARK: - The empty and the not-yet-attributed
 
   @Test("Nothing at all: absent from every collection, no shape, and the plain absence state")

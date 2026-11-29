@@ -192,10 +192,10 @@ public struct HistoryScreen: View {
         .hardsetSheet()
       }
     }
-    .confirmationDialog(
+    // An alert, not a confirmation dialog: a dialog can be drawn as a popover with no Cancel row.
+    .alert(
       "Delete this workout?",
       isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
-      titleVisibility: .visible,
       presenting: pendingDeletion
     ) { row in
       Button("Delete workout", role: .destructive) { Task { await delete(row) } }

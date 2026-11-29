@@ -32,4 +32,26 @@ struct RestMetadataTests {
     #expect(counted.withTotalRest(nil) == metadata)
     #expect(counted.setLabel == metadata.setLabel)
   }
+
+  @Test("A rest after a logged set names the movement and the set")
+  func contextNamesTheSet() {
+    let counted = RestMetadata(exerciseName: "Chest Press", setOrdinal: 2, plannedSets: 4)
+    #expect(counted.followsLoggedSet)
+    #expect(counted.barContext == "Chest Press, set 2 of 4")
+    #expect(counted.spokenContext == "after Chest Press, Set 2 of 4")
+    let unplanned = RestMetadata(exerciseName: "Chest Press", setOrdinal: 3)
+    #expect(unplanned.barContext == "Chest Press, set 3")
+  }
+
+  @Test("A rest started before any set is logged names no set")
+  func contextNamesNoSetBeforeTheFirst() {
+    for planned in [nil, 3] as [Int?] {
+      let early = RestMetadata(exerciseName: "Barbell Bench Press", setOrdinal: 0, plannedSets: planned)
+      #expect(!early.followsLoggedSet)
+      #expect(early.barContext == "Barbell Bench Press")
+      #expect(early.spokenContext == "for Barbell Bench Press")
+      #expect(!early.barContext.lowercased().contains("set"))
+      #expect(!early.spokenContext.lowercased().contains("set"))
+    }
+  }
 }

@@ -18,7 +18,11 @@ import SwiftUI
 /// It sits in a top inset that does not scroll, above every tab. At accessibility text sizes the
 /// full message and its buttons filled most of the screen, and at the largest sizes pushed the
 /// fixing button off it, so there it shrinks to one control naming the problem, which opens the
-/// whole message and its actions in a sheet that scrolls.
+/// whole message and its actions in a sheet that scrolls. Alarms turned off takes that one control
+/// at every size: it is a standing caveat and not a failure to act on, and its message and Open
+/// Settings button pinned about a quarter of the live session and clipped the movement header
+/// under them. The two failures a retry can fix keep their words and button in view at ordinary
+/// sizes, because the way out is the point of them.
 struct RestTimerIssueBanner: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,7 +40,7 @@ struct RestTimerIssueBanner: View {
 
   var body: some View {
     Group {
-      if dynamicTypeSize.isAccessibilitySize {
+      if usesCompactForm {
         compact
       } else {
         details
@@ -44,6 +48,14 @@ struct RestTimerIssueBanner: View {
     }
     .padding(Tokens.Spacing.regular)
     .background(Tokens.Color.canvas)
+  }
+
+  /// True where the inset is one control and the words and actions wait behind it: always for the
+  /// alarms caveat, and at accessibility sizes for every issue.
+  private var usesCompactForm: Bool {
+    if dynamicTypeSize.isAccessibilitySize { return true }
+    if case .alarmsDenied = issue { return true }
+    return false
   }
 
   private var details: some View {

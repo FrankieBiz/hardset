@@ -238,7 +238,7 @@ public struct RestBarView: View {
             .font(Tokens.Text.sectionHeader)
             .foregroundStyle(Tokens.Color.chalkDim)
           if let metadata, !isCompact {
-            Text("\(metadata.exerciseName), \(metadata.setLabel.lowercased())")
+            Text(metadata.barContext)
               .hardsetText(.caption)
               .foregroundStyle(Tokens.Color.chalkDim)
               .lineLimit(2)
@@ -345,7 +345,7 @@ public struct RestBarView: View {
   /// the bar was drawn, read back unchanged a minute later. The paused remainder is frozen, so a
   /// fixed string is already correct.
   private var spokenLabel: Text {
-    let after = metadata.map { ", after \($0.exerciseName), \($0.setLabel)" } ?? ""
+    let after = metadata.map { ", \($0.spokenContext)" } ?? ""
     switch state {
     case .idle:
       return Text(verbatim: "Not resting")
