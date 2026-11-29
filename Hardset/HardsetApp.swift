@@ -34,8 +34,15 @@ struct HardsetApp: App {
       // one journey that relaunches mid-test needs. Done before the onboarding marker below, which is
       // one of the preferences it clears. Absent in release builds, so nothing can erase a lifter's
       // data through it.
-      if ProcessInfo.processInfo.environment["HARDSET_STORE"] == "reset" {
+      let storeMode = ProcessInfo.processInfo.environment["HARDSET_STORE"]
+      if storeMode == "reset" || storeMode == "corrupt" {
         Self.resetStoreForUITests()
+      }
+      // For the UI tests only: "corrupt" leaves a file that is not a database where the store is
+      // opened, so the startup failure screen, which no healthy simulator can reach, can be drawn
+      // and captured. The next journey step launches with "reset", which removes it.
+      if storeMode == "corrupt" {
+        Self.corruptStoreForUITests()
       }
       // For the UI tests only: the first-launch sequence is stored state, and a launch argument
       // cannot stand in for it, because an argument shadows the stored value and the app's own
@@ -76,6 +83,19 @@ struct HardsetApp: App {
       if let domain = Bundle.main.bundleIdentifier {
         UserDefaults.standard.removePersistentDomain(forName: domain)
       }
+    }
+
+    /// Writes 4 KB of filler at the database's path. SQLite refuses any file longer than its
+    /// 100-byte header whose first bytes are not "SQLite format 3", so opening it throws and
+    /// `AppStartup` takes its failure path. Runs after `resetStoreForUITests`, so only the file
+    /// written here is in the way, and only in a DEBUG build launched with `HARDSET_STORE=corrupt`.
+    private static func corruptStoreForUITests() {
+      guard
+        let support = try? FileManager.default.url(
+          for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      else { return }
+      try? Data(repeating: 0x2A, count: 4096).write(
+        to: support.appendingPathComponent("SQLiteData.db"))
     }
   #endif
 }
