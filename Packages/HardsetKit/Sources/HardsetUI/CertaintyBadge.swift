@@ -35,6 +35,11 @@ public struct CertaintyBadge: View {
   private let context: String?
   private let style: Style
   @State private var isShowingDetail = false
+  /// Which form the open disclosure takes, decided once when it is opened and held until it closes.
+  /// Deciding it live from the text size lets a size change under an open popover swap the content's
+  /// presentation modifiers. The likely cause of coverage wave 2's popover drawn as a sheet (`154`,
+  /// `162`): the heading moved during the accessibility audit, which steps Dynamic Type. Not proven.
+  @State private var presentsAsSheet = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// - Parameter context: What the level is about, said before it in a `.language` badge:
@@ -56,7 +61,7 @@ public struct CertaintyBadge: View {
       .popover(isPresented: $isShowingDetail) {
         CertaintyDetail(
           level: level, methodology: methodology, citation: citation,
-          isLargeText: Self.needsSheet(dynamicTypeSize), style: style
+          isLargeText: presentsAsSheet, style: style
         )
         // The binding is the only record of "open", so it is put away whenever the presented
         // content goes, however it went: Done, a tap outside, a swipe, or a presentation the
@@ -69,7 +74,7 @@ public struct CertaintyBadge: View {
     switch style {
     case .capsule:
       Button {
-        isShowingDetail = true
+        openDetail()
       } label: {
         CertaintyCapsule(level: level, isInteractive: true)
           .frame(
@@ -82,12 +87,20 @@ public struct CertaintyBadge: View {
       .buttonStyle(HardsetPressStyle())
     case .language:
       Button {
-        isShowingDetail = true
+        openDetail()
       } label: {
         CertaintyPhrase(level: level, context: context)
       }
       .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
     }
+  }
+
+  /// Opens the disclosure in the form the current text size calls for, and keeps that form until it
+  /// closes. A second tap while it is open changes nothing.
+  private func openDetail() {
+    guard !isShowingDetail else { return }
+    presentsAsSheet = Self.needsSheet(dynamicTypeSize)
+    isShowingDetail = true
   }
 
   /// Begins with the words the badge shows, so Voice Control can say what it sees; a `.language`
@@ -217,21 +230,24 @@ struct CertaintyDetail: View {
     }
   }
 
-  /// The content in a scroll view that is exactly as tall as the content, to a cap. A scroll view has
-  /// no height of its own to offer a popover, so a hidden copy of the content sets the size and the
-  /// real one is drawn over it in the scroll view; the clamp is a frame, not a measurement, so
-  /// nothing is laid out twice or resized after the popover is up.
+  /// The content in a scroll view that is as tall as the content, to a cap, and never taller than
+  /// the room the presentation offers. A scroll view has no height of its own to offer a popover, so a
+  /// hidden copy of the content gives the natural height and the real one is drawn in the scroll view
+  /// (`CappedScrollLayout`). A plain `frame(maxHeight:)` here kept the natural height whatever room the
+  /// popover had, so the content overflowed the bubble and was clipped at both ends, Done with it
+  /// (run 46411100711).
   private var scrollingContent: some View {
-    content
-      .hidden()
-      .accessibilityHidden(true)
-      .overlay {
-        ScrollView {
-          content
-        }
-        .scrollBounceBehavior(.basedOnSize)
+    CappedScrollLayout(
+      maximumHeight: Self.maximumPopoverScrollHeight, idealWidth: Self.readingWidth
+    ) {
+      content
+        .hidden()
+        .accessibilityHidden(true)
+      ScrollView {
+        content
       }
-      .frame(maxHeight: Self.maximumPopoverScrollHeight)
+      .scrollBounceBehavior(.basedOnSize)
+    }
   }
 
   /// The one named control that closes the disclosure, in every form. `dismiss` is the presented
@@ -258,6 +274,32 @@ struct CertaintyDetail: View {
       level: level, methodology: methodology, citation: citation, style: style
     )
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Sizes a scroll view to its content: the first subview is a copy of the content that is measured and
+/// not shown, the second is the scroll view, which fills the size chosen. The height is the content's,
+/// at most `maximumHeight`, and at most the height the container proposes, so a popover or a sheet
+/// with less room than the content gets a scroll view that scrolls and not content that overflows.
+private struct CappedScrollLayout: Layout {
+  let maximumHeight: CGFloat
+  let idealWidth: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let sizer = subviews.first else { return .zero }
+    let width = proposal.width ?? idealWidth
+    let natural = sizer.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    let room = proposal.height ?? .infinity
+    return CGSize(width: width, height: min(natural.height, maximumHeight, room))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    for subview in subviews {
+      subview.place(
+        at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
   }
 }
 

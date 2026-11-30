@@ -2309,7 +2309,8 @@ final class AppScreensUITests: XCTestCase {
       capture(app, "\(name)-after-audit")
       note(
         "Certainty disclosure (\(name)): its heading moved from \(frameBeforeAudit) to \(heading.frame) "
-          + "during the accessibility audit, so the audit changes the presentation. \(name)-after-audit shows it.")
+          + "during the accessibility audit, so the presentation changed under it. \(name)-after-audit shows it. "
+          + "In run 46411100711 this was the popover re-drawn as a sheet; the form is now fixed when it opens.")
     }
 
     // Done, asserted: the way out that is not a gesture on empty space.
@@ -2344,7 +2345,8 @@ final class AppScreensUITests: XCTestCase {
       NSPredicate(format: "label == 'How this is calculated'")
     ).firstMatch
     XCTAssertTrue(scroll.exists, "\(what): the disclosure's content is in a scroll view")
-    let last = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", lastLine)).firstMatch
+    // Scoped to the scroll view, so the line is the scrolling copy and nothing else on the screen.
+    let last = scroll.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", lastLine)).firstMatch
     var swipes = 0
     while !(last.exists && last.isHittable) && swipes < 4 && scroll.exists {
       scroll.swipeUp()
