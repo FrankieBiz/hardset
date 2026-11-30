@@ -63,10 +63,6 @@ public struct CertaintyBadge: View {
           level: level, methodology: methodology, citation: citation,
           isLargeText: presentsAsSheet, style: style
         )
-        // The binding is the only record of "open", so it is put away whenever the presented
-        // content goes, however it went: Done, a tap outside, a swipe, or a presentation the
-        // system tore down without writing it back. Writing false twice is harmless.
-        .onDisappear { isShowingDetail = false }
       }
   }
 
@@ -223,9 +219,6 @@ struct CertaintyDetail: View {
       .frame(maxWidth: Self.readingWidth, alignment: .leading)
       .background(Tokens.Color.steel)
       .presentationCompactAdaptation(.popover)
-      // Where the system draws the popover as a sheet anyway.
-      .presentationDetents([.medium, .large])
-      .presentationDragIndicator(.visible)
       .presentationBackground(Tokens.Color.steel)
     }
   }
