@@ -811,7 +811,7 @@ final class AppScreensUITests: XCTestCase {
     }
     capture(app, "51-progress-chart")
     audit(app, screen: "progress chart")
-    if !legend.isHittable { _ = scrollUntilHittable(legend, in: app, maxSwipes: 4) }
+    scrollIntoView(legend, named: "Progress chart legend", in: app, maxSwipes: 4)
     legend.tap()
     guard app.navigationBars["Worked from"].waitForExistence(timeout: 10) else {
       XCTFail("The estimated max's 'Worked from' did not open")
@@ -889,7 +889,7 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertFalse(
       app.staticTexts.matching(NSPredicate(format: "label == 'None in the 4 weeks before.'")).firstMatch.exists,
       "A muscle with sets now and none before must not repeat 'None in the 4 weeks before.' under its figure")
-    if !working.isHittable { _ = scrollUntilHittable(working, in: app, maxSwipes: 6) }
+    scrollIntoView(working, named: "Worked from, last four weeks", in: app, maxSwipes: 6)
     // The two links to the working are either side by side on one line each or stacked: never one of them
     // wrapped to two lines beside the other.
     let lifetimeWorking = app.descendants(matching: .any).matching(
@@ -2631,6 +2631,87 @@ final class AppScreensUITests: XCTestCase {
       swipes += 1
     }
     return element.exists && element.isHittable
+  }
+
+  /// Where an element is, read from its accessibility snapshot.
+  private enum FrameReading: CustomStringConvertible {
+    /// A real rectangle that overlaps the window, with its midpoint inside it.
+    case visible(CGRect)
+    /// A real rectangle, but below the fold or above it: scrolling is the remedy.
+    case offscreen(CGRect)
+    /// No usable rectangle: not there, infinite, NaN or empty. On a loaded runner a snapshot taken
+    /// during a transition or a layout pass comes back like this and a moment later is fine.
+    case invalid(CGRect?)
+
+    var description: String {
+      switch self {
+      case .visible(let frame): return "visible \(frame)"
+      case .offscreen(let frame): return "offscreen \(frame)"
+      case .invalid(let frame): return "invalid \(frame.map { "\($0)" } ?? "absent")"
+      }
+    }
+  }
+
+  /// Reads the element's frame without asking `isHittable`, which records a test failure of its own
+  /// when the snapshot's activation point is invalid and cannot be retried. Runs 46490174872 failed
+  /// twice that way on a row that sat in plain view in the capture taken seconds before.
+  @MainActor
+  private func readFrame(of element: XCUIElement, in app: XCUIApplication) -> FrameReading {
+    guard element.exists else { return .invalid(nil) }
+    let frame = element.frame
+    let window = app.windows.firstMatch.frame
+    let finite = [frame.minX, frame.minY, frame.width, frame.height].allSatisfy { $0.isFinite }
+    guard finite, !frame.isEmpty, window.width.isFinite, !window.isEmpty else { return .invalid(frame) }
+    guard frame.intersects(window), window.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
+      return .offscreen(frame)
+    }
+    return .visible(frame)
+  }
+
+  /// Brings the element into the window's visible area and says so. An invalid reading is waited out
+  /// and read again; an offscreen one is scrolled. Only an element that is still not in view after
+  /// all of it fails, and the failure names the frame it had, which is the app-side defect this
+  /// check exists to catch: a zero, infinite or offscreen frame on a row that is on screen.
+  /// The last reading is attached to the run either way.
+  @MainActor
+  @discardableResult
+  private func scrollIntoView(
+    _ element: XCUIElement, named name: String, in app: XCUIApplication, maxSwipes: Int
+  ) -> Bool {
+    var swipes = 0
+    var readings: [String] = []
+    while true {
+      let deadline = Date().addingTimeInterval(8)
+      var reading = readFrame(of: element, in: app)
+      while case .invalid = reading, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.5)
+        reading = readFrame(of: element, in: app)
+      }
+      readings.append("after \(swipes) swipes: \(reading)")
+      if case .visible = reading {
+        recordFrameReadings(readings, for: name)
+        return true
+      }
+      guard swipes < maxSwipes else { break }
+      app.swipeUp()
+      swipes += 1
+    }
+    recordFrameReadings(readings, for: name)
+    capture(app, "frame-unresolved-\(name.replacingOccurrences(of: " ", with: "-"))")
+    XCTFail(
+      "'\(name)' is not in the visible window after \(swipes) swipes. Frame readings: "
+        + readings.joined(separator: "; "))
+    return false
+  }
+
+  @MainActor
+  private func recordFrameReadings(_ readings: [String], for name: String) {
+    let text = "\(name): " + readings.joined(separator: "; ") + "\n"
+    NSLog("frame readings for %@", text)
+    let attachment = XCTAttachment(string: text)
+    attachment.name = "frame-readings"
+    attachment.lifetime = .keepAlways
+    add(attachment)
   }
 
   /// Records what a coverage journey could not drive, and why.
