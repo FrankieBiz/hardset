@@ -545,7 +545,10 @@ Selection rows, the unit switch and pickers stay silent.
   an outline only under Increase Contrast or Button Shapes. Its `.language` style, which the live
   session uses, is the same control as a phrase with an info glyph and no tint, and the disclosure it
   opens restates the level as a chalk heading instead of a capsule; the other screens keep the
-  capsule until they are rebuilt. A message-only banner speaks only its message to
+  capsule until they are rebuilt. The disclosure itself, in every form (the anchored popover, the large-text sheet, and the sheet the
+  system sometimes draws a popover as), has a named Done button above its content and scrolls: the
+  popover grows to its content up to 480 pt and scrolls past that, so no word is cut off and the way
+  out is never only a tap on empty space. It adds no token and no motion. A message-only banner speaks only its message to
   VoiceOver, as it does today; speaking the kind is recorded for the accessibility pass. A
   picker's error banner (gym, machine and exercise pickers) is pinned above the list at ordinary
   sizes and moves into the scrolling content at accessibility sizes, so a tall banner can never
