@@ -23,6 +23,9 @@ final class AppScreensUITests: XCTestCase {
   /// Set when a certainty popover would not close and the app was relaunched to get past it, so the
   /// segment that opened it can put its own screen back before going on.
   private var relaunchedAfterPopover = false
+  /// The certainty disclosure's Done button (`CertaintyDetail.doneIdentifier`); a UI test target cannot
+  /// import the kit's internals, so the identifier is written here too.
+  private static let certaintyDoneIdentifier = "certainty-detail-done"
 
   /// The start screen, Settings and the two other tabs, in dark mode.
   @MainActor
@@ -1968,7 +1971,7 @@ final class AppScreensUITests: XCTestCase {
     }
     capturePopover(
       app, opening: badge, what: "a Progress row's certainty phrase",
-      as: "154-progress-certainty-disclosure")
+      as: "154-progress-certainty-disclosure", lastLine: "labelled as such")
     if relaunchedAfterPopover {
       relaunchedAfterPopover = false
       openTab(app, "Progress")
@@ -2056,7 +2059,7 @@ final class AppScreensUITests: XCTestCase {
       .firstMatch
     capturePopover(
       app, opening: certainty, what: "the receipt's certainty phrase",
-      as: "162-receipt-certainty-disclosure")
+      as: "162-receipt-certainty-disclosure", lastLine: "technique verification is claimed")
     if relaunchedAfterPopover {
       relaunchedAfterPopover = false
       guard openNewestReceipt(app) else { return }
@@ -2269,57 +2272,142 @@ final class AppScreensUITests: XCTestCase {
     return true
   }
 
-  /// Opens a certainty phrase's disclosure, which is a popover at ordinary text sizes, captures and
-  /// audits it, and closes it with a tap outside.
+  /// Opens a certainty phrase's disclosure, which is a popover at ordinary text sizes, and drives it
+  /// three times over: captured, audited and checked for scrolling; closed with its named Done button;
+  /// then opened again and closed with a tap outside it, falling back to Done.
+  ///
+  /// The disclosure's own claims are asserted here: it scrolls, so its last line can be reached;
+  /// and Done closes it. Whether a tap outside closes it was intermittent in wave 2 (`162` and `154`
+  /// stuck), and is recorded, not asserted, because the system owns that gesture; Done is the way out
+  /// that must always work.
+  ///
+  /// - Parameter lastLine: Words from the last line of the disclosure (its citation, or its method when
+  ///   it has none), which must be reachable by scrolling.
   @discardableResult
   @MainActor
   private func capturePopover(
-    _ app: XCUIApplication, opening control: XCUIElement, what: String, as name: String
+    _ app: XCUIApplication, opening control: XCUIElement, what: String, as name: String,
+    lastLine: String? = nil
   ) -> Bool {
-    guard tapScrolling(control, app, what) else { return false }
-    guard app.staticTexts["How this is calculated"].waitForExistence(timeout: 10) else {
-      capture(app, "\(name)-missing")
-      XCTFail("\(what) did not open its disclosure")
-      return false
+    let heading = app.staticTexts["How this is calculated"]
+    func open() -> Bool {
+      guard tapScrolling(control, app, what) else { return false }
+      guard heading.waitForExistence(timeout: 10) else {
+        capture(app, "\(name)-missing")
+        XCTFail("\(what) did not open its disclosure")
+        return false
+      }
+      return true
     }
+
+    guard open() else { return false }
     capture(app, name)
+    let frameBeforeAudit = heading.frame
+    if let lastLine { assertDisclosureScrolls(app, lastLine: lastLine, what: what) }
     audit(app, screen: what)
+    if heading.exists, heading.frame != frameBeforeAudit {
+      capture(app, "\(name)-after-audit")
+      note(
+        "Certainty disclosure (\(name)): its heading moved from \(frameBeforeAudit) to \(heading.frame) "
+          + "during the accessibility audit, so the presentation changed under it. \(name)-after-audit shows it. "
+          + "In run 46411100711 this was the popover re-drawn as a sheet; the form is now fixed when it opens.")
+    }
+
+    // Done, asserted: the way out that is not a gesture on empty space.
+    if !heading.exists {
+      note(
+        "Certainty disclosure (\(name)): the accessibility audit closed it, so it was opened again to "
+          + "check that Done closes it.")
+      guard open() else { return false }
+    }
+    let done = app.buttons.matching(identifier: Self.certaintyDoneIdentifier).firstMatch
+    XCTAssertTrue(done.waitForExistence(timeout: 5), "\(what): the disclosure has a Done button")
+    XCTAssertEqual(done.label, "Done", "\(what): Done is named for what it shows")
+    if done.exists { done.tap() }
+    if !waitUntilGone(heading, timeout: 5) {
+      capture(app, "\(name)-done-did-not-close")
+      XCTFail("\(what): Done did not close the disclosure")
+      recoverFromStuckPopover(app, as: name)
+      return true
+    }
+
+    // The same gesture the wave-2 run found intermittent, recorded.
+    guard open() else { return true }
     closePopover(app, as: name)
     return true
   }
 
-  /// Dismisses a popover with a tap outside it, trying the corners in turn: which is free depends on
-  /// where the popover was anchored.
+  /// Asserts that a disclosure's last line can be reached: the disclosure is in a scroll view, and
+  /// after scrolling to the end the line is on screen and can be hit.
+  @MainActor
+  private func assertDisclosureScrolls(_ app: XCUIApplication, lastLine: String, what: String) {
+    let scroll = app.scrollViews.containing(
+      NSPredicate(format: "label == 'How this is calculated'")
+    ).firstMatch
+    XCTAssertTrue(scroll.exists, "\(what): the disclosure's content is in a scroll view")
+    // Scoped to the scroll view, so the line is the scrolling copy and nothing else on the screen.
+    let last = scroll.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", lastLine)).firstMatch
+    var swipes = 0
+    while !(last.exists && last.isHittable) && swipes < 4 && scroll.exists {
+      scroll.swipeUp()
+      swipes += 1
+    }
+    XCTAssertTrue(
+      last.exists && last.isHittable,
+      "\(what): the disclosure's last line ('\(lastLine)') can be scrolled into view")
+  }
+
+  /// Dismisses a disclosure with a tap outside it, trying the corners in turn: which is free depends
+  /// on where it was anchored. A disclosure that is still up afterwards is recorded, with a capture
+  /// and its frame, and closed with Done, which is what a lifter who cannot hit empty space does.
   ///
   /// Run 46320816556 showed two things this has to live with. The accessibility audit taken while the
-  /// popover is open dismissed Volume's by itself and left Progress's up, so a popover may already be
-  /// gone. And three outside taps and a downward swipe did not close Progress's: its accessibility tree
-  /// held the whole disclosure, taller than the bubble drawn (153 and 154 show the text cut off), and
-  /// the tap through to the row beneath it was refused as not hittable. A popover that will not close is
-  /// recorded with a capture and the app is relaunched on the same store, so the segments after it
-  /// start from a tab bar and not from under a dimmed screen; it does not stop them.
+  /// disclosure is open dismissed Volume's by itself and left Progress's up, so one may already be gone.
+  /// And run 46331995344 stuck Receipt's in both passes and Progress's in the reverse pass: the capture
+  /// is the disclosure drawn as a full-height sheet, with no bubble, no Done and no scroll, which the
+  /// popover had become; three outside taps and a swipe could not close that. It now has Done.
   @MainActor
   private func closePopover(_ app: XCUIApplication, as name: String) {
     let heading = app.staticTexts["How this is calculated"]
     let corners = [
       CGVector(dx: 0.05, dy: 0.97), CGVector(dx: 0.05, dy: 0.05), CGVector(dx: 0.95, dy: 0.55),
     ]
+    let before = heading.exists ? "\(heading.frame)" : "gone"
+    var taps = 0
     for corner in corners where heading.exists {
       app.coordinate(withNormalizedOffset: corner).tap()
-      _ = waitUntilGone(heading, timeout: 2)
+      taps += 1
+      _ = waitUntilGone(heading, timeout: 3)
     }
-    if heading.exists {
-      app.swipeDown()
-      _ = waitUntilGone(heading, timeout: 2)
+    guard heading.exists else {
+      if taps > 1 {
+        note(
+          "Certainty disclosure (\(name)): needed \(taps) taps outside it to close (heading was \(before)).")
+      }
+      return
     }
-    guard heading.exists else { return }
-    capture(app, "\(name)-popover-stuck")
+    capture(app, "\(name)-outside-tap-failed")
     note(
-      "Certainty disclosure (\(name)): did not close. Three taps outside it and a downward swipe left it "
-        + "open, so the app was relaunched on the same store to carry on. \(name)-popover-stuck shows it. "
-        + "Its text is also cut off in the capture: the disclosure is taller than the popover and the "
-        + "popover does not scroll. Reported with the captures, not changed here: CertaintyBadge is shared "
-        + "by every screen that states a certainty.")
+      "Certainty disclosure (\(name)): \(taps) taps outside it did not close it (heading was \(before), "
+        + "now \(heading.frame)). \(name)-outside-tap-failed shows it. Done is tried next.")
+    let done = app.buttons.matching(identifier: Self.certaintyDoneIdentifier).firstMatch
+    if done.waitForExistence(timeout: 3) {
+      done.tap()
+      if waitUntilGone(heading, timeout: 5) { return }
+    }
+    recoverFromStuckPopover(app, as: name)
+  }
+
+  /// A disclosure that neither a tap outside it nor Done could close: recorded, and the app is
+  /// relaunched on the same store, so the segments after it start from a tab bar and not from under a
+  /// dimmed screen. Only a disclosure that traps the lifter lands here, and it fails the test.
+  @MainActor
+  private func recoverFromStuckPopover(_ app: XCUIApplication, as name: String) {
+    capture(app, "\(name)-popover-stuck")
+    XCTFail("Certainty disclosure (\(name)) could not be closed by Done or by a tap outside it")
+    note(
+      "Certainty disclosure (\(name)): could not be closed, so the app was relaunched on the same store "
+        + "to carry on. \(name)-popover-stuck shows it.")
     app.terminate()
     launch(app, keepsStore: true)
     _ = app.buttons["Start workout"].waitForExistence(timeout: 30)

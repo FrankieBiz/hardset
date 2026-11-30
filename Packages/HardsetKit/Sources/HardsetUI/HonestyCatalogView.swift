@@ -158,16 +158,18 @@ private struct HonestyDetailStates: View {
     }
   }
 
-  /// The detail as the anchored popover draws it: its content in the 320 pt reading column on
-  /// steel.
+  /// The detail as the anchored popover draws it: Done above its content in the 320 pt reading
+  /// column on steel, the content scrolling past the popover's height cap.
   private func popover(
     _ title: String, level: CertaintyLevel, methodology: String, citation: String?
   ) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       honestyNote(title)
-      CertaintyDetailContent(level: level, methodology: methodology, citation: citation)
-        .frame(maxWidth: 320, alignment: .leading)
-        .hardsetCard(selected: false, cornerRadius: Tokens.Radius.card)
+      CertaintyDetail(
+        level: level, methodology: methodology, citation: citation, isLargeText: false
+      )
+      .frame(maxWidth: 320, alignment: .leading)
+      .hardsetCard(selected: false, cornerRadius: Tokens.Radius.card)
     }
   }
 
