@@ -20,6 +20,9 @@ final class AppScreensUITests: XCTestCase {
   /// What a coverage journey could not drive and why, written beside the screenshots so a state that
   /// is missing from the captures is explained there and not by its absence.
   private var coverageNotes: [String] = []
+  /// Set when a certainty popover would not close and the app was relaunched to get past it, so the
+  /// segment that opened it can put its own screen back before going on.
+  private var relaunchedAfterPopover = false
 
   /// The start screen, Settings and the two other tabs, in dark mode.
   @MainActor
@@ -1341,6 +1344,1007 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertTrue(waitUntilGone(app.navigationBars["Rest timer"]), "Done closes the rest details")
   }
 
+  // MARK: - Coverage wave 2
+
+  /// The screens wave 1 left with no real-app capture, in the order the audit lists them: the launch
+  /// and its failure screen, the saved-workout editor, the movement editor, the machine archive,
+  /// Settings' equipment list, the methodology, certainty and "Worked from" sheets, and the receipt's
+  /// "Save as workout" naming.
+  ///
+  /// Everything is made through the real screens, as in wave 1. The startup failure is forced by
+  /// launching a DEBUG build over a file that is not a database (`HARDSET_STORE=corrupt`), because no
+  /// healthy simulator reaches it. The history the sheets read is two Bench Press workouts, the second
+  /// 5 lb heavier, so Volume, Progress, the chart and the receipt each have something to explain and
+  /// the receipt has a gain and a record.
+  ///
+  /// Captures are numbered by area: 100s launch, 110s saved-workout editor, 120s movement editor, 130s
+  /// machine archive, 140s equipment, 150s the sheets, 170s receipt naming. What cannot be driven is
+  /// written to `coverage-wave2-notes.txt` beside them. Each segment that cannot reach its screen fails
+  /// with what it was looking for and goes on, so one missing control does not hide the captures after.
+  @MainActor
+  func testCoverageWaveTwoScreensDark() throws {
+    continueAfterFailure = true
+    let app = XCUIApplication()
+    defer {
+      writeAuditReport(named: "accessibility-audit-coverage-wave2")
+      writeCoverageNotes(named: "coverage-wave2-notes")
+    }
+    noteWaveTwoLimits()
+
+    driveStartup(app)
+    guard waitForStartScreen(app) else { return }
+    driveNewSavedWorkoutEditor(app)
+    driveMovementEditor(app)
+    driveEquipmentAndSettingsSheets(app)
+    guard seedWaveTwoHistory(app) else { return }
+    driveVolumeSheets(app)
+    driveProgressSheets(app)
+    driveTrainSheet(app)
+    driveReceiptAndSaveAsWorkout(app)
+    driveSavedWorkoutEdit(app)
+  }
+
+  /// What is true of every run, said once. The states that depend on what the app drew are noted by
+  /// the segment that looked for them.
+  @MainActor
+  private func noteWaveTwoLimits() {
+    note(
+      "Already captured elsewhere and not repeated here: the saved workout's delete confirmation "
+        + "(85-saved-workout-delete-confirm, testSavedWorkoutDeleteCancelDark), the remove-gym confirmation "
+        + "(23-gym-remove-confirm, testGymPickerDark) and the machine picker's remove-machine confirmation "
+        + "(84-machine-remove-confirm, testSessionSheetsDark). The blank-name movement editor is "
+        + "56-library-movement-editor; wave 2 asserts its Save is disabled and captures the states after it.")
+    note(
+      "Saved-workout editor save error ('Could not save this workout'): not reachable. Save is disabled "
+        + "until the workout has a name and a movement, and says which is missing, so a blank name never "
+        + "reaches the store. Wave 2 captures the new editor with Save disabled.")
+    note(
+      "Receipt correction sheet discard: no discard confirmation exists. Cancel closes the sheet at once and "
+        + "only a swipe is blocked while figures are unsaved, so there is no discard/continue alert to "
+        + "capture. The discard/continue path that does exist is the 'Save as workout' naming sheet: Cancel "
+        + "leaves no editor, Continue opens one, and both are driven.")
+    note(
+      "Imported-movement editor variant ('Imported movement', fixed name): not driven. A movement is "
+        + "imported only by a workout import, which needs a file chosen in the system's Files picker; that "
+        + "picker is out of process and the simulator's Files holds no workout CSV (see coverage-wave1-notes).")
+    note(
+      "Startup failure screen's 'Share error details': drawn and asserted, not tapped. It opens the "
+        + "system share sheet, which is out of process.")
+    note(
+      "Certainty disclosures on the live session (the record notice and a movement card's badge): not "
+        + "driven in wave 2. Volume's, Progress's and the receipt's are, and all share CertaintyBadge.")
+  }
+
+  // MARK: Launch
+
+  /// The failure screen first, forced, then the opening line of a normal launch. The opening line is
+  /// on screen for as long as the database takes to open and migrate, which is brief, so it is taken
+  /// with no settle delay and noted when the launch was already past it.
+  @MainActor
+  private func driveStartup(_ app: XCUIApplication) {
+    launch(app, corruptsStore: true)
+    let retry = app.buttons["Try again"]
+    if retry.waitForExistence(timeout: 30) {
+      let failure = app.descendants(matching: .any).matching(
+        NSPredicate(format: "label BEGINSWITH 'Could not open Hardset'")
+      ).firstMatch
+      XCTAssertTrue(failure.exists, "The startup failure screen did not say 'Could not open Hardset'")
+      XCTAssertTrue(
+        app.descendants(matching: .any).matching(
+          NSPredicate(format: "label CONTAINS 'Share error details'")
+        ).firstMatch.exists,
+        "The startup failure screen did not offer 'Share error details'")
+      XCTAssertFalse(
+        app.buttons["Start workout"].exists, "A database that will not open must not show the workout UI")
+      capture(app, "101-launch-failure")
+      audit(app, screen: "startup failure")
+      // A retry over the same file fails the same way: the screen must come back, not hang or fall
+      // through to the app.
+      retry.tap()
+      XCTAssertFalse(
+        app.buttons["Start workout"].waitForExistence(timeout: 4),
+        "'Try again' over a database that still will not open must not reach the workout UI")
+      XCTAssertTrue(
+        retry.waitForExistence(timeout: 15), "The failure screen did not return after 'Try again'")
+      capture(app, "102-launch-failure-after-retry")
+    } else {
+      capture(app, "101-launch-failure-not-reached")
+      XCTFail("A launch over a file that is not a database did not reach the startup failure screen")
+      note(
+        "Startup failure screen: not reached. The app was launched with HARDSET_STORE=corrupt, which "
+          + "writes 4 KB of filler at the database path, and 'Try again' did not appear in 30 seconds "
+          + "(101-launch-failure-not-reached shows what did).")
+    }
+
+    app.terminate()
+    launch(app)
+    let opening = app.staticTexts["Opening your workouts\u{2026}"]
+    if opening.exists {
+      capture(app, "100-launch-opening", settle: 0)
+    } else {
+      note(
+        "Launch opening line ('Opening your workouts…'): not caught. By the time the test could look, "
+          + "the database had opened and the start screen was up, so the line, which has no minimum "
+          + "duration by design, was already gone. The start screen it gives way to is 01-start.")
+    }
+  }
+
+  // MARK: Saved-workout editor, new
+
+  /// The editor a new saved workout opens: empty, with Save disabled and the reason under it.
+  @MainActor
+  private func driveNewSavedWorkoutEditor(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Train")
+    let newSaved = app.buttons["New saved workout"]
+    guard scrollUntilHittable(newSaved, in: app, maxSwipes: 4) else {
+      XCTFail("Train did not offer 'New saved workout'")
+      return
+    }
+    newSaved.tap()
+    guard app.navigationBars["New saved workout"].waitForExistence(timeout: 10),
+      app.textFields.firstMatch.waitForExistence(timeout: 5)
+    else {
+      XCTFail("'New saved workout' did not open the editor")
+      dismissSheets(app)
+      return
+    }
+    let save = app.buttons["Save workout"]
+    XCTAssertTrue(save.exists, "The new editor did not draw 'Save workout'")
+    XCTAssertFalse(save.isEnabled, "'Save workout' must wait for a name and a movement")
+    XCTAssertTrue(
+      app.staticTexts["Name the workout."].exists,
+      "The new editor did not say what is missing under the disabled Save")
+    capture(app, "110-saved-workout-editor-new")
+    audit(app, screen: "saved workout editor, new")
+    let cancel = app.buttons["Cancel"]
+    if cancel.exists {
+      cancel.tap()
+      XCTAssertTrue(waitUntilGone(cancel), "Cancel closes the empty editor")
+    } else {
+      XCTFail("The new editor offered no Cancel")
+    }
+  }
+
+  // MARK: Movement editor
+
+  /// A movement of the lifter's own, made from the Library: name, body part, the muscle the part asks
+  /// for, a secondary and the equipment, then saved. Saving the same name again is the one save error
+  /// the editor can reach (a blank name never enables Save). The saved movement is opened again to
+  /// retag it.
+  @MainActor
+  private func driveMovementEditor(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Train")
+    let library = app.buttons["Library"]
+    guard library.waitForExistence(timeout: 10) else {
+      XCTFail("Train did not offer 'Library'")
+      return
+    }
+    library.tap()
+    let newMovement = app.buttons["New movement"]
+    guard newMovement.waitForExistence(timeout: 15) else {
+      XCTFail("The Library did not open with its 'New movement' control")
+      return
+    }
+
+    newMovement.tap()
+    let cancel = app.buttons["Cancel"]
+    guard cancel.waitForExistence(timeout: 10) else {
+      XCTFail("'New movement' did not open the movement editor")
+      return
+    }
+    // The blank state is 56-library-movement-editor; here only its rule is held: no name, no Save.
+    let save = app.buttons["Save"]
+    XCTAssertTrue(save.exists, "The movement editor did not draw Save")
+    XCTAssertFalse(save.isEnabled, "Save must wait for a name and a muscle")
+    typeMovementName(app, "Wave Curl")
+    tapScrolling(app.buttons["Arms"], app, "The 'Arms' body-part chip")
+    XCTAssertTrue(
+      app.staticTexts["Choose which muscle it trains most."].waitForExistence(timeout: 5),
+      "With Arms chosen and no muscle, the editor must say which muscle is missing")
+    capture(app, "120-movement-editor-needs-muscle")
+    audit(app, screen: "movement editor, needs a muscle")
+    tapScrolling(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Biceps'")).firstMatch, app,
+      "The 'Biceps' muscle row")
+    tapScrolling(app.buttons["Choose muscles"], app, "'Choose muscles'")
+    tapScrolling(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Upper back'")).firstMatch, app,
+      "The 'Upper back' secondary chip")
+    tapScrolling(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cable'")).firstMatch, app,
+      "The 'Cable' equipment chip")
+    XCTAssertTrue(save.isEnabled, "With a name and a muscle, Save must be enabled")
+    capture(app, "121-movement-editor-filled")
+    audit(app, screen: "movement editor, filled")
+    guard tapScrolling(save, app, "'Save' on the movement editor") else {
+      dismissSheets(app)
+      return
+    }
+    XCTAssertTrue(waitUntilGone(cancel, timeout: 10), "Saving a movement closes the editor")
+
+    // The same name again: the store refuses it, and the editor stays up with everything typed.
+    newMovement.tap()
+    guard cancel.waitForExistence(timeout: 10) else {
+      XCTFail("'New movement' did not open the movement editor a second time")
+      return
+    }
+    typeMovementName(app, "Wave Curl")
+    tapScrolling(app.buttons["Arms"], app, "The 'Arms' body-part chip")
+    tapScrolling(
+      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Biceps'")).firstMatch, app,
+      "The 'Biceps' muscle row")
+    if tapScrolling(save, app, "'Save' on the duplicate movement") {
+      cancelAlert(
+        app, titledPrefix: "Could not save this movement", cancelLabel: "OK",
+        captureAs: "122-movement-editor-save-error")
+      XCTAssertTrue(cancel.exists, "A refused save must leave the editor up with what was typed")
+    }
+    if cancel.exists {
+      cancel.tap()
+      XCTAssertTrue(waitUntilGone(cancel), "Cancel closes the movement editor")
+    }
+
+    // Retag: the saved movement opens the same editor on what it says.
+    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wave Curl'")).firstMatch
+    if scrollUntilHittable(row, in: app, maxSwipes: 14) {
+      row.tap()
+      if cancel.waitForExistence(timeout: 10) {
+        XCTAssertTrue(
+          app.navigationBars["Movement"].exists, "A lifter's own movement opens the editor titled 'Movement'")
+        capture(app, "123-movement-editor-retag")
+        audit(app, screen: "movement editor, retag")
+        cancel.tap()
+        XCTAssertTrue(waitUntilGone(cancel), "Cancel closes the retag editor")
+      } else {
+        XCTFail("A saved custom movement did not open its editor")
+      }
+    } else {
+      XCTFail("The Library did not list the movement just made, 'Wave Curl'")
+    }
+    let back = app.navigationBars["Library"].buttons.element(boundBy: 0)
+    if back.exists { back.tap() }
+    XCTAssertTrue(
+      app.buttons["Start workout"].waitForExistence(timeout: 10), "Back returns to the start screen")
+  }
+
+  /// Types a name into the movement editor's field and puts the keyboard away, so the chips below it
+  /// are reachable and the capture is of the editor.
+  @MainActor
+  private func typeMovementName(_ app: XCUIApplication, _ name: String) {
+    let field = app.textFields.firstMatch
+    guard field.waitForExistence(timeout: 5) else {
+      XCTFail("The movement editor offered no name field")
+      return
+    }
+    field.tap()
+    field.typeText(name)
+    hideKeyboard(app)
+  }
+
+  // MARK: Machine archive, equipment and the settings sheets
+
+  /// A machine added from the machine picker of a live workout, then, from Settings, the gyms and
+  /// machines list: its rename sheets, a machine renamed, and the machine removed through the
+  /// confirmation, which is what archives it. The same Settings visit then opens the two methodology
+  /// rows.
+  @MainActor
+  private func driveEquipmentAndSettingsSheets(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Train")
+    guard addWaveMachine(app) else { return }
+
+    let settings = app.buttons["Settings"]
+    guard settings.waitForExistence(timeout: 10) else {
+      XCTFail("Train did not offer Settings")
+      return
+    }
+    settings.tap()
+    guard app.navigationBars["Settings"].waitForExistence(timeout: 10) else {
+      XCTFail("Settings did not open")
+      return
+    }
+    let manage = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rename or remove'")).firstMatch
+    if tapScrolling(manage, app, "Settings' 'Rename or remove'") {
+      driveEquipmentList(app)
+      // However far the list segment got, the methodology rows are on Settings itself.
+      let listBar = app.navigationBars["Gyms and machines"]
+      if listBar.exists { listBar.buttons.element(boundBy: 0).tap() }
+      _ = waitUntilGone(listBar)
+    }
+    driveSettingsMethodology(app)
+    dismissSheets(app)
+  }
+
+  /// A workout with a gym and a machine, then discarded: the equipment is what is wanted, not the
+  /// workout. The gym and the machine are named from inside the live workout's own pickers, as
+  /// `testSessionSheetsDark` does.
+  @MainActor
+  private func addWaveMachine(_ app: XCUIApplication) -> Bool {
+    let start = app.buttons["Start workout"]
+    guard start.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: the start screen did not offer 'Start workout'")
+      return false
+    }
+    start.tap()
+    let setGym = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set gym'")).firstMatch
+    guard setGym.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: a workout with no gym did not offer 'Set gym'")
+      return false
+    }
+    setGym.tap()
+    let addGym = app.buttons["Add a gym"]
+    guard addGym.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: the gym picker did not open")
+      return false
+    }
+    addGym.tap()
+    let gymName = app.textFields.firstMatch
+    guard gymName.waitForExistence(timeout: 5) else {
+      XCTFail("Equipment: 'Add a gym' did not open its name sheet")
+      return false
+    }
+    gymName.typeText("Wave Gym")
+    app.buttons["Add"].tap()
+    guard app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wave Gym'")).firstMatch
+      .waitForExistence(timeout: 10)
+    else {
+      XCTFail("Equipment: the new gym was not set on the workout")
+      return false
+    }
+    guard addMovement(app, named: "Chest Press") else { return false }
+    let chooseMachine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Choose machine'"))
+      .firstMatch
+    guard chooseMachine.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: with a gym set, the card did not offer a machine")
+      return false
+    }
+    chooseMachine.tap()
+    let addMachine = app.buttons["Add a machine"]
+    guard addMachine.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: the machine picker did not open")
+      return false
+    }
+    addMachine.tap()
+    let machineName = app.textFields.firstMatch
+    guard machineName.waitForExistence(timeout: 5) else {
+      XCTFail("Equipment: 'Add a machine' did not open its name sheet")
+      return false
+    }
+    machineName.typeText("Wave Press")
+    app.buttons["Add"].tap()
+    let chip = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH 'Wave Press' AND label ENDSWITH 'Change machine.'")
+    ).firstMatch
+    guard chip.waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: the new machine was not chosen on the card")
+      return false
+    }
+    XCTAssertTrue(waitUntilGone(addMachine), "The machine picker closed with the name sheet")
+
+    let workoutMenu = app.buttons["Workout options"]
+    guard workoutMenu.waitForExistence(timeout: 5) else {
+      XCTFail("Equipment: the live workout offered no 'Workout options'")
+      return false
+    }
+    workoutMenu.tap()
+    let discard = app.buttons["Discard workout"].firstMatch
+    guard discard.waitForExistence(timeout: 5) else {
+      XCTFail("Equipment: 'Workout options' offered no 'Discard workout'")
+      return false
+    }
+    discard.tap()
+    let question = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Discard this workout?'"))
+      .firstMatch
+    guard question.waitForExistence(timeout: 5), question.buttons["Discard workout"].exists else {
+      XCTFail("Equipment: 'Discard workout' did not ask for confirmation")
+      return false
+    }
+    question.buttons["Discard workout"].tap()
+    guard app.buttons["Start workout"].waitForExistence(timeout: 10) else {
+      XCTFail("Equipment: discarding the workout did not return to the start screen")
+      return false
+    }
+    return true
+  }
+
+  /// The gyms and machines list, with the gym's rename sheet cancelled, the machine renamed, and the
+  /// machine removed through its confirmation.
+  @MainActor
+  private func driveEquipmentList(_ app: XCUIApplication) {
+    let renameMachine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rename Wave Press'"))
+      .firstMatch
+    guard renameMachine.waitForExistence(timeout: 15) else {
+      capture(app, "140-equipment-list-missing-machine")
+      XCTFail("The gyms and machines list did not list the machine added from the picker")
+      return
+    }
+    capture(app, "140-equipment-list")
+    audit(app, screen: "equipment list")
+
+    // The gym's rename sheet is opened and cancelled; renaming the machine is the saved rename.
+    let renameGym = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rename Wave Gym'")).firstMatch
+    if renameGym.exists {
+      renameGym.tap()
+      let bar = app.navigationBars["Rename gym"]
+      if bar.waitForExistence(timeout: 10) {
+        capture(app, "141-equipment-rename-gym")
+        audit(app, screen: "rename gym")
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists { cancel.tap() } else { XCTFail("The rename-gym sheet offered no Cancel") }
+        XCTAssertTrue(waitUntilGone(bar), "Cancel closes the rename-gym sheet")
+      } else {
+        XCTFail("'Rename Wave Gym' did not open the rename-gym sheet")
+      }
+    } else {
+      XCTFail("The gyms and machines list did not offer to rename the gym")
+    }
+
+    renameMachine.tap()
+    let machineBar = app.navigationBars["Rename machine"]
+    guard machineBar.waitForExistence(timeout: 10), app.textFields.firstMatch.waitForExistence(timeout: 5)
+    else {
+      XCTFail("'Rename Wave Press' did not open the rename-machine sheet")
+      return
+    }
+    capture(app, "142-equipment-rename-machine")
+    audit(app, screen: "rename machine")
+    // The sheet opens focused on the name with its caret at the end: delete what is there, then type.
+    let field = app.textFields.firstMatch
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+    field.typeText("Wave Rack")
+    let save = app.buttons["Save"]
+    if save.exists, save.isHittable {
+      save.tap()
+    } else {
+      // Save sits under the keyboard in the sheet's smaller detent. The return key moves from the
+      // name to the brand, and its second press saves.
+      let returnKey = app.keyboards.buttons.matching(
+        NSPredicate(
+          format: "label ==[c] 'next' OR label ==[c] 'done' OR label ==[c] 'return'")
+      ).firstMatch
+      if returnKey.exists {
+        returnKey.tap()
+        returnKey.tap()
+      } else {
+        XCTFail("The rename sheet's Save was out of reach and the keyboard offered no return key")
+      }
+    }
+    XCTAssertTrue(waitUntilGone(machineBar, timeout: 10), "Saving the new name closes the rename sheet")
+    let renamed = app.buttons["Rename Wave Rack"]
+    guard renamed.waitForExistence(timeout: 10) else {
+      capture(app, "143-equipment-renamed-missing")
+      XCTFail("The renamed machine did not appear in the list as 'Wave Rack'")
+      return
+    }
+    capture(app, "143-equipment-renamed")
+
+    // Removing archives it: the confirmation is an alert, and confirming takes the machine off the list.
+    let remove = app.buttons["Remove Wave Rack from the pickers"]
+    guard remove.waitForExistence(timeout: 5) else {
+      XCTFail("The list did not offer to remove the machine")
+      return
+    }
+    remove.tap()
+    let alert = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Remove Wave Rack'")).firstMatch
+    guard alert.waitForExistence(timeout: 5) else {
+      capture(app, "130-machine-archive-confirm-missing")
+      XCTFail("'Remove Wave Rack?' was not raised as an alert")
+      return
+    }
+    capture(app, "130-machine-archive-confirm")
+    audit(app, screen: "machine archive confirmation")
+    let confirm = alert.buttons["Remove"]
+    guard confirm.exists else {
+      XCTFail("The machine's removal alert offered no 'Remove' row")
+      return
+    }
+    confirm.tap()
+    XCTAssertTrue(waitUntilGone(alert), "Confirming closes the removal alert")
+    XCTAssertTrue(
+      waitUntilGone(renamed, timeout: 10), "A removed machine must leave the gyms and machines list")
+    capture(app, "131-machine-archived")
+  }
+
+  /// The two disclosures Settings lists under "How the numbers work".
+  @MainActor
+  private func driveSettingsMethodology(_ app: XCUIApplication) {
+    let counting = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fractional set counting'"))
+      .firstMatch
+    captureSheet(
+      app, opening: counting, what: "Settings' 'Fractional set counting'",
+      title: "Fractional set counting", as: "158-settings-methodology-set-counting")
+    let history = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Load history'")).firstMatch
+    captureSheet(
+      app, opening: history, what: "Settings' 'Load history'", title: "Load history",
+      as: "159-settings-methodology-load-history")
+  }
+
+  // MARK: History for the sheets
+
+  /// Two Bench Press workouts, the second at 105 against 100: by hand for the first, then from "Repeat
+  /// last workout" with the weight typed over the prefill. Reps are left as the prefill has them,
+  /// because the row's reps figure is itself a button labelled with the same number as the key.
+  @MainActor
+  private func seedWaveTwoHistory(_ app: XCUIApplication) -> Bool {
+    dismissSheets(app)
+    openTab(app, "Train")
+    guard app.buttons["Start workout"].waitForExistence(timeout: 10) else {
+      XCTFail("History: the start screen did not offer 'Start workout'")
+      return false
+    }
+    finishOneWorkout(app)
+    let again = app.buttons["Repeat last workout"]
+    guard again.waitForExistence(timeout: 10) else {
+      XCTFail("History: 'Repeat last workout' was not offered after the first workout")
+      return false
+    }
+    again.tap()
+    let pending = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 1' AND NOT (label CONTAINS ', logged')")
+    ).firstMatch
+    // Run 46320816556's reverse pass tapped 'Repeat last workout' and, ten seconds later, the failure
+    // snapshot was the start screen as it had been: the button still there, no 'Could not start your last
+    // workout again' message, no session. A refused start says so on screen, so the tap was not received.
+    // The dark pass passed on the same code. The tap is made once more only when that is what is on
+    // screen, and the retry is written to the notes so it is not invisible.
+    if !pending.waitForExistence(timeout: 6), again.exists {
+      capture(app, "180-history-repeat-tap-not-received")
+      note(
+        "History seed: the first tap on 'Repeat last workout' started nothing (the start screen was "
+          + "unchanged, with no start-failure message), so it was tapped once more. See "
+          + "180-history-repeat-tap-not-received.")
+      again.tap()
+    }
+    guard pending.waitForExistence(timeout: 10) else {
+      capture(app, "181-history-repeat-no-set")
+      XCTFail("History: the repeated workout had no set waiting to be logged")
+      return false
+    }
+    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.5)).tap()
+    guard app.buttons["Next field"].waitForExistence(timeout: 5) else {
+      XCTFail("History: the weight did not open the keypad")
+      return false
+    }
+    for key in ["1", "0", "5"] { app.buttons[key].tap() }
+    app.buttons["Next field"].tap()
+    app.buttons["Done"].tap()
+    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    let logged = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 1,' AND label CONTAINS ', logged' AND label CONTAINS '105'"))
+    guard logged.firstMatch.waitForExistence(timeout: 10) else {
+      XCTFail("History: the 105 set was not saved")
+      return false
+    }
+    return finishWorkout(app)
+  }
+
+  // MARK: Volume, Progress and Train sheets
+
+  /// The sheets Volume opens from its real controls, and a muscle's certainty phrase. Controls are
+  /// taken top down, because scrolling here only goes on.
+  @MainActor
+  private func driveVolumeSheets(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Volume")
+    let working = app.buttons["Worked from, working sets"]
+    guard working.waitForExistence(timeout: 20) else {
+      capture(app, "150-volume-missing-worked-from")
+      XCTFail("Volume did not offer 'Worked from' beside its working-set count")
+      return
+    }
+    captureSheet(
+      app, opening: working, what: "Volume's working-set 'Worked from'", title: "Worked from",
+      as: "150-volume-worked-from-total")
+    captureSheet(
+      app, opening: app.buttons["How sets are counted"], what: "Volume's 'How sets are counted'",
+      title: "Fractional set counting", as: "151-volume-how-sets-are-counted")
+    let figure = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS ' sets, ' AND NOT (label BEGINSWITH 'Worked from')")
+    ).firstMatch
+    captureSheet(
+      app, opening: figure, what: "a muscle's count 'Worked from'", title: "Worked from",
+      as: "152-volume-worked-from-muscle")
+    let badge = app.buttons.matching(NSPredicate(format: "label CONTAINS 'How this was calculated'"))
+      .firstMatch
+    capturePopover(
+      app, opening: badge, what: "a muscle's certainty phrase",
+      as: "153-volume-certainty-disclosure")
+  }
+
+  /// A board row's certainty phrase, then the movement's chart: the records' working and "How this is
+  /// measured".
+  @MainActor
+  private func driveProgressSheets(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Progress")
+    let badge = app.buttons.matching(NSPredicate(format: "label CONTAINS 'How this was calculated'"))
+      .firstMatch
+    guard badge.waitForExistence(timeout: 20) else {
+      capture(app, "154-progress-missing-certainty")
+      XCTFail("Progress did not draw a certainty phrase beside the Bench Press estimate")
+      return
+    }
+    capturePopover(
+      app, opening: badge, what: "a Progress row's certainty phrase",
+      as: "154-progress-certainty-disclosure")
+    if relaunchedAfterPopover {
+      relaunchedAfterPopover = false
+      openTab(app, "Progress")
+    }
+
+    let row = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Barbell Bench Press'")
+    ).firstMatch
+    guard row.waitForExistence(timeout: 10) else {
+      XCTFail("Progress did not draw a Bench Press row to open")
+      return
+    }
+    row.tap()
+    let legend = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'latest estimate on'")
+    ).firstMatch
+    guard legend.waitForExistence(timeout: 15) else {
+      capture(app, "155-progress-chart-missing")
+      XCTFail("The Bench Press chart did not open")
+      dismissSheets(app)
+      return
+    }
+    let records = app.buttons["Worked from these records"]
+    if records.waitForExistence(timeout: 5) {
+      captureSheet(
+        app, opening: records, what: "the chart's 'Worked from these records'", title: "Worked from",
+        as: "155-progress-chart-worked-from-records")
+    } else {
+      note(
+        "Progress chart 'Worked from these records': not drawn. The control appears only when a session on "
+          + "the chart set a record, and the seeded 105 against 100 did not mark one.")
+    }
+    captureSheet(
+      app, opening: app.buttons["How this is measured"], what: "the chart's 'How this is measured'",
+      title: "Load history", as: "156-progress-chart-how-measured")
+  }
+
+  /// Train's last-workout volume, which opens the sets it was summed from.
+  @MainActor
+  private func driveTrainSheet(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Train")
+    let volume = app.buttons["Worked from, volume"]
+    guard volume.waitForExistence(timeout: 15) else {
+      capture(app, "157-train-missing-worked-from")
+      XCTFail("Train did not offer 'Worked from' beside the last workout's volume")
+      return
+    }
+    captureSheet(
+      app, opening: volume, what: "Train's volume 'Worked from'", title: "Worked from",
+      as: "157-train-worked-from-volume")
+  }
+
+  // MARK: Receipt
+
+  /// The newest workout's receipt: its gain's and records' working and its certainty phrase, then
+  /// "Save as workout". The naming sheet is cancelled once, which must leave no editor, and then
+  /// continued, which opens the editor on the workout's movements; a second movement is added and moved
+  /// to the top, and the workout is saved.
+  @MainActor
+  private func driveReceiptAndSaveAsWorkout(_ app: XCUIApplication) {
+    guard openNewestReceipt(app) else { return }
+
+    let gain = app.buttons["Worked from this gain"]
+    if gain.waitForExistence(timeout: 5) {
+      captureSheet(
+        app, opening: gain, what: "the receipt's 'Worked from this gain'", title: "Worked from",
+        as: "160-receipt-worked-from-gain")
+    } else {
+      note(
+        "Receipt 'Worked from this gain': not drawn. The scorecard names a biggest gain only when a "
+          + "movement beat last time on its machine, and none did.")
+    }
+    let records = app.buttons["Worked from these records"]
+    if records.exists {
+      captureSheet(
+        app, opening: records, what: "the receipt's 'Worked from these records'", title: "Worked from",
+        as: "161-receipt-worked-from-records")
+    } else {
+      note(
+        "Receipt 'Worked from these records': not drawn. The control appears only when a set on the "
+          + "receipt made a record.")
+    }
+    let certainty = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Equipment on these sets'"))
+      .firstMatch
+    capturePopover(
+      app, opening: certainty, what: "the receipt's certainty phrase",
+      as: "162-receipt-certainty-disclosure")
+    if relaunchedAfterPopover {
+      relaunchedAfterPopover = false
+      guard openNewestReceipt(app) else { return }
+    }
+
+    let saveAs = app.buttons["Save as workout"]
+    guard tapScrolling(saveAs, app, "The receipt's 'Save as workout'") else {
+      dismissSheets(app)
+      return
+    }
+    let naming = app.navigationBars["Save as workout"]
+    guard naming.waitForExistence(timeout: 10) else {
+      XCTFail("'Save as workout' did not open its naming sheet")
+      dismissSheets(app)
+      return
+    }
+    capture(app, "170-receipt-save-as-workout-naming")
+    // The sheet opens with its keyboard up, and its return key submits the name, so the keyboard is
+    // not put away here: the audit is of the sheet as the lifter meets it, as the picker's first is.
+    audit(app, screen: "save as workout naming (keyboard up)")
+
+    // Discard: Cancel leaves the receipt and opens no editor.
+    let cancel = app.buttons["Cancel"]
+    if cancel.exists {
+      cancel.tap()
+      XCTAssertTrue(waitUntilGone(naming), "Cancel closes the naming sheet")
+      XCTAssertFalse(
+        app.buttons["Save workout"].waitForExistence(timeout: 2),
+        "Cancelling the naming sheet must not open the editor")
+    } else {
+      XCTFail("The naming sheet offered no Cancel")
+      dismissSheets(app)
+    }
+
+    // Continue: the name the receipt suggests, with a word added so the workout is found below.
+    guard tapScrolling(saveAs, app, "The receipt's 'Save as workout', a second time") else {
+      dismissSheets(app)
+      return
+    }
+    let field = app.textFields.firstMatch
+    guard field.waitForExistence(timeout: 10) else {
+      XCTFail("The naming sheet offered no name field")
+      dismissSheets(app)
+      return
+    }
+    field.typeText(" Plan")
+    let proceed = app.buttons["Continue"]
+    guard proceed.waitForExistence(timeout: 5) else {
+      XCTFail("The naming sheet offered no 'Continue'")
+      dismissSheets(app)
+      return
+    }
+    proceed.tap()
+    let editor = app.navigationBars["New saved workout"]
+    guard editor.waitForExistence(timeout: 15) else {
+      capture(app, "111-saved-workout-editor-missing")
+      XCTFail("'Continue' did not open the saved-workout editor")
+      dismissSheets(app)
+      return
+    }
+    XCTAssertTrue(
+      app.buttons["Move Barbell Bench Press down"].waitForExistence(timeout: 5),
+      "The editor must open on the workout's movement, Bench Press")
+    capture(app, "111-saved-workout-editor-from-workout")
+    audit(app, screen: "saved workout editor, from a workout")
+
+    guard addMovement(app, named: "Wave Curl") else {
+      dismissSheets(app)
+      return
+    }
+    let moveUp = app.buttons["Move Wave Curl up"]
+    guard moveUp.waitForExistence(timeout: 10) else {
+      XCTFail("The editor did not list the added movement, 'Wave Curl'")
+      dismissSheets(app)
+      return
+    }
+    capture(app, "112-saved-workout-editor-movement-added")
+    guard tapScrolling(moveUp, app, "'Move Wave Curl up'") else {
+      dismissSheets(app)
+      return
+    }
+    XCTAssertTrue(
+      app.buttons["Move Wave Curl up"].waitForExistence(timeout: 5) && !app.buttons["Move Wave Curl up"].isEnabled,
+      "Moved to the top, 'Wave Curl' must have nowhere further up to go")
+    let addRange = app.buttons["Add a rep range"].firstMatch
+    if addRange.exists, addRange.isHittable { addRange.tap() }
+    capture(app, "113-saved-workout-editor-reordered")
+    audit(app, screen: "saved workout editor, reordered")
+
+    let save = app.buttons["Save workout"]
+    guard tapScrolling(save, app, "'Save workout' on the editor made from a receipt") else {
+      dismissSheets(app)
+      return
+    }
+    XCTAssertTrue(waitUntilGone(editor, timeout: 10), "Saving closes the editor")
+    let banner = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'Saved as a workout'")
+    ).firstMatch
+    if banner.waitForExistence(timeout: 10) {
+      capture(app, "171-receipt-saved-as-workout")
+    } else {
+      XCTFail("The receipt did not say the workout was saved")
+    }
+    tapDone(app, in: "Workout receipt")
+    XCTAssertTrue(
+      waitUntilGone(app.navigationBars["Workout receipt"]), "Done closes the receipt")
+  }
+
+  /// History's newest workout, opened to its receipt.
+  @MainActor
+  private func openNewestReceipt(_ app: XCUIApplication) -> Bool {
+    dismissSheets(app)
+    openTab(app, "History")
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS ' volume'")).firstMatch
+    guard card.waitForExistence(timeout: 15) else {
+      XCTFail("Receipt: History did not list the seeded workouts")
+      return false
+    }
+    card.tap()
+    guard app.navigationBars["Workout receipt"].waitForExistence(timeout: 15) else {
+      XCTFail("Receipt: the card did not open the receipt")
+      dismissSheets(app)
+      return false
+    }
+    return true
+  }
+
+  /// The workout saved above, opened from Train: the editor on a saved workout, with its delete
+  /// control, whose confirmation is `85-saved-workout-delete-confirm`.
+  @MainActor
+  private func driveSavedWorkoutEdit(_ app: XCUIApplication) {
+    dismissSheets(app)
+    openTab(app, "Train")
+    let edit = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH 'Edit ' AND label CONTAINS 'Plan'")
+    ).firstMatch
+    guard tapScrolling(edit, app, "The saved workout's 'Edit' control") else { return }
+    guard app.navigationBars["Edit saved workout"].waitForExistence(timeout: 10) else {
+      XCTFail("'Edit' did not open the editor on the saved workout")
+      dismissSheets(app)
+      return
+    }
+    XCTAssertTrue(
+      app.buttons["Move Wave Curl down"].waitForExistence(timeout: 5),
+      "The saved workout must open with the movements it was saved with")
+    XCTAssertTrue(
+      app.buttons["Save changes"].exists, "A saved workout's editor offers 'Save changes'")
+    capture(app, "114-saved-workout-editor-existing")
+    audit(app, screen: "saved workout editor, existing")
+    let delete = app.buttons["Delete workout"]
+    if scrollUntilHittable(delete, in: app, maxSwipes: 8) {
+      capture(app, "114b-saved-workout-editor-existing-end")
+    } else {
+      XCTFail("A saved workout's editor did not offer 'Delete workout'")
+    }
+    dismissSheets(app)
+  }
+
+  // MARK: Wave 2 helpers
+
+  /// Taps `element` once it can be tapped, scrolling for it first: up, which is where most controls
+  /// are, and then back down for one that was passed. Fails with what was being looked for.
+  @discardableResult
+  @MainActor
+  private func tapScrolling(
+    _ element: XCUIElement, _ app: XCUIApplication, _ what: String, maxSwipes: Int = 8
+  ) -> Bool {
+    _ = element.waitForExistence(timeout: 5)
+    var swipes = 0
+    while !(element.exists && element.isHittable) && swipes < maxSwipes {
+      app.swipeUp()
+      swipes += 1
+    }
+    swipes = 0
+    while element.exists && !element.isHittable && swipes < maxSwipes {
+      app.swipeDown()
+      swipes += 1
+    }
+    guard element.exists, element.isHittable else {
+      XCTFail("\(what) was not offered, or could not be scrolled into reach")
+      return false
+    }
+    element.tap()
+    return true
+  }
+
+  /// Opens a sheet from its real control, captures it, audits it and closes it with Done.
+  ///
+  /// - Parameters:
+  ///   - what: The control, for the failure message and the audit report.
+  ///   - title: The sheet's navigation bar title.
+  @discardableResult
+  @MainActor
+  private func captureSheet(
+    _ app: XCUIApplication, opening control: XCUIElement, what: String, title: String,
+    as name: String
+  ) -> Bool {
+    guard tapScrolling(control, app, what) else { return false }
+    let bar = app.navigationBars[title]
+    guard bar.waitForExistence(timeout: 10) else {
+      capture(app, "\(name)-missing")
+      XCTFail("\(what) did not open a sheet titled '\(title)'")
+      dismissSheets(app)
+      return false
+    }
+    capture(app, name)
+    audit(app, screen: what)
+    tapDone(app, in: title)
+    XCTAssertTrue(waitUntilGone(bar), "Done closes the sheet opened by \(what)")
+    return true
+  }
+
+  /// Opens a certainty phrase's disclosure, which is a popover at ordinary text sizes, captures and
+  /// audits it, and closes it with a tap outside.
+  @discardableResult
+  @MainActor
+  private func capturePopover(
+    _ app: XCUIApplication, opening control: XCUIElement, what: String, as name: String
+  ) -> Bool {
+    guard tapScrolling(control, app, what) else { return false }
+    guard app.staticTexts["How this is calculated"].waitForExistence(timeout: 10) else {
+      capture(app, "\(name)-missing")
+      XCTFail("\(what) did not open its disclosure")
+      return false
+    }
+    capture(app, name)
+    audit(app, screen: what)
+    closePopover(app, as: name)
+    return true
+  }
+
+  /// Dismisses a popover with a tap outside it, trying the corners in turn: which is free depends on
+  /// where the popover was anchored.
+  ///
+  /// Run 46320816556 showed two things this has to live with. The accessibility audit taken while the
+  /// popover is open dismissed Volume's by itself and left Progress's up, so a popover may already be
+  /// gone. And three outside taps and a downward swipe did not close Progress's: its accessibility tree
+  /// held the whole disclosure, taller than the bubble drawn (153 and 154 show the text cut off), and
+  /// the tap through to the row beneath it was refused as not hittable. A popover that will not close is
+  /// recorded with a capture and the app is relaunched on the same store, so the segments after it
+  /// start from a tab bar and not from under a dimmed screen; it does not stop them.
+  @MainActor
+  private func closePopover(_ app: XCUIApplication, as name: String) {
+    let heading = app.staticTexts["How this is calculated"]
+    let corners = [
+      CGVector(dx: 0.05, dy: 0.97), CGVector(dx: 0.05, dy: 0.05), CGVector(dx: 0.95, dy: 0.55),
+    ]
+    for corner in corners where heading.exists {
+      app.coordinate(withNormalizedOffset: corner).tap()
+      _ = waitUntilGone(heading, timeout: 2)
+    }
+    if heading.exists {
+      app.swipeDown()
+      _ = waitUntilGone(heading, timeout: 2)
+    }
+    guard heading.exists else { return }
+    capture(app, "\(name)-popover-stuck")
+    note(
+      "Certainty disclosure (\(name)): did not close. Three taps outside it and a downward swipe left it "
+        + "open, so the app was relaunched on the same store to carry on. \(name)-popover-stuck shows it. "
+        + "Its text is also cut off in the capture: the disclosure is taller than the popover and the "
+        + "popover does not scroll. Reported with the captures, not changed here: CertaintyBadge is shared "
+        + "by every screen that states a certainty.")
+    app.terminate()
+    launch(app, keepsStore: true)
+    _ = app.buttons["Start workout"].waitForExistence(timeout: 30)
+    relaunchedAfterPopover = true
+  }
+
+  /// Puts the keyboard away with its return key, which is labelled for what it does (return, done,
+  /// search), so what follows is the screen and not the keyboard over it.
+  @MainActor
+  private func hideKeyboard(_ app: XCUIApplication) {
+    guard app.keyboards.count > 0 else { return }
+    let key = app.keyboards.buttons.matching(
+      NSPredicate(
+        format:
+          "label ==[c] 'return' OR label ==[c] 'done' OR label ==[c] 'go' OR label ==[c] 'search'")
+    ).firstMatch
+    if key.exists {
+      key.tap()
+    } else {
+      app.swipeUp()
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while app.keyboards.count > 0 && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+  }
+
   // MARK: Coverage helpers
 
   /// Asserts that a destructive question was raised as an alert and that its Cancel row is in the
@@ -1573,10 +2577,13 @@ final class AppScreensUITests: XCTestCase {
   ///   relaunches to prove recovery passes it; every first launch starts from an empty store.
   /// - Parameter contentSize: A `UICTContentSizeCategory` name to launch at, for the journeys that
   ///   look at an accessibility text size. `nil` leaves the device's size alone.
+  /// - Parameter corruptsStore: Empties the store as a first launch does, then leaves a file that is
+  ///   not a database where the app opens it, so the startup failure screen is what comes up. The
+  ///   next launch's own reset clears it.
   @MainActor
   private func launch(
     _ app: XCUIApplication, showsOnboarding: Bool = false, keepsStore: Bool = false,
-    contentSize: String? = nil
+    contentSize: String? = nil, corruptsStore: Bool = false
   ) {
     // Keeps the app's stderr, so a runtime trap's message survives for CI to collect.
     app.launchEnvironment["HARDSET_CAPTURE_STDERR"] = "1"
@@ -1585,7 +2592,7 @@ final class AppScreensUITests: XCTestCase {
     app.launchEnvironment["HARDSET_ONBOARDING"] = showsOnboarding ? "reset" : "skip"
     // The store, and the preferences beside it, are emptied before the app opens them unless the
     // journey is picking up after a relaunch of its own.
-    app.launchEnvironment["HARDSET_STORE"] = keepsStore ? "keep" : "reset"
+    app.launchEnvironment["HARDSET_STORE"] = corruptsStore ? "corrupt" : (keepsStore ? "keep" : "reset")
     if let contentSize {
       app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
     }
@@ -1710,10 +2717,12 @@ final class AppScreensUITests: XCTestCase {
     }
   }
 
+  /// - Parameter settle: Seconds to wait for presentation and scroll-edge transitions before the frame
+  ///   is taken. Only a state that is gone within a second, the opening line of a launch, asks for 0.
   @MainActor
-  private func capture(_ app: XCUIApplication, _ name: String) {
+  private func capture(_ app: XCUIApplication, _ name: String, settle: TimeInterval = 0.8) {
     // Let presentation and scroll-edge transitions settle before the frame is taken.
-    Thread.sleep(forTimeInterval: 0.8)
+    if settle > 0 { Thread.sleep(forTimeInterval: settle) }
     let screenshot = XCUIScreen.main.screenshot()
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
