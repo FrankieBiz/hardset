@@ -1180,10 +1180,13 @@ final class AppScreensUITests: XCTestCase {
     // simulator's Files holds no workout CSV that a test could put there.
     choose.tap()
     let pickerCancel = app.buttons["Cancel"]
+    // Whether the picker was seen, cancelled and is gone. Anything less leaves it unaccounted for:
+    // it is out of process and can present later than any look the test takes at it.
+    var pickerClosed = false
     if pickerCancel.waitForExistence(timeout: 8) {
       capture(app, "79b-settings-file-picker")
       pickerCancel.tap()
-      _ = waitUntilGone(pickerCancel)
+      pickerClosed = waitUntilGone(pickerCancel)
       note(
         "Data transfer import preview: not driven. 'Choose workout file' opens the system's Files picker "
           + "(captured as 79b-settings-file-picker), and the simulator's Files holds no workout CSV; a UI "
@@ -1198,6 +1201,17 @@ final class AppScreensUITests: XCTestCase {
       "'Undo last import?': its Cancel row is not asserted. The alert is only raised after an import has "
         + "been committed, which needs a file chosen in the Files picker (see above). It is the same alert "
         + "shape as the six that are asserted.")
+    // Run 46541098495: the picker had not appeared inside the 8 seconds above, so nothing was
+    // cancelled, `dismissSheets` (which can only reach the app's own Done and Cancel) closed nothing,
+    // and the picker arrived afterwards over the Train screen: 'Start workout' was there, in plain
+    // view in the frame, and not hittable. A picker the test did not see and close is not left for
+    // the next section to inherit. Ending the app ends the picker with it, and a later presentation
+    // has no host to arrive over; the store is kept, so the sections after this one read the same
+    // history they would have.
+    if !pickerClosed {
+      relaunchToClosePicker(app)
+      return
+    }
     dismissSheets(app)
   }
 
@@ -1215,7 +1229,7 @@ final class AppScreensUITests: XCTestCase {
       XCTFail("Rest: the start screen did not offer 'Start workout'")
       return
     }
-    start.tap()
+    guard tapUnobstructed(start, named: "Start workout", in: app) else { return }
     guard addMovement(app, named: "Barbell Bench Press") else { return }
 
     // No rest has been chosen for this movement, so the card offers a menu of lengths, not a
@@ -2712,6 +2726,57 @@ final class AppScreensUITests: XCTestCase {
     attachment.name = "frame-readings"
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  /// Ends the app and opens it again on the same store, which closes a system picker the test never
+  /// saw, and waits for the start screen so what follows starts at a tab bar.
+  @MainActor
+  private func relaunchToClosePicker(_ app: XCUIApplication) {
+    app.terminate()
+    launch(app, keepsStore: true)
+    if !app.buttons["Start workout"].waitForExistence(timeout: 30) {
+      capture(app, "00-relaunch-did-not-reach-start")
+      XCTFail("After the Files picker section the app did not reach the start screen within 30 seconds")
+    }
+  }
+
+  /// What is in front of the app's own content, in words, for a failure that would otherwise say only
+  /// that something could not be tapped. The Files picker and the share sheet are presented out of
+  /// process, so the other processes' states are listed beside the app's own sheets and alerts.
+  @MainActor
+  private func describeOverlays(_ app: XCUIApplication) -> String {
+    func labels(_ query: XCUIElementQuery) -> String {
+      query.allElementsBoundByIndex.prefix(4).map { $0.label.isEmpty ? $0.identifier : $0.label }
+        .joined(separator: ", ")
+    }
+    let others = ["com.apple.DocumentsApp", "com.apple.DocumentManagerUICore.Service"]
+      .map { "\($0): \(XCUIApplication(bundleIdentifier: $0).state.rawValue)" }
+      .joined(separator: ", ")
+    return "alerts \(app.alerts.count) [\(labels(app.alerts))], sheets \(app.sheets.count) "
+      + "[\(labels(app.sheets))], popovers \(app.popovers.count) [\(labels(app.popovers))], "
+      + "keyboards \(app.keyboards.count), Done exists \(app.buttons["Done"].exists), "
+      + "Cancel exists \(app.buttons["Cancel"].exists), other processes' run state (4 is foreground): \(others)"
+  }
+
+  /// Taps a control that must be in front of the lifter, and when it is not, fails naming what is.
+  /// A tap on a covered control waits out its own retries and reports only that the control is not
+  /// hittable, which says nothing about what covers it. The element's frame is read first, so an
+  /// invalid snapshot is waited out and not asked of `isHittable`.
+  @MainActor
+  private func tapUnobstructed(_ element: XCUIElement, named name: String, in app: XCUIApplication) -> Bool {
+    let deadline = Date().addingTimeInterval(10)
+    while Date() < deadline {
+      if case .visible = readFrame(of: element, in: app), element.isHittable {
+        element.tap()
+        return true
+      }
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+    capture(app, "obstructed-\(name.replacingOccurrences(of: " ", with: "-"))")
+    XCTFail(
+      "'\(name)' is on screen but not tappable after 10 seconds: \(readFrame(of: element, in: app)). "
+        + "In front of it: \(describeOverlays(app))")
+    return false
   }
 
   /// Records what a coverage journey could not drive, and why.
