@@ -80,6 +80,9 @@ public struct SessionView: View {
   /// The bottom inset the screen already has from the tab bar, measured, so the room reserved for
   /// the keypad is only what the keypad covers beyond it.
   @State private var outerBottomInset: CGFloat = 0
+  /// How tall the list is, measured, so the row being logged can be placed in the band the keypad
+  /// leaves rather than at the edge it covers.
+  @State private var scrollViewportHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
   /// be refused or queued while the keypad is still presented.
   @State private var afterKeypadCloses: (() -> Void)?
@@ -323,6 +326,11 @@ public struct SessionView: View {
         geometry.safeAreaInsets.bottom
       } action: { inset in
         outerBottomInset = inset
+      }
+      .onGeometryChange(for: CGFloat.self) { geometry in
+        geometry.size.height
+      } action: { height in
+        scrollViewportHeight = height
       }
       .onChange(of: scrollRequest) { _, request in
         guard let request else { return }
@@ -1493,6 +1501,26 @@ public struct SessionView: View {
     return "\(exercise.exerciseName) · \(set)" + (target.isCorrection ? " · Correcting" : "")
   }
 
+  /// Asks the list for the row the keypad is on, with the anchor the current text size needs.
+  private func scrollToKeypadTarget() {
+    guard let target = keypad else { return }
+    scrollRequest = ScrollRequest(
+      target: .view(target.slotID),
+      anchor: dynamicTypeSize.isAccessibilitySize ? padClearAnchor : nil
+    )
+  }
+
+  /// Where the row being logged goes when the pad covers the bottom of the list: its bottom edge a
+  /// hair above the pad's top edge, so the row is as low as it can be and still be seen. Measured
+  /// rather than guessed, because the pad is as tall as its keys and they grow with the text. `nil`
+  /// when the pad leaves no band, the one case no scroll can fix.
+  private var padClearAnchor: UnitPoint? {
+    guard scrollViewportHeight > 0 else { return nil }
+    let band = scrollViewportHeight - padHeight - Tokens.Spacing.regular
+    guard band > 0 else { return nil }
+    return UnitPoint(x: 0.5, y: band / scrollViewportHeight)
+  }
+
   private var keypadSheet: some View {
     let target = keypad ?? shownKeypad
     let field = target?.field ?? .weight
@@ -1536,13 +1564,19 @@ public struct SessionView: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.steel)
-    // A fresh keypad scrolls its row clear of itself, by the least amount, and only if the row
-    // would be covered. Retargeting does not scroll: a row tapped while the keypad is up was
-    // already in view.
+    // A fresh keypad scrolls its row clear of itself. At an ordinary text size the least scroll is
+    // enough: the row is short and usually already in view. At an accessibility size the header and
+    // the machine block fill the viewport, so the least scroll leaves the row at the bottom edge,
+    // behind the pad, which is the review's B5; there the row's bottom edge is placed just above the
+    // pad's top edge, as low as it can be and still be seen. Retargeting does not scroll: a row
+    // tapped while the keypad is up was already in view.
     .onAppear {
-      if let target {
-        scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: nil)
-      }
+      scrollToKeypadTarget()
+    }
+    .onChange(of: padHeight) { _, _ in
+      // The first frame uses the seeded height. Once the pad measures itself the row can still be
+      // under it, so the same scroll is asked for again with the real height.
+      scrollToKeypadTarget()
     }
     .presentationDetents([.height(padHeight)])
     .presentationBackground(Tokens.Color.steel)
