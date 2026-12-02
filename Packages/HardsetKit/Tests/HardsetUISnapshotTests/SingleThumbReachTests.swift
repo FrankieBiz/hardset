@@ -163,10 +163,10 @@
       let keypad = try #require(rects[.keypad], "The keypad reported no frame at accessibility3.")
       let check = try #require(
         rects[.logCheck], "The next set's check reported no frame at accessibility3.")
+      let padTop = Int(keypad.minY)
       #expect(
         check.maxY <= keypad.minY,
-        "The next set's check ends at y \(Int(check.maxY)), below the keypad's top edge at y "
-          + "\(Int(keypad.minY)): the set being logged is behind the pad."
+        "The next set's check ends at y \(Int(check.maxY)), below the keypad's top edge at y \(padTop): the set being logged is behind the pad."
       )
       #expect(
         check.minY >= 0,
