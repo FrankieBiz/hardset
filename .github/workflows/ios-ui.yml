@@ -141,8 +141,13 @@ jobs:
           echo "Device: $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          # The predicate is the app's process, minus XCTest's accessibility dumps. The old one also
+          # matched any message that mentioned "hardset", which caught the accessibility server's
+          # attribute tables: it runs inside the app under XCUITest and logs every snapshot at debug
+          # level. On run 46574075167 that file was 1.7 GB of a 2 GB artifact and explained nothing
+          # about the app. The same tables are dropped from app-stderr.txt below.
           xcrun simctl spawn "$UDID" log stream --level debug --style compact \
-            --predicate 'process == "Hardset" OR eventMessage CONTAINS[c] "hardset"' \
+            --predicate 'process == "Hardset" AND NOT (eventMessage CONTAINS "XC_kAXXC")' \
             > app-screens/app-log.txt 2>&1 &
           LOG_PID=$!
           COMMON="-project Hardset.xcodeproj -scheme Hardset -destination id=$UDID -derivedDataPath dd \
@@ -221,7 +226,10 @@ jobs:
           done
           kill "$LOG_PID" || true
           DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)
-          [ -n "$DATA" ] && cp "$DATA/tmp/stderr.log" app-screens/app-stderr.txt 2>/dev/null || true
+          # Same tables, same reason: the app's stderr is 237 MB on a full run and almost all of it
+          # is XCUITest's accessibility attribute dump. What is left still explains an exit.
+          [ -n "$DATA" ] && [ -f "$DATA/tmp/stderr.log" ] \
+            && grep -v 'XC_kAXXC' "$DATA/tmp/stderr.log" > app-screens/app-stderr.txt || true
           cp -R "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs/CrashReporter" app-screens/simulator-crashes 2>/dev/null || true
           ls -la app-screens
           # Each pass is judged on its own. These were one `a && b` line before the reverse-order
