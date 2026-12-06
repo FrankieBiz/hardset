@@ -259,52 +259,60 @@ public struct SessionView: View {
 
   /// The rows: no container around a movement, so the page margin is the only inset and movements
   /// are separated by space. Each owns the space above it, so the gap is one rule in one place.
-  private var movementRows: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
-      if let title {
-        header(title: title)
-          .padding(.bottom, Tokens.Spacing.snug)
-      }
+  @ViewBuilder private var movementRows: some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      // The keypad leaves a narrow viewport. Construct its check targets before requesting them;
+      // a lazy card can otherwise disappear while that viewport is being resized.
+      VStack(alignment: .leading, spacing: 0) { movementContent }
+    } else {
+      LazyVStack(alignment: .leading, spacing: 0) { movementContent }
+    }
+  }
 
-      // Above the movements on purpose, unlike every other message: it is there when the
-      // screen opens, so it moves nothing under a thumb, and it is the first thing to read.
-      if showsStaleNotice {
-        staleNotice
-          .padding(.horizontal, Tokens.Spacing.loose)
-          .padding(.top, Tokens.Spacing.regular)
-          .hardsetArrival()
-      }
+  @ViewBuilder private var movementContent: some View {
+    if let title {
+      header(title: title)
+        .padding(.bottom, Tokens.Spacing.snug)
+    }
 
-      ForEach($exercises) { $exercise in
-        card(for: $exercise)
-          .padding(.horizontal, Tokens.Spacing.loose)
-          .padding(.top, Tokens.Spacing.block)
-          // Movement reordering follows this stable card ID.
-          .id(exercise.id)
-      }
+    // Above the movements on purpose, unlike every other message: it is there when the
+    // screen opens, so it moves nothing under a thumb, and it is the first thing to read.
+    if showsStaleNotice {
+      staleNotice
+        .padding(.horizontal, Tokens.Spacing.loose)
+        .padding(.top, Tokens.Spacing.regular)
+        .hardsetArrival()
+    }
 
-      // An empty workout says so, and says what to do about it, rather than rendering a bare
-      // "Finish" button under nothing. When it is empty, the empty state carries the add
-      // action, so the add row below is not drawn twice.
-      if exercises.isEmpty {
-        HardsetEmptyState(
-          title: "Nothing added yet",
-          detail: "Add a movement to start logging sets.",
-          systemImage: "dumbbell",
-          actionTitle: onAddExercise == nil ? nil : "Add movement",
-          action: onAddExercise.map { add in { closeKeypad(then: add) } }
-        )
-        .padding(.top, Tokens.Spacing.block)
-      } else if let onAddExercise {
-        addMovementSlot { closeKeypad(then: onAddExercise) }
-          .padding(.horizontal, Tokens.Spacing.loose)
-          .padding(.top, Tokens.Spacing.section)
-      }
-
-      summary
+    ForEach($exercises) { $exercise in
+      card(for: $exercise)
         .padding(.horizontal, Tokens.Spacing.loose)
         .padding(.top, Tokens.Spacing.block)
+        // Movement reordering follows this stable card ID.
+        .id(exercise.id)
     }
+
+    // An empty workout says so, and says what to do about it, rather than rendering a bare
+    // "Finish" button under nothing. When it is empty, the empty state carries the add
+    // action, so the add row below is not drawn twice.
+    if exercises.isEmpty {
+      HardsetEmptyState(
+        title: "Nothing added yet",
+        detail: "Add a movement to start logging sets.",
+        systemImage: "dumbbell",
+        actionTitle: onAddExercise == nil ? nil : "Add movement",
+        action: onAddExercise.map { add in { closeKeypad(then: add) } }
+      )
+      .padding(.top, Tokens.Spacing.block)
+    } else if let onAddExercise {
+      addMovementSlot { closeKeypad(then: onAddExercise) }
+        .padding(.horizontal, Tokens.Spacing.loose)
+        .padding(.top, Tokens.Spacing.section)
+    }
+
+    summary
+      .padding(.horizontal, Tokens.Spacing.loose)
+      .padding(.top, Tokens.Spacing.block)
   }
 
   /// The scroll, the background, the inset that measures the bar, and the proxy's one job.
@@ -353,16 +361,12 @@ public struct SessionView: View {
         // Do not rewrite the request from its own onChange: the measured pad height can issue
         // another request in the same frame, and SwiftUI stops that update loop before scrolling.
         // A new measurement cancels this task, so an obsolete anchor cannot move the row later.
-        if let approach = request.approach {
-          // The reduced viewport can leave the whole lazy card unbuilt. Bring that card into
-          // the visible band before asking for its nested row; both use the least scroll.
-          proxy.scrollTo(approach, anchor: nil)
-          await Task.yield()
-          guard !Task.isCancelled else { return }
-        }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
-          if case .view(let id) = request.target {
+          switch request.target {
+          case .view(let id):
             proxy.scrollTo(id, anchor: request.anchor)
+          case .logCheck(let slotID):
+            proxy.scrollTo(SetRowView.logCheckScrollID(for: slotID), anchor: nil)
           }
         }
       }
@@ -1551,9 +1555,9 @@ public struct SessionView: View {
   /// Requests the least scroll into the actual viewport, which excludes the accessibility pad.
   private func scrollToKeypadTarget() {
     guard let target = keypad else { return }
-    scrollRequest = ScrollRequest(
-      target: .view(target.slotID), anchor: nil,
-      approach: dynamicTypeSize.isAccessibilitySize ? target.exerciseID : nil)
+    let destination: ScrollRequest.Target = dynamicTypeSize.isAccessibilitySize
+      ? .logCheck(target.slotID) : .view(target.slotID)
+    scrollRequest = ScrollRequest(target: destination, anchor: nil)
   }
 
   private var keypadSheet: some View {
@@ -1786,18 +1790,16 @@ private struct RemovalRequest {
 private struct ScrollRequest: Equatable {
   enum Target: Equatable {
     case view(UUID)
+    case logCheck(UUID)
   }
 
   let target: Target
   let anchor: UnitPoint?
-  /// A lazy card that must be brought into the reduced accessibility viewport before its row.
-  let approach: UUID?
   let token = UUID()
 
-  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
+  init(target: Target, anchor: UnitPoint?) {
     self.target = target
     self.anchor = anchor
-    self.approach = approach
   }
 }
 
