@@ -263,7 +263,7 @@ public struct SessionView: View {
   /// The rows: no container around a movement, so the page margin is the only inset and movements
   /// are separated by space. Each owns the space above it, so the gap is one rule in one place.
   private var movementRows: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       if let title {
         header(title: title)
           .padding(.bottom, Tokens.Spacing.snug)
@@ -282,10 +282,6 @@ public struct SessionView: View {
         card(for: $exercise)
           .padding(.horizontal, Tokens.Spacing.loose)
           .padding(.top, Tokens.Spacing.block)
-          // The lazy list builds and keeps its children, not the rows inside them. A scroll to a
-          // row therefore needs its card's id first; the same id is what `move` follows. Without
-          // this a row deep in the list can never be scrolled to, only left where it fell.
-          .id(exercise.id)
       }
 
       // An empty workout says so, and says what to do about it, rather than rendering a bare
@@ -349,14 +345,7 @@ public struct SessionView: View {
       }
       .task(id: scrollRequest) {
         guard let request = scrollRequest, !Task.isCancelled else { return }
-        print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach))")
-        // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
-        // the top, which makes the list build it, and ask for the row itself once that is done.
-        if let approach = request.approach {
-          proxy.scrollTo(approach, anchor: .top)
-          await Task.yield()
-          guard !Task.isCancelled else { return }
-        }
+        print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor))")
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
             proxy.scrollTo(id, anchor: request.anchor)
@@ -1539,9 +1528,7 @@ public struct SessionView: View {
     print("[AX3] request row \(target.slotID) exists \(slot(exerciseID: target.exerciseID, slotID: target.slotID) != nil) viewport \(scrollViewportHeight) pad \(padHeight)")
     let anchor = Self.keypadClearAnchor(
       typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
-    scrollRequest = ScrollRequest(
-      target: .view(target.slotID), anchor: anchor,
-      approach: anchor == nil ? nil : target.exerciseID)
+    scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: anchor)
   }
 
   /// Where the row being logged goes when the pad covers the bottom of the list. At an ordinary
@@ -1799,17 +1786,11 @@ private struct ScrollRequest: Equatable {
 
   let target: Target
   let anchor: UnitPoint?
-  /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
-  /// row far down cannot be scrolled to until its card has been brought into view; the card is put
-  /// at the top first and the row is asked for again on the next update. `nil` when only the row is
-  /// left to place.
-  let approach: UUID?
   let token = UUID()
 
-  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
+  init(target: Target, anchor: UnitPoint?) {
     self.target = target
     self.anchor = anchor
-    self.approach = approach
   }
 }
 
