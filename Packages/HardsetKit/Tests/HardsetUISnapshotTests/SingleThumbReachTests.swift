@@ -42,9 +42,11 @@
       size: CGSize = Snapshot.phone,
       typeSize: DynamicTypeSize = .large,
       opensKeypad: Bool = false,
+      opensAfterLayout: Bool = false,
       @ViewBuilder _ content: () -> Content
     ) async throws -> [ReachTarget: CGRect] {
-      let registry = ReachTargets(opensKeypad: opensKeypad)
+      // Exercise both presentation during the first render and a tap after the list has laid out.
+      let registry = ReachTargets(opensKeypad: opensKeypad && !opensAfterLayout)
       let host = UIHostingController(
         rootView: content()
           .environment(\.reachTargets, registry)
@@ -60,6 +62,11 @@
       window.makeKeyAndVisible()
       host.view.frame = window.bounds
       host.view.layoutIfNeeded()
+      if opensAfterLayout {
+        try await Task.sleep(for: .milliseconds(200))
+        host.view.layoutIfNeeded()
+        registry.opensKeypad = opensKeypad
+      }
       try await Task.sleep(for: .milliseconds(800))
       host.view.layoutIfNeeded()
 
@@ -160,9 +167,12 @@
     /// same band the sheet covers, so this asserts the fix where the lifter meets it: the row being
     /// logged must end `Tokens.Spacing.regular` above the pad's top edge, and its check must stay
     /// on screen rather than being scrolled past the top.
-    @Test func theSetBeingLoggedEndsAboveTheKeypadAtAccessibility3() async throws {
+    @Test(arguments: [false, true])
+    func theSetBeingLoggedEndsAboveTheKeypadAtAccessibility3(opensAfterLayout: Bool) async throws {
       let height = Snapshot.phone.height
-      let rects = try await Self.measure(typeSize: .accessibility3, opensKeypad: true) {
+      let rects = try await Self.measure(
+        typeSize: .accessibility3, opensKeypad: true, opensAfterLayout: opensAfterLayout
+      ) {
         Fixtures.session(pinned: false)
       }
       let keypad = try #require(rects[.keypad], "The keypad reported no frame at accessibility3.")
@@ -191,7 +201,9 @@
           Self.line("next set's log check", check, height: height),
         ].joined(separator: "\n")
         try report.write(
-          to: directory.appendingPathComponent("pad-clear-ax3.txt"), atomically: true, encoding: .utf8)
+          to: directory.appendingPathComponent(
+            opensAfterLayout ? "pad-clear-ax3-after-layout.txt" : "pad-clear-ax3.txt"),
+          atomically: true, encoding: .utf8)
       }
     }
 

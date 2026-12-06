@@ -341,15 +341,16 @@ public struct SessionView: View {
         // before a row is tapped, so this costs it nothing.
         scrollToKeypadTarget()
       }
-      .onChange(of: scrollRequest) { _, request in
-        guard let request else { return }
-        // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
-        // the top, which makes the list build it, and ask for the row itself once that is done.
+      .task(id: scrollRequest) {
+        guard let request = scrollRequest, !Task.isCancelled else { return }
+        // Do not rewrite the request from its own onChange: the measured pad height can issue
+        // another request in the same frame, and SwiftUI stops that update loop before scrolling.
+        // A new measurement cancels this task, so an obsolete anchor cannot move the row later.
+        // Bring a lazy card into view before asking for a row inside it.
         if let approach = request.approach {
           proxy.scrollTo(approach, anchor: .top)
-          scrollRequest = ScrollRequest(
-            target: request.target, anchor: request.anchor, approach: nil)
-          return
+          await Task.yield()
+          guard !Task.isCancelled else { return }
         }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
@@ -1790,8 +1791,7 @@ private struct ScrollRequest: Equatable {
   let anchor: UnitPoint?
   /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
   /// row far down cannot be scrolled to until its card has been brought into view; the card is put
-  /// at the top first and the row is asked for again on the next update. `nil` when only the row is
-  /// left to place.
+  /// at the top first, then the task yields before placing the row. `nil` for a direct scroll.
   let approach: UUID?
   let token = UUID()
 
