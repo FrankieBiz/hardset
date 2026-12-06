@@ -285,7 +285,7 @@ public struct SessionView: View {
           // The lazy list builds and keeps its children, not the rows inside them. A scroll to a
           // row therefore needs its card's id first; the same id is what `move` follows. Without
           // this a row deep in the list can never be scrolled to, only left where it fell.
-          .id(exercise.wrappedValue.id)
+          .id(exercise.id)
       }
 
       // An empty workout says so, and says what to do about it, rather than rendering a bare
