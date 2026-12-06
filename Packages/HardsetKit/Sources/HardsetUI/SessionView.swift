@@ -353,6 +353,13 @@ public struct SessionView: View {
         // Do not rewrite the request from its own onChange: the measured pad height can issue
         // another request in the same frame, and SwiftUI stops that update loop before scrolling.
         // A new measurement cancels this task, so an obsolete anchor cannot move the row later.
+        if let approach = request.approach {
+          // The reduced viewport can leave the whole lazy card unbuilt. Bring that card into
+          // the visible band before asking for its nested row; both use the least scroll.
+          proxy.scrollTo(approach, anchor: nil)
+          await Task.yield()
+          guard !Task.isCancelled else { return }
+        }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
             proxy.scrollTo(id, anchor: request.anchor)
@@ -1544,7 +1551,9 @@ public struct SessionView: View {
   /// Requests the least scroll into the actual viewport, which excludes the accessibility pad.
   private func scrollToKeypadTarget() {
     guard let target = keypad else { return }
-    scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: nil)
+    scrollRequest = ScrollRequest(
+      target: .view(target.slotID), anchor: nil,
+      approach: dynamicTypeSize.isAccessibilitySize ? target.exerciseID : nil)
   }
 
   private var keypadSheet: some View {
@@ -1781,11 +1790,14 @@ private struct ScrollRequest: Equatable {
 
   let target: Target
   let anchor: UnitPoint?
+  /// A lazy card that must be brought into the reduced accessibility viewport before its row.
+  let approach: UUID?
   let token = UUID()
 
-  init(target: Target, anchor: UnitPoint?) {
+  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
     self.target = target
     self.anchor = anchor
+    self.approach = approach
   }
 }
 
