@@ -5,6 +5,9 @@ quality check that the people who install can actually log a set. The plan is bu
 `docs/release/LAUNCH-KIT.md` and the 2026-12-02 market memo, and it treats distribution as the
 product's bottleneck, not another feature.
 
+Budget: **$0** for media, creators, placement and review schemes. The $99 Apple Developer Program
+membership is a prerequisite for shipping (`LAUNCH-SCHEDULE.md` T0), not a marketing spend.
+
 ## What 1,000 means
 
 Hardset has no account, no analytics and no server. That is the product, and this plan does not
@@ -218,12 +221,13 @@ because the channel returns are unknown; the first 30 days replace them with mea
 | Earned media and creators | 15 | 50 | 260 | One mention travels; the rest are quiet |
 | **Cumulative** | **200** | **460** | **1,000** | |
 
-The table is deliberately top-heavy in the Day 90 column: one press mention or one community
-thread has to travel for 1,000 to happen. If the first 30 days produce 200 installs, the run rate is on
-track. If they produce 100, 1,000 is not reachable with this mix; cut the two weakest channels and
-double the best, and make the new target 600-800, which is the memo's base case. If they produce
-less than 50, the problem is the offer or the listing, not the cadence; stop posting and read the
-first tester answers before changing anything.
+The table assumes the channels compound: the listing accumulates, a community thread lands, and
+one press mention arrives late. A flat run rate does not reach 1,000. If the first 30 days produce
+200 installs, the first month is the base, not the peak: the next 60 days need 800, so at least one
+channel has to travel. If they produce 100, 1,000 is not reachable with this mix; cut the two
+weakest channels, double the best, and reset the 90-day target to 300-500, with the memo's 300-800
+year-one band as the longer view. If they produce less than 50, the problem is the offer or the
+listing, not the cadence; stop posting and read the first tester answers before changing anything.
 
 The day-30 checkpoint is the important one. It is early enough to change the plan and late enough
 to have real numbers.

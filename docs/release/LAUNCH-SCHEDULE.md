@@ -135,6 +135,9 @@ T0+2 is fixed and rechecked.
 
 **Done when:** all ten purchase tests pass, the device checklist has no open blocker, the version
 page is complete, the IAP is attached, the owner-only fields are entered, and the code is frozen.
+A pending refund/revocation test is not a pass; if Apple has not propagated it by this gate, shift
+submission by one working day and recheck rather than submitting with an unverified revocation
+path.
 
 1. Fix anything that failed. If the binary changes, upload a new build number and re-run the
    affected purchase tests. Do not reuse a build number.
