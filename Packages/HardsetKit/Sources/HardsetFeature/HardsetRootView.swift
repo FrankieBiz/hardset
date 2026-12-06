@@ -373,11 +373,18 @@ public struct HardsetRootView: View {
         reviewCheckPending = true
         return
       }
-      reviewPrompt.requestIfAppropriate(
+      switch reviewPrompt.requestIfAppropriate(
         finishedWorkoutCount: finishedWorkoutCount,
         isSessionActive: false,
         isPresentingSheet: false
-      )
+      ) {
+      case .deferredByPresentation:
+        // A screen below the root opened its own sheet after the guard above. Nothing was asked,
+        // so keep the check for the next finish rather than losing it.
+        reviewCheckPending = true
+      case .asked, .declined:
+        break
+      }
     }
   }
 
