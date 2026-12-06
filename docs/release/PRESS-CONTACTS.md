@@ -83,11 +83,11 @@ R is the release day in `LAUNCH-SCHEDULE.md`.
 
 ### What to send if someone asks for a build
 
-Send a TestFlight invitation or an App Store promo code, not a development build. Tell them
-muscle history is locked in the App Store build and free in TestFlight, and that logging, history
-and export are free either way. Do not ask them to test the purchase flow with their real Apple
-Account; if they want to see it, explain that a sandbox account is the only safe way and that the
-purchase tests are already documented in `RELEASE-RUNBOOK.md` §9.
+Send a TestFlight invitation, not a development build. Tell them muscle history is locked in the
+App Store build and free in TestFlight, and that logging, history and export are free either way.
+Do not ask them to test the purchase flow with their real Apple Account; if they want to see it,
+explain that a sandbox account is the only safe way and that the purchase tests are already
+documented in `RELEASE-RUNBOOK.md` §9.
 
 ## Verification notes
 

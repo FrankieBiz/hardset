@@ -159,9 +159,9 @@ path.
 ### Preflight list
 
 - [ ] The T0 line above is filled, and every later gate has been moved if T0 moved.
-- [ ] CI is green on the release commit. `make check` has passed on the tree being archived; Linux
-      cannot build or sign the iOS app, so the macOS/Xcode result is the one that counts for the
-      archive.
+- [ ] CI is green on the release commit, including the macOS/Xcode build and screenshot job.
+      `make check` has passed on the Linux tree being archived; Linux cannot build or sign the iOS
+      app, so the macOS result is the one that counts for the archive.
 - [ ] `git diff --check` is clean.
 - [ ] `LifetimeAccess.productID` and the App Store Connect product ID are identical.
 - [ ] The archive has no embedded development profile, no iCloud entitlement and no HealthKit
