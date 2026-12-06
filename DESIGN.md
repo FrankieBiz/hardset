@@ -439,6 +439,15 @@ Selection rows, the unit switch and pickers stay silent.
     presented again. The last field offers `Log set`, so a changed set is entered and logged without
     a trip back to the row's check. Type a weight, Next, type the reps, Log set: no cursor and no
     second tap on the reps field. A set that is already right is one tap on its check.
+  - **Accessibility sizes use a full-screen logger.** The real `SetRowView`, with the same slot
+    binding, last-time figures, machine steps and correction actions, sits above `NumericPad` in
+    one scroll view. Its whole row is on screen when the logger opens; the keys and footer scroll
+    into reach below it. The session keeps an empty spacer at the row's measured height and retains
+    its bottom reservation, so Done returns to the same scroll position without a duplicate row.
+    Ordinary sizes retain the measured sheet and background interaction. The full-screen logger
+    reuses the existing steel surface, typography, spacing and controls; it adds no motion or tokens.
+    System presentation handles Reduce Motion. `SingleThumbReachTests` strictly measures the AX3
+    row and its log control inside the logger, and the real-app journey verifies hit targets and entry.
   - **The steps are the machine's.** The pad's quick steps are the machine's recorded increment as
     minus two, minus one, plus one and plus two of it, in the unit the pad shows (`QuickSteps`), and
     the row's −/+ use the same number, so the pad never steps to a load the equipment cannot hold. A
@@ -457,7 +466,7 @@ Selection rows, the unit switch and pickers stay silent.
   | The lifter needs | It lives | Reach |
   | --- | --- | --- |
   | Log a set that is right | The check at the trailing edge of its row, 64 pt, in the list | Scrolls into the lower part of the screen; the list is flicked with the same thumb |
-  | Type a weight or reps | The pad, pinned at the bottom; the row's figures open it | Pad top at or below 40% of the screen, every key below that |
+  | Type a weight or reps | Ordinary sizes: pad at the bottom. Accessibility sizes: row and pad in a full-screen logger | Ordinary pad top at or below 40%; AX logger opens on the whole edited row and scrolls to every key |
   | Weight to reps, Log set, Done | The pad's footer: Next, Log set and Done, 56 pt | Bottom of the pad, the bottom of the screen |
   | Step the load | The pad's quick steps, and −/+ under the next row where the machine's step is recorded | Pad; the next row, wherever the list has put it |
   | Rest: −15, +15, pause, skip, next rest | The rest bar, pinned at the bottom; the next-rest row at ordinary sizes only | At or below 60% of the screen |

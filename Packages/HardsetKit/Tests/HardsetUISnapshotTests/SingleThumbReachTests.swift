@@ -15,8 +15,8 @@
   /// that are pinned. It writes every number it measured to `thumb-reach.txt` beside the
   /// renders, so a reviewer reads the figures and not only the verdict.
   ///
-  /// What it does not and cannot say: where a row is in the scrolling list, because that is wherever
-  /// the lifter scrolled it, and whether a given hand can reach a given point, which is a device check.
+  /// At AX3 it also checks the actual edited row inside the full-screen logger, including UIKit
+  /// hit testing. Whether a given hand can reach a given point remains a device check.
   /// The rows live in the scrolling content on purpose; the header scrolls away with them.
   @MainActor
   @Suite("Single-thumb reach on a 402 by 874 phone", .serialized)
@@ -38,9 +38,11 @@
       size: CGSize = Snapshot.phone,
       typeSize: DynamicTypeSize = .large,
       opensKeypad: Bool = false,
+      opensAfterLayout: Bool = false,
+      inspect: ((UIWindow, [ReachTarget: CGRect]) -> Void)? = nil,
       @ViewBuilder _ content: () -> Content
     ) async throws -> [ReachTarget: CGRect] {
-      let registry = ReachTargets(opensKeypad: opensKeypad)
+      let registry = ReachTargets(opensKeypad: opensKeypad && !opensAfterLayout)
       let host = UIHostingController(
         rootView: content()
           .environment(\.reachTargets, registry)
@@ -56,13 +58,18 @@
       window.makeKeyAndVisible()
       host.view.frame = window.bounds
       host.view.layoutIfNeeded()
+      if opensAfterLayout {
+        try await Task.sleep(for: .milliseconds(200))
+        registry.opensKeypad = opensKeypad
+      }
       try await Task.sleep(for: .milliseconds(800))
       host.view.layoutIfNeeded()
 
       var rects: [ReachTarget: CGRect] = [:]
-      for target in [ReachTarget.keypad, .restBar, .logCheck, .recordNotice] {
+      for target in [ReachTarget.keypad, .loggerViewport, .logRow, .restBar, .logCheck, .recordNotice] {
         if let rect = registry.rect(for: target) { rects[target] = rect }
       }
+      inspect?(window, rects)
       window.isHidden = true
       window.rootViewController = nil
       return rects
@@ -147,6 +154,58 @@
         try report.write(
           to: directory.appendingPathComponent("pinned-stack-\(String(describing: typeSize)).txt"),
           atomically: true, encoding: .utf8)
+      }
+    }
+
+    /// The row is wholly on screen above the keys, inside the logger, both when opened at initial
+    /// layout and after the session has settled. A running rest must not take away its viewport.
+    @Test(arguments: [false, true], [false, true])
+    func theEditedRowIsVisibleInsideTheAccessibilityLogger(
+      opensAfterLayout: Bool, resting: Bool
+    ) async throws {
+      let rects = try await Self.measure(
+        typeSize: .accessibility3, opensKeypad: true, opensAfterLayout: opensAfterLayout,
+        inspect: { window, rects in
+          guard let check = rects[.logCheck] else {
+            Issue.record("The logger's actual log control must report its frame.")
+            return
+          }
+          let hit = window.hitTest(CGPoint(x: check.midX, y: check.midY), with: nil)
+          #expect(hit != nil && hit !== window, "The visible log control must accept a UIKit hit.")
+          #expect(hit?.isDescendant(of: window.rootViewController!.view) == true)
+        }
+      ) { Fixtures.session(pinned: resting) }
+      let viewport = try #require(rects[.loggerViewport], "AX3 must present the full-screen logger.")
+      let row = try #require(rects[.logRow], "The real edited set row must be inside the logger.")
+      let check = try #require(rects[.logCheck], "The real edited row must include its log control.")
+      let pad = try #require(rects[.keypad], "The logger must contain the existing NumericPad.")
+      let screen = CGRect(origin: .zero, size: Snapshot.phone)
+      #expect(!viewport.isEmpty && !row.isEmpty && !check.isEmpty && !pad.isEmpty)
+      #expect(screen.contains(viewport), "The logger viewport must be wholly on screen.")
+      #expect(viewport.height >= screen.height * 0.85, "AX3 must use the full screen, not a detent.")
+      #expect(viewport.contains(row), "The whole edited row must be visible inside the logger.")
+      #expect(row.contains(check), "The control must belong to the real edited row.")
+      #expect(screen.contains(check), "The entire log control must be on screen.")
+      #expect(row.maxY <= pad.minY, "The real row must end above the NumericPad, never behind it.")
+
+      if let directory = Snapshot.directory {
+        let report = [
+          Self.line("full-screen logger", viewport, height: screen.height),
+          Self.line("real edited set row", row, height: screen.height),
+          Self.line("real log control (UIKit hit tested)", check, height: screen.height),
+          Self.line("NumericPad", pad, height: screen.height),
+        ].joined(separator: "\n")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try report.write(
+          to: directory.appendingPathComponent("logger-ax3-\(opensAfterLayout)-\(resting).txt"),
+          atomically: true, encoding: .utf8)
+      }
+    }
+
+    @Test func rendersTheFullScreenLoggerAtAccessibility3() async throws {
+      let registry = ReachTargets(opensKeypad: true)
+      try await Snapshot.capture("keypad-fullscreen-logger-dark-ax3", typeSize: .accessibility3) {
+        Fixtures.session(pinned: false).environment(\.reachTargets, registry)
       }
     }
 

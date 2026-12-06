@@ -27,6 +27,95 @@ final class AppScreensUITests: XCTestCase {
   /// import the kit's internals, so the identifier is written here too.
   private static let certaintyDoneIdentifier = "certainty-detail-done"
 
+  /// AX3 uses the actual bound row inside a full-screen logger. Exercise the native presentation,
+  /// hit targets, correction, quick steps and Log set rather than relying on a component render.
+  @MainActor
+  func testAccessibilityLoggerDark() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    launch(app)
+    guard waitForStartScreen(app) else { return }
+    app.buttons["Start workout"].tap()
+    guard addMovement(app, named: "Barbell Bench Press"),
+      typeAndLogPendingSet(app, weight: ["1", "0", "0"], reps: ["8"], loggedCount: 1)
+    else { return }
+
+    app.terminate()
+    launch(app, keepsStore: true, contentSize: "UICTContentSizeCategoryAccessibilityXL")
+    let saved = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 1,' AND label CONTAINS ', logged'")
+    ).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 30))
+    guard scrollUntilHittable(saved, in: app, maxSwipes: 5) else {
+      XCTFail("The saved row must be reachable before correction.")
+      return
+    }
+    let originalFrame = saved.frame
+    saved.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
+
+    let logger = app.scrollViews["accessibility-set-logger"]
+    XCTAssertTrue(logger.waitForExistence(timeout: 5), "AX3 must use the full-screen logger.")
+    let loggerRows = logger.descendants(matching: .any).matching(identifier: "logger-set-row")
+    let loggerRow = loggerRows.firstMatch
+    XCTAssertTrue(loggerRow.waitForExistence(timeout: 5))
+    XCTAssertEqual(loggerRows.count, 1, "There must be exactly one real row in the logger.")
+    XCTAssertTrue(app.frame.contains(loggerRow.frame), "The whole row must open on screen.")
+    XCTAssertTrue(logger.frame.contains(loggerRow.frame), "The row must be inside the pad presentation.")
+    XCTAssertTrue(loggerRow.isHittable, "The actual row must be tappable inside the logger.")
+    XCTAssertTrue(logger.frame.height >= app.frame.height * 0.85, "AX3 must cover the screen.")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Correcting'")).firstMatch.exists)
+    capture(app, "180-fullscreen-logger-correction-ax3")
+
+    func tapKey(_ label: String) {
+      let button = logger.buttons[label]
+      for _ in 0..<6 {
+        if button.exists && button.isHittable { break }
+        logger.swipeUp()
+      }
+      XCTAssertTrue(button.exists && button.isHittable, "The logger must make '\(label)' reachable.")
+      button.tap()
+      XCTAssertFalse(app.keyboards.firstMatch.exists, "The logger must never open a system keyboard.")
+    }
+
+    for key in ["1", "0", "5"] { tapKey(key) }
+    tapKey("Next field")
+    tapKey("9")
+    XCTAssertFalse(logger.buttons["Log set"].exists, "Correction must not offer to log a second set.")
+    tapKey("Done")
+    XCTAssertTrue(waitUntilGone(logger))
+    XCTAssertTrue(saved.label.contains("105 ") && saved.label.contains(", 9 reps"))
+    XCTAssertEqual(saved.frame.minY, originalFrame.minY, accuracy: 1, "Done must preserve session scroll position.")
+
+    let pending = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND NOT (label CONTAINS ', logged')")
+    ).firstMatch
+    guard scrollUntilHittable(pending, in: app, maxSwipes: 5) else {
+      XCTFail("The next real set must remain reachable after correction.")
+      return
+    }
+    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
+    XCTAssertTrue(logger.waitForExistence(timeout: 5))
+    XCTAssertTrue(loggerRow.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.frame.contains(loggerRow.frame))
+    XCTAssertTrue(logger.frame.contains(loggerRow.frame))
+    XCTAssertTrue(loggerRow.isHittable)
+    capture(app, "181-fullscreen-logger-ax3")
+    for key in ["1", "0", "0"] { tapKey(key) }
+    let quickStep = logger.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plus 2.5 '")).firstMatch
+    XCTAssertTrue(quickStep.exists, "The pad must retain its load quick steps in the display unit.")
+    tapKey(quickStep.label)
+    XCTAssertTrue(loggerRow.label.contains("102.5 "), "Quick steps must edit the same real draft.")
+    tapKey("Next field")
+    tapKey("8")
+    tapKey("Log set")
+    XCTAssertTrue(waitUntilGone(logger), "A successful write must close the logger.")
+    let logged = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND label CONTAINS ', logged'")
+    ).firstMatch
+    XCTAssertTrue(logged.waitForExistence(timeout: 5))
+    XCTAssertTrue(logged.label.contains("102.5 ") && logged.label.contains(", 8 reps"))
+  }
+
   /// The start screen, Settings and the two other tabs, in dark mode.
   @MainActor
   func testStartAndTabsDark() throws {
