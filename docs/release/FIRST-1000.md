@@ -35,7 +35,7 @@ teardown. Its only hard-to-copy claim is the certainty label. The memo's base ca
 units in year one, not 1,000 in 90 days.
 
 That makes 1,000 a stretch target, not a forecast. The plan is designed to reach it if App Store
-search lands in the top half of its range and one community post or one press mention travels.
+search lands near the top of its estimate and one community post or one press mention travels.
 If that does not happen, the day-30 and day-60 checkpoints below say so early, and the response is
 to concentrate on the channel that is working, not to add a sixth channel.
 
@@ -66,8 +66,9 @@ The search terms to watch are the ones already in the keyword string: "workout l
 "hypertrophy", "lifting log", "gym tracker", "weightlifting", "bodybuilding", "RPE" and "rep max".
 The listing will not win the head terms against Hevy or Strong. The winnable long tail is
 the method: "volume tracker", "sets per muscle", "workout log no subscription", "local only
-workout log", "machine specific lifting log". Those phrases are not all in the keyword field; they
-belong in the description and the site copy, which are already written around the method.
+workout log", "machine specific lifting log". Those phrases are not all in the keyword field; the
+description and site copy already carry the method, so use the weekly review to see which phrase
+the listing actually surfaces for, not to rewrite the claims.
 
 Cadence: at launch, check that the page loads and the first screenshot is the one in
 `APP-STORE-METADATA.md`. Then once a week for four weeks, read the search terms and the
