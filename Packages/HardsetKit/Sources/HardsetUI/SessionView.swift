@@ -335,6 +335,7 @@ public struct SessionView: View {
         geometry.size.height
       } action: { height in
         scrollViewportHeight = height
+        print("[AX3] viewport \(height) pad \(padHeight)")
         // The pad is opened on the first render in the reach check, before the list has measured
         // itself, so the first request can only ask for the least scroll. Ask again with the anchor
         // the measured window needs once the height is known. A real screen has measured long
@@ -343,6 +344,7 @@ public struct SessionView: View {
       }
       .onChange(of: scrollRequest) { _, request in
         guard let request else { return }
+        print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach))")
         // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
         // the top, which makes the list build it, and ask for the row itself once that is done.
         if let approach = request.approach {
@@ -1530,6 +1532,7 @@ public struct SessionView: View {
   /// Asks the list for the row the keypad is on, with the anchor the current text size needs.
   private func scrollToKeypadTarget() {
     guard let target = keypad else { return }
+    print("[AX3] request row \(target.slotID) exists \(slot(exerciseID: target.exerciseID, slotID: target.slotID) != nil) viewport \(scrollViewportHeight) pad \(padHeight)")
     let anchor = Self.keypadClearAnchor(
       typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
     scrollRequest = ScrollRequest(
@@ -1591,9 +1594,13 @@ public struct SessionView: View {
         geometry.size.height
       } action: { height in
         padHeight = height
+        print("[AX3] pad measured \(height)")
       }
     }
     .scrollBounceBehavior(.basedOnSize)
+    .onAppear {
+      print("[AX3] pad appeared viewport \(scrollViewportHeight) pad \(padHeight)")
+    }
     .background(Tokens.Color.steel)
     // A fresh keypad scrolls its row clear of itself. At an ordinary text size the least scroll is
     // enough: the row is short and usually already in view. At an accessibility size the header and
