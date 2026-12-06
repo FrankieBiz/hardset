@@ -233,12 +233,22 @@
       let outside = try await Self.measure(opensKeypad: true, opensAfterLayout: true) {
         NativeRowLookupControl(idOutsideModifier: true)
       }
+      let nested = try await Self.measure(opensKeypad: true, opensAfterLayout: true) {
+        NativeRowLookupControl(idOutsideModifier: true, identifiesContainer: true)
+      }
+      let forEach = try await Self.measure(opensKeypad: true, opensAfterLayout: true) {
+        NativeRowLookupControl(idOutsideModifier: true, usesForEach: true)
+      }
       let insideRow = try #require(inside[.logRow])
       let outsideRow = try #require(outside[.logRow])
+      let nestedRow = try #require(nested[.logRow])
+      let forEachRow = try #require(forEach[.logRow])
       let height = Snapshot.phone.height
       let report = [
         Self.line("ID inside reach modifier", insideRow, height: height),
         Self.line("ID outside reach modifier", outsideRow, height: height),
+        Self.line("row inside an identified container", nestedRow, height: height),
+        Self.line("row inside a ForEach", forEachRow, height: height),
       ].joined(separator: "\n")
       #expect(outsideRow.minY >= 0 && outsideRow.maxY <= height)
       if let directory = Snapshot.directory {
@@ -291,30 +301,47 @@
   @MainActor
   private struct NativeRowLookupControl: View {
     let idOutsideModifier: Bool
+    let identifiesContainer: Bool
+    let usesForEach: Bool
     private let rowID = UUID()
+    private let containerID = UUID()
     @Environment(\.reachTargets) private var reachTargets
 
-    init(idOutsideModifier: Bool) {
+    init(
+      idOutsideModifier: Bool, identifiesContainer: Bool = false, usesForEach: Bool = false
+    ) {
       self.idOutsideModifier = idOutsideModifier
+      self.identifiesContainer = identifiesContainer
+      self.usesForEach = usesForEach
     }
 
     var body: some View {
       ScrollViewReader { proxy in
         ScrollView {
-          VStack(spacing: 0) {
-            Color.clear.frame(height: 1200)
-            if idOutsideModifier {
-              Color.white.frame(height: 56).reachTarget(.logRow).id(rowID)
-            } else {
-              Color.white.frame(height: 56).id(rowID).reachTarget(.logRow)
-            }
-            Color.clear.frame(height: 1200)
+          if identifiesContainer {
+            rows.id(containerID)
+          } else if usesForEach {
+            ForEach([containerID], id: \.self) { _ in rows }
+          } else {
+            rows
           }
         }
         .onChange(of: reachTargets?.opensKeypad) { _, opens in
           guard opens == true else { return }
           proxy.scrollTo(rowID, anchor: .bottom)
         }
+      }
+    }
+
+    private var rows: some View {
+      VStack(spacing: 0) {
+        Color.clear.frame(height: 1200)
+        if idOutsideModifier {
+          Color.white.frame(height: 56).reachTarget(.logRow).id(rowID)
+        } else {
+          Color.white.frame(height: 56).id(rowID).reachTarget(.logRow)
+        }
+        Color.clear.frame(height: 1200)
       }
     }
   }
