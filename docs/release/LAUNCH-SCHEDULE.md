@@ -34,7 +34,7 @@ gates; do not submit with an open blocker.
 | Archive and TestFlight | T0+1 | App Store-signed build processed, installed on the physical iPhone, paywall locked |
 | Purchase tests and device checklist, first pass | T0+2 | Tests 1-5 and 9 recorded; refund for test 6 started; device checklist first pass |
 | Purchase tests and device checklist, second pass | T0+3 | Tests 6-8 and 10 recorded; device checklist blockers fixed and rechecked |
-| Fixes, metadata, final preflight | T0+4 | Every test passing; version page complete; IAP attached; owner-only fields entered; code frozen |
+| Fixes, metadata, final preflight | T0+4 | Every test passing; version page complete; IAP attached; App Review phone entered; EU deselected; code frozen |
 | Submit | T0+5 | Submission ID recorded; status Waiting for Review |
 | Review window | T0+6 to T0+10 | Approved, rejected, or still waiting; no launch date announced |
 | Release and launch posts | R | Version live; day-one posts live; first-wave press emails sent |
@@ -134,7 +134,8 @@ T0+2 is fixed and rechecked.
 ## T0+4: fixes, metadata, final preflight
 
 **Done when:** all ten purchase tests pass, the device checklist has no open blocker, the version
-page is complete, the IAP is attached, the owner-only fields are entered, and the code is frozen.
+page is complete, the IAP is attached, the App Review phone is entered in App Store Connect, the
+EU storefronts are deselected, and the code is frozen.
 A pending refund/revocation test is not a pass; if Apple has not propagated it by this gate, shift
 submission by one working day and recheck rather than submitting with an unverified revocation
 path.
@@ -149,10 +150,10 @@ path.
 4. Attach the In-App Purchase to the 1.0 version and confirm it shows **Ready to Submit**. Set the
    app price to free, confirm the IAP price, set availability, and answer export compliance and
    content rights.
-5. Enter the two owner-only fields: the **review contact phone** in App Store Connect and the
-   **EU trader declaration** under Business → Compliance (`RELEASE-RUNBOOK.md` §11). Do not submit
-   to EU storefronts with the declaration unanswered. These are the only fields this schedule does
-   not fill.
+5. Enter the **App Review phone** in App Store Connect from the owner's file. Do not write the
+   number in this repository; it is public. In **Pricing and Availability**, deselect every EU
+   storefront. 1.0 skips the EU, so no EU trader declaration is needed (`RELEASE-RUNBOOK.md`
+   §11).
 6. Run the preflight list below.
 7. Freeze the code. After this gate, only a review rejection justifies a change.
 
@@ -173,8 +174,8 @@ path.
 - [ ] App Privacy is **Data Not Collected** and matches `Hardset/PrivacyInfo.xcprivacy`.
 - [ ] The review notes say where Hardset Lifetime is and how to test it.
 - [ ] The price in the listing, the IAP and any launch post agree.
-- [ ] The only unfilled owner data is the review phone and the EU trader answer, both of which are
-      entered in App Store Connect, not in the repository.
+- [ ] The App Review phone is entered in App Store Connect and the number is not in the
+      repository. Every EU storefront is deselected; no EU trader declaration is needed.
 
 ## T0+5: submit
 
@@ -252,7 +253,8 @@ Move the later gates, not just the failed one, when any of these is true:
 - The archive contains a development profile, an iCloud entitlement or a HealthKit entitlement.
 - Any of the ten purchase tests fails, including a refund that does not revoke the entitlement.
 - The device checklist has an open crash, lost write, or paywall that unlocks without a purchase.
-- The metadata, screenshots, review notes, review phone or EU trader answer is not ready.
+- The metadata, screenshots, review notes or App Review phone is not ready, or an EU storefront
+  is still selected.
 - App Review rejects the build. R moves to the approval day; it is never invented.
 
 If T0 is a Friday, the working-day path looks like this:
