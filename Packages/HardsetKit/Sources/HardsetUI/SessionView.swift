@@ -282,9 +282,8 @@ public struct SessionView: View {
         card(for: $exercise)
           .padding(.horizontal, Tokens.Spacing.loose)
           .padding(.top, Tokens.Spacing.block)
-          // The lazy list builds and keeps its children, not the rows inside them. A scroll to a
-          // row therefore needs its card's id first; the same id is what `move` follows. Without
-          // this a row deep in the list can never be scrolled to, only left where it fell.
+          // The card ID is also what `move` follows. Reaching a card does not establish that its
+          // nested set ID can be resolved; the AX3 reach report records that unresolved limit.
           .id(exercise.id)
       }
 
@@ -784,9 +783,9 @@ public struct SessionView: View {
   /// correction hint waits for the rest to end. `SingleThumbReachTests` measures what is left.
   @ViewBuilder private var bottomInset: some View {
     if keypad != nil {
-      // At an accessibility size the row being logged is aligned with the list's visible bottom,
-      // so reserve the hair of space the review asks for between it and the pad's top edge. At an
-      // ordinary size the least scroll and the pad's own inset are unchanged.
+      // Reserve clearance for the requested bottom anchor at accessibility sizes. The native reach
+      // report still records unresolved nested-row lookup, so this inset alone is not a visibility
+      // guarantee. Ordinary sizes keep the least-scroll policy and the pad's own inset.
       let clearance = dynamicTypeSize.isAccessibilitySize ? Tokens.Spacing.regular : 0
       Color.clear
         .frame(
@@ -1541,8 +1540,9 @@ public struct SessionView: View {
   /// Where the row being logged goes when the pad covers the bottom of the list. At an ordinary
   /// text size the least scroll is enough and the row is short, so `nil` keeps it. At an
   /// accessibility size the row is tall and the header above it fills the window, so its bottom edge
-  /// is aligned with the list's visible bottom. The keypad's inset reserves `Tokens.Spacing.regular`
-  /// beyond the pad there, so that visible bottom is a hair above the pad's top edge. Measured rather
+  /// is requested at the list's visible bottom. The keypad's inset reserves `Tokens.Spacing.regular`
+  /// beyond the pad there. The AX3 native report still records unresolved row lookup; this helper
+  /// selects the requested anchor and does not prove that the row reached it. Measured rather
   /// than guessed, because the pad is as tall as its keys and they grow with the text. `nil` when the
   /// measured window cannot show even the band, the one case no scroll can fix.
   static func keypadClearAnchor(
@@ -1596,11 +1596,10 @@ public struct SessionView: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.steel)
-    // A fresh keypad scrolls its row clear of itself. At an ordinary text size the least scroll is
-    // enough: the row is short and usually already in view. At an accessibility size the header and
-    // the machine block fill the viewport, so the least scroll leaves the row at the bottom edge,
-    // behind the pad, which is the review's B5; there the row's bottom edge is placed just above the
-    // pad's top edge, as low as it can be and still be seen. Retargeting does not scroll: a row
+    // A fresh keypad requests a scroll to its row. Ordinary sizes request the least scroll;
+    // accessibility sizes request the bottom anchor because the tall header can fill the viewport.
+    // The AX3 reach report still records a row behind the pad: the request does not establish
+    // clearance, which remains the review's unresolved B5. Retargeting does not scroll: a row
     // tapped while the keypad is up was already in view. The first request is made when the keypad
     // opens (`beginEditing`); this repeats it once the pad has measured itself, because the first
     // frame uses the seeded height and a taller pad leaves the row further under it.
@@ -1790,8 +1789,9 @@ private struct ScrollRequest: Equatable {
   let target: Target
   let anchor: UnitPoint?
   /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
-  /// row far down cannot be scrolled to until its card has been brought into view; the card is put
-  /// at the top first, then the task yields before placing the row. `nil` for a direct scroll.
+  /// preliminary card scroll makes that card reachable, then yields before requesting its row.
+  /// AX3 native measurements still fail to resolve the nested row; this is not a clearance
+  /// guarantee. `nil` for a direct scroll.
   let approach: UUID?
   let token = UUID()
 
