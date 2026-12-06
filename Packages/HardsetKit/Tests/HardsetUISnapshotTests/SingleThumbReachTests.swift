@@ -16,8 +16,8 @@
   /// that are pinned. It writes every number it measured to `thumb-reach.txt` beside the
   /// renders, so a reviewer reads the figures and not only the verdict.
   ///
-  /// It reports the staged row position without guaranteeing automatic clearance or where a lifter
-  /// has scrolled. Whether a given hand can reach a given point remains a device check.
+  /// At accessibility3 it also checks that the reduced list viewport and the next set's check end
+  /// above the keypad. Whether a given hand can reach a given point remains a device check.
   /// The rows live in the scrolling content on purpose; the header scrolls away with them.
   @MainActor
   @Suite("Single-thumb reach on a 402 by 874 phone", .serialized)
@@ -31,6 +31,7 @@
     /// fraction of the screen. Before they were capped they covered about eighty percent at
     /// accessibility3 and left a sliver of the list to log in; the upper half is the list's.
     static let pinnedStackCeiling: CGFloat = 0.50
+    static let measurementTolerance: CGFloat = 0.5
     /// Hosts `content` in a window of `size`, lets it settle, and returns where the reach targets
     /// are in window coordinates. Read before the window goes away, because a view that disappears
     /// forgets what it reported.
@@ -66,7 +67,7 @@
       host.view.layoutIfNeeded()
 
       var rects: [ReachTarget: CGRect] = [:]
-      for target in [ReachTarget.keypad, .restBar, .logCheck, .logRow, .recordNotice] {
+      for target in [ReachTarget.keypad, .sessionViewport, .restBar, .logCheck, .logRow, .recordNotice] {
         if let rect = registry.rect(for: target) { rects[target] = rect }
       }
       window.isHidden = true
@@ -156,12 +157,10 @@
       }
     }
 
-    /// Records the review's unresolved B5. This harness measures the row and the inline keypad;
-    /// it does not establish that the session can resolve its nested row target or clear the pad.
-    /// Completed native runs still report a negative gap. Preserve those measurements for review
-    /// without presenting this diagnostic as a passing clearance regression.
+    /// The review's B5: "visible" must mean the viewport above the measured pad. A row can be
+    /// taller than that band, but its log check must remain on screen and end above the keypad.
     @Test(arguments: [false, true])
-    func recordsTheRowAndKeypadFramesAtAccessibility3(opensAfterLayout: Bool) async throws {
+    func theLogCheckStaysAboveTheKeypadAtAccessibility3(opensAfterLayout: Bool) async throws {
       let height = Snapshot.phone.height
       let rects = try await Self.measure(
         typeSize: .accessibility3, opensKeypad: true, opensAfterLayout: opensAfterLayout
@@ -173,17 +172,29 @@
         rects[.logRow], "The row being logged reported no frame at accessibility3.")
       let check = try #require(
         rects[.logCheck], "The next set's check reported no frame at accessibility3.")
-      let clearance = Tokens.Spacing.regular
+      let viewport = try #require(
+        rects[.sessionViewport], "The list viewport reported no frame at accessibility3.")
       let gap = keypad.minY - row.maxY
-      #expect(!keypad.isEmpty && !row.isEmpty && !check.isEmpty)
+      let checkGap = keypad.minY - check.maxY
+      #expect(!keypad.isEmpty && !row.isEmpty && !check.isEmpty && !viewport.isEmpty)
+      #expect(
+        viewport.maxY <= keypad.minY + Self.measurementTolerance,
+        "The viewport ends at y \(viewport.maxY), below the keypad top at y \(keypad.minY).")
+      #expect(
+        check.maxY <= keypad.minY + Self.measurementTolerance,
+        "The log check ends at y \(check.maxY), below the keypad top at y \(keypad.minY).")
+      #expect(
+        check.minY >= -Self.measurementTolerance,
+        "The log check begins at y \(check.minY), above the screen.")
 
       if let directory = Snapshot.directory {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let report = [
           "The set being logged at accessibility3, measured on a \(Int(Snapshot.phone.width)) by \(Int(height)) window.",
-          "Measurement only: automatic row clearance is unresolved; this test asserts measurable frames, not visibility or clearance.",
-          "Requested clearance: \(Int(clearance)) pt; measured gap: \(gap) pt (negative means the row ends below the keypad top).",
+          "Asserted: the viewport and the log check end at or above the keypad top; the check does not begin above the screen.",
+          "Check gap: \(checkGap) pt; whole-row gap, reported: \(gap) pt.",
           Self.line("keypad", keypad, height: height),
+          Self.line("list viewport", viewport, height: height),
           Self.line("row being logged", row, height: height),
           Self.line("next set's log check", check, height: height),
         ].joined(separator: "\n")
@@ -194,24 +205,22 @@
       }
     }
 
-    /// Pins the requested anchor policy, not achieved row clearance: accessibility sizes request
-    /// the bottom when the measured window has a band; ordinary sizes and a window without that
-    /// band request the least scroll.
-    @Test func theClearOfKeypadAnchorIsOnlyForAccessibilitySizes() {
-      let height = Snapshot.phone.height
+    /// Ordinary sizes retain their full viewport. Only an open accessibility keypad reserves a
+    /// measured band outside the scroll view, with the existing regular spacing above the pad.
+    @Test func theKeypadShrinksTheViewportOnlyAtAccessibilitySizes() {
       #expect(
-        SessionView.keypadClearAnchor(typeSize: .large, viewportHeight: height, padHeight: 500) == nil,
-        "An ordinary size requested the bottom anchor instead of the least-scroll policy."
+        SessionView.keypadViewportInset(typeSize: .large, padHeight: 500, isPresented: true) == 0
       )
       #expect(
-        SessionView.keypadClearAnchor(
-          typeSize: .accessibility3, viewportHeight: height, padHeight: 500) == .bottom,
-        "An accessibility size kept the least-scroll anchor, which leaves its tall row at the edge the pad covers."
+        SessionView.keypadViewportInset(typeSize: .xxxLarge, padHeight: 600, isPresented: true) == 0
       )
       #expect(
-        SessionView.keypadClearAnchor(
-          typeSize: .accessibility3, viewportHeight: 620, padHeight: 610) == nil,
-        "A measured window with no band left still asked for a bottom anchor, though no scroll can clear it."
+        SessionView.keypadViewportInset(typeSize: .accessibility3, padHeight: 500, isPresented: true)
+          == 500 + Tokens.Spacing.regular
+      )
+      #expect(
+        SessionView.keypadViewportInset(typeSize: .accessibility3, padHeight: 500, isPresented: false)
+          == 0
       )
     }
 

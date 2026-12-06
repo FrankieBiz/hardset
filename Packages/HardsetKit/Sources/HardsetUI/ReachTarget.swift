@@ -9,6 +9,8 @@ import SwiftUI
 public enum ReachTarget: Hashable, Sendable {
   /// The keypad.
   case keypad
+  /// The session's actual scroll viewport, excluding the accessibility keypad reservation.
+  case sessionViewport
   /// The rest bar.
   case restBar
   /// The record notice above the rest bar, whichever form it is in. Tagged so the pinned stack's

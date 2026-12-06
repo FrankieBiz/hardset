@@ -80,9 +80,6 @@ public struct SessionView: View {
   /// The bottom inset the screen already has from the tab bar, measured, so the room reserved for
   /// the keypad is only what the keypad covers beyond it.
   @State private var outerBottomInset: CGFloat = 0
-  /// How tall the list is, measured, so the row being logged can be placed in the band the keypad
-  /// leaves rather than at the edge it covers.
-  @State private var scrollViewportHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
   /// be refused or queued while the keypad is still presented.
   @State private var afterKeypadCloses: (() -> Void)?
@@ -282,8 +279,7 @@ public struct SessionView: View {
         card(for: $exercise)
           .padding(.horizontal, Tokens.Spacing.loose)
           .padding(.top, Tokens.Spacing.block)
-          // The card ID is also what `move` follows. Reaching a card does not establish that its
-          // nested set ID can be resolved; the AX3 reach report records that unresolved limit.
+          // Movement reordering follows this stable card ID.
           .id(exercise.id)
       }
 
@@ -313,12 +309,27 @@ public struct SessionView: View {
 
   /// The scroll, the background, the inset that measures the bar, and the proxy's one job.
   private var sessionScroll: some View {
+    VStack(spacing: 0) {
+      sessionViewport
+      // Reserve space outside the scroll view at accessibility sizes. Its viewport then ends
+      // above the keypad, so the least-scroll request uses the unobscured part of the screen.
+      if accessibilityKeypadInset > 0 {
+        Color.clear
+          .frame(height: accessibilityKeypadInset)
+          .accessibilityHidden(true)
+      }
+    }
+    .background(Tokens.Color.canvas)
+  }
+
+  private var sessionViewport: some View {
     ScrollViewReader { proxy in
       ScrollView {
         movementRows
           .padding(.bottom, Tokens.Spacing.section)
       }
       .background(Tokens.Color.canvas)
+      .reachTarget(.sessionViewport)
       // The inset measures what it holds and reserves exactly its height, so the last row is never
       // trapped underneath it. A guessed 72 pt allowance used to sit on top of this and was wrong as
       // soon as the bar wrapped onto two lines.
@@ -332,12 +343,9 @@ public struct SessionView: View {
       }
       .onGeometryChange(for: CGFloat.self) { geometry in
         geometry.size.height
-      } action: { height in
-        scrollViewportHeight = height
-        // The pad is opened on the first render in the reach check, before the list has measured
-        // itself, so the first request can only ask for the least scroll. Ask again with the anchor
-        // the measured window needs once the height is known. A real screen has measured long
-        // before a row is tapped, so this costs it nothing.
+      } action: { _ in
+        // Opening the keypad or measuring a taller pad changes the actual viewport. Ask again
+        // after that layout so "visible" means the space above the pad.
         scrollToKeypadTarget()
       }
       .task(id: scrollRequest) {
@@ -345,12 +353,6 @@ public struct SessionView: View {
         // Do not rewrite the request from its own onChange: the measured pad height can issue
         // another request in the same frame, and SwiftUI stops that update loop before scrolling.
         // A new measurement cancels this task, so an obsolete anchor cannot move the row later.
-        // Bring a lazy card into view before asking for a row inside it.
-        if let approach = request.approach {
-          proxy.scrollTo(approach, anchor: .top)
-          await Task.yield()
-          guard !Task.isCancelled else { return }
-        }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
             proxy.scrollTo(id, anchor: request.anchor)
@@ -783,14 +785,12 @@ public struct SessionView: View {
   /// correction hint waits for the rest to end. `SingleThumbReachTests` measures what is left.
   @ViewBuilder private var bottomInset: some View {
     if keypad != nil {
-      // Reserve clearance for the requested bottom anchor at accessibility sizes. The native reach
-      // report still records unresolved nested-row lookup, so this inset alone is not a visibility
-      // guarantee. Ordinary sizes keep the least-scroll policy and the pad's own inset.
-      let clearance = dynamicTypeSize.isAccessibilitySize ? Tokens.Spacing.regular : 0
+      // Accessibility sizes reserve the pad outside the viewport instead. Ordinary sizes keep
+      // exactly the existing content inset and least-scroll behavior.
       Color.clear
         .frame(
-          height: max(
-            0, padHeight + Self.homeIndicatorAllowance - outerBottomInset + clearance)
+          height: dynamicTypeSize.isAccessibilitySize
+            ? 0 : max(0, padHeight + Self.homeIndicatorAllowance - outerBottomInset)
         )
         .accessibilityHidden(true)
     } else {
@@ -1527,30 +1527,24 @@ public struct SessionView: View {
     return "\(exercise.exerciseName) · \(set)" + (target.isCorrection ? " · Correcting" : "")
   }
 
-  /// Asks the list for the row the keypad is on, with the anchor the current text size needs.
-  private func scrollToKeypadTarget() {
-    guard let target = keypad else { return }
-    let anchor = Self.keypadClearAnchor(
-      typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
-    scrollRequest = ScrollRequest(
-      target: .view(target.slotID), anchor: anchor,
-      approach: anchor == nil ? nil : target.exerciseID)
+  private var accessibilityKeypadInset: CGFloat {
+    Self.keypadViewportInset(
+      typeSize: dynamicTypeSize, padHeight: padHeight, isPresented: keypad != nil)
   }
 
-  /// Where the row being logged goes when the pad covers the bottom of the list. At an ordinary
-  /// text size the least scroll is enough and the row is short, so `nil` keeps it. At an
-  /// accessibility size the row is tall and the header above it fills the window, so its bottom edge
-  /// is requested at the list's visible bottom. The keypad's inset reserves `Tokens.Spacing.regular`
-  /// beyond the pad there. The AX3 native report still records unresolved row lookup; this helper
-  /// selects the requested anchor and does not prove that the row reached it. Measured rather
-  /// than guessed, because the pad is as tall as its keys and they grow with the text. `nil` when the
-  /// measured window cannot show even the band, the one case no scroll can fix.
-  static func keypadClearAnchor(
-    typeSize: DynamicTypeSize, viewportHeight: CGFloat, padHeight: CGFloat
-  ) -> UnitPoint? {
-    guard typeSize.isAccessibilitySize else { return nil }
-    guard viewportHeight > padHeight + Tokens.Spacing.regular else { return nil }
-    return .bottom
+  /// The actual viewport excludes the pad only at accessibility sizes. Ordinary sizes and a
+  /// closed keypad retain the full viewport; their content inset remains in `bottomInset`.
+  static func keypadViewportInset(
+    typeSize: DynamicTypeSize, padHeight: CGFloat, isPresented: Bool
+  ) -> CGFloat {
+    guard isPresented && typeSize.isAccessibilitySize else { return 0 }
+    return padHeight + Tokens.Spacing.regular
+  }
+
+  /// Requests the least scroll into the actual viewport, which excludes the accessibility pad.
+  private func scrollToKeypadTarget() {
+    guard let target = keypad else { return }
+    scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: nil)
   }
 
   private var keypadSheet: some View {
@@ -1596,10 +1590,9 @@ public struct SessionView: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.steel)
-    // A fresh keypad requests a scroll to its row. Ordinary sizes request the least scroll;
-    // accessibility sizes request the bottom anchor because the tall header can fill the viewport.
-    // The AX3 reach report still records a row behind the pad: the request does not establish
-    // clearance, which remains the review's unresolved B5. Retargeting does not scroll: a row
+    // A fresh keypad requests the least scroll into the list's viewport. At accessibility sizes
+    // that viewport excludes the measured pad instead of relying on a computed anchor.
+    // Retargeting does not scroll: a row
     // tapped while the keypad is up was already in view. The first request is made when the keypad
     // opens (`beginEditing`); this repeats it once the pad has measured itself, because the first
     // frame uses the seeded height and a taller pad leaves the row further under it.
@@ -1788,17 +1781,11 @@ private struct ScrollRequest: Equatable {
 
   let target: Target
   let anchor: UnitPoint?
-  /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
-  /// preliminary card scroll makes that card reachable, then yields before requesting its row.
-  /// AX3 native measurements still fail to resolve the nested row; this is not a clearance
-  /// guarantee. `nil` for a direct scroll.
-  let approach: UUID?
   let token = UUID()
 
-  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
+  init(target: Target, anchor: UnitPoint?) {
     self.target = target
     self.anchor = anchor
-    self.approach = approach
   }
 }
 

@@ -476,6 +476,12 @@ Selection rows, the unit switch and pickers stay silent.
   logged can be seen and reached; `SingleThumbReachTests` hosts the session with a notice and a running
   rest at accessibility3 and accessibility5 and asserts it.
 
+  At accessibility sizes an open keypad reserves its measured height plus `Spacing.regular` outside
+  the session's scroll viewport. The list requests the least scroll (`anchor: nil`) into that reduced
+  viewport, so the log check must end above the keypad and stay below the screen top. Ordinary sizes
+  retain the existing viewport and content inset. The reservation changes layout without adding an
+  animation; scroll motion uses the existing state token and Reduce Motion alternative.
+
   The pinned figures are measured and not assumed: `SingleThumbReachTests` hosts the live session at
   402 by 874 pt, asks where the keypad and the rest bar actually are, and asserts them, writing every
   number it measured to `thumb-reach.txt` beside the renders. It does not say where a row is in the
