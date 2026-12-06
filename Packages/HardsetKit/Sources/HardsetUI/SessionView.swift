@@ -263,7 +263,7 @@ public struct SessionView: View {
   /// The rows: no container around a movement, so the page margin is the only inset and movements
   /// are separated by space. Each owns the space above it, so the gap is one rule in one place.
   private var movementRows: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       if let title {
         header(title: title)
           .padding(.bottom, Tokens.Spacing.snug)
