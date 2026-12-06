@@ -478,8 +478,10 @@ Selection rows, the unit switch and pickers stay silent.
 
   At accessibility sizes an open keypad reserves its measured height plus `Spacing.regular` outside
   the session's scroll viewport. The list requests the least scroll (`anchor: nil`) into that reduced
-  viewport, so the log check must end above the keypad and stay below the screen top. Ordinary sizes
-  retain the existing viewport and content inset. The reservation changes layout without adding an
+  viewport to the 56 pt check itself, which fits even when the whole row is taller than that band.
+  AX workout rows are constructed eagerly so those check targets exist before the request; ordinary
+  sizes retain their lazy stack, row target, viewport and content inset. The log check must end above
+  the keypad and stay below the screen top. The reservation changes layout without adding an
   animation; scroll motion uses the existing state token and Reduce Motion alternative.
 
   The pinned figures are measured and not assumed: `SingleThumbReachTests` hosts the live session at

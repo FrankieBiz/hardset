@@ -64,6 +64,7 @@ public struct SetRowView: View {
   private let comparison: SetComparison?
   private let editingField: SetRowField?
   private let editingText: String?
+  private let logScrollTargetID: String?
   private let onLog: () -> Void
   private let onBeginEditing: ((SetRowField) -> Void)?
   private let onUndo: (() -> Void)?
@@ -94,6 +95,8 @@ public struct SetRowView: View {
   ///   `nil` when the keypad is elsewhere or closed.
   /// - Parameter editingText: What has been typed into that field so far, exactly as typed, so
   ///   "100." reads "100." mid-entry rather than a reformatted number.
+  /// - Parameter logScrollTargetID: A stable target for the log check in a reduced accessibility
+  ///   viewport. The 56 pt control fits that band even when the complete row cannot.
   /// - Parameter onBeginEditing: Asks the host to put its keypad on a field. `nil` leaves the
   ///   fields as read-only figures.
   /// - Parameter onUndo: Returns a logged set to unlogged, keeping its numbers. Offered from the
@@ -119,6 +122,7 @@ public struct SetRowView: View {
     comparison: SetComparison? = nil,
     editingField: SetRowField? = nil,
     editingText: String? = nil,
+    logScrollTargetID: String? = nil,
     onLog: @escaping () -> Void,
     onBeginEditing: ((SetRowField) -> Void)? = nil,
     onUndo: (() -> Void)? = nil,
@@ -141,6 +145,7 @@ public struct SetRowView: View {
     self.comparison = comparison
     self.editingField = editingField
     self.editingText = editingText
+    self.logScrollTargetID = logScrollTargetID
     self.onLog = onLog
     self.onBeginEditing = onBeginEditing
     self.onUndo = onUndo
@@ -549,7 +554,19 @@ public struct SetRowView: View {
   ///
   /// `SetLogControlFace` draws the whole control, so the live button and the catalogue's forced
   /// states cannot drift. The button's own label is never drawn.
-  private var logButton: some View {
+  @ViewBuilder private var logButton: some View {
+    if let logScrollTargetID {
+      logButtonFace.id(logScrollTargetID)
+    } else {
+      logButtonFace
+    }
+  }
+
+  static func logCheckScrollID(for slotID: UUID) -> String {
+    "hardset-log-check-\(slotID.uuidString)"
+  }
+
+  private var logButtonFace: some View {
     Button(action: onLog) {
       EmptyView()
     }

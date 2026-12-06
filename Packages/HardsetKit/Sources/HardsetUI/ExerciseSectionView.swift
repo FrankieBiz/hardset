@@ -145,6 +145,8 @@ public struct ExerciseSectionView: View {
             comparison: state.comparison(forSlotID: slot.id),
             editingField: isEditingRow ? editingField : nil,
             editingText: isEditingRow ? editingText : nil,
+            logScrollTargetID: dynamicTypeSize.isAccessibilitySize
+              ? SetRowView.logCheckScrollID(for: slot.id) : nil,
             onLog: { onLogSet(slot) },
             onBeginEditing: onBeginEditing.map { begin in { field in begin(slot, field) } },
             onUndo: onUndoSet.map { undo in { undo(slot) } },
