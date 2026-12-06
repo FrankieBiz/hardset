@@ -151,8 +151,10 @@ public struct ExerciseSectionView: View {
             onEdit: onEditSet.map { edit in { edit(slot) } },
             onRemove: onRemoveSet.map { remove in { remove(slot) } }
           )
-          // Lets the session scroll a row clear of the keypad.
+          // Lets the session scroll a row clear of the keypad, and the reach check measure where
+          // the row being logged ends.
           .id(slot.id)
+          .reachTarget(.logRow, isActive: slot.id == state.nextUnloggedSlotID && !slot.isLogged)
         }
       }
 

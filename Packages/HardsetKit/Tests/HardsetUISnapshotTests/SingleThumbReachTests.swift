@@ -1,10 +1,11 @@
 #if canImport(UIKit)
   import Foundation
   import HardsetCore
-  import HardsetUI
   import SwiftUI
   import Testing
   import UIKit
+
+  @testable import HardsetUI
 
   /// The single-thumb pad traversal's reach claim, measured and not assumed.
   ///
@@ -30,6 +31,9 @@
     /// fraction of the screen. Before they were capped they covered about eighty percent at
     /// accessibility3 and left a sliver of the list to log in; the upper half is the list's.
     static let pinnedStackCeiling: CGFloat = 0.50
+    /// Layout lands on thirds of a point; a clearance within half a point of the token is the
+    /// token, not a miss.
+    static let measurementTolerance: CGFloat = 0.5
 
     /// Hosts `content` in a window of `size`, lets it settle, and returns where the reach targets
     /// are in window coordinates. Read before the window goes away, because a view that disappears
@@ -60,7 +64,7 @@
       host.view.layoutIfNeeded()
 
       var rects: [ReachTarget: CGRect] = [:]
-      for target in [ReachTarget.keypad, .restBar, .logCheck, .recordNotice] {
+      for target in [ReachTarget.keypad, .restBar, .logCheck, .logRow, .recordNotice] {
         if let rect = registry.rect(for: target) { rects[target] = rect }
       }
       window.isHidden = true
@@ -153,19 +157,24 @@
     /// The review's B5, measured: at accessibility3 the header, the machine block and the rows fill
     /// the viewport, so the set being logged sat behind the keypad even though the pad asked the
     /// list to scroll to it. The pad is drawn inline here at the height it reports, which covers the
-    /// same band the sheet covers, so this asserts the fix where the lifter meets it: the check on
-    /// the set being logged must end above the pad's top edge and must not be scrolled off the top.
+    /// same band the sheet covers, so this asserts the fix where the lifter meets it: the row being
+    /// logged must end `Tokens.Spacing.regular` above the pad's top edge, and its check must stay
+    /// on screen rather than being scrolled past the top.
     @Test func theSetBeingLoggedEndsAboveTheKeypadAtAccessibility3() async throws {
       let height = Snapshot.phone.height
       let rects = try await Self.measure(typeSize: .accessibility3, opensKeypad: true) {
         Fixtures.session(pinned: false)
       }
       let keypad = try #require(rects[.keypad], "The keypad reported no frame at accessibility3.")
+      let row = try #require(
+        rects[.logRow], "The row being logged reported no frame at accessibility3.")
       let check = try #require(
         rects[.logCheck], "The next set's check reported no frame at accessibility3.")
+      let clearance = Tokens.Spacing.regular
+      let gap = keypad.minY - row.maxY
       #expect(
-        check.maxY <= keypad.minY,
-        "The next set's check ends at y \(Int(check.maxY)), below the keypad's top edge at y \(Int(keypad.minY)): the set being logged is behind the pad."
+        gap >= clearance - Self.measurementTolerance,
+        "The row being logged ends at y \(Int(row.maxY)), only \(Int(gap)) pt above the keypad's top edge at y \(Int(keypad.minY)); the review asks for \(Int(clearance)) pt."
       )
       #expect(
         check.minY >= 0,
@@ -176,13 +185,36 @@
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let report = [
           "The set being logged at accessibility3, measured on a \(Int(Snapshot.phone.width)) by \(Int(height)) window.",
-          "Asserted: the check on the next set ends at or above the keypad's top edge and starts at or below the screen top.",
+          "Asserted: the row being logged ends at least \(Int(clearance)) pt above the keypad's top edge and its check starts at or below the screen top.",
           Self.line("keypad", keypad, height: height),
+          Self.line("row being logged", row, height: height),
           Self.line("next set's log check", check, height: height),
         ].joined(separator: "\n")
         try report.write(
           to: directory.appendingPathComponent("pad-clear-ax3.txt"), atomically: true, encoding: .utf8)
       }
+    }
+
+    /// The clear-of-pad scroll is for accessibility sizes only. At an ordinary size the row is
+    /// short enough that the least scroll already clears it, so the anchor stays `nil`; moving it
+    /// to the bottom would jump a row that was already readable. A measured window too short for
+    /// the band also stays `nil`, the one case no scroll can fix.
+    @Test func theClearOfKeypadAnchorIsOnlyForAccessibilitySizes() {
+      let height = Snapshot.phone.height
+      #expect(
+        SessionView.keypadClearAnchor(typeSize: .large, viewportHeight: height, padHeight: 500) == nil,
+        "An ordinary size asked for the bottom anchor, though the least scroll already clears its short row."
+      )
+      #expect(
+        SessionView.keypadClearAnchor(
+          typeSize: .accessibility3, viewportHeight: height, padHeight: 500) == .bottom,
+        "An accessibility size kept the least-scroll anchor, which leaves its tall row at the edge the pad covers."
+      )
+      #expect(
+        SessionView.keypadClearAnchor(
+          typeSize: .accessibility3, viewportHeight: 620, padHeight: 610) == nil,
+        "A measured window with no band left still asked for a bottom anchor, though no scroll can clear it."
+      )
     }
 
     /// The pad with a machine's own steps, for review: a 4.5 kg pin stack in kilograms, the same
