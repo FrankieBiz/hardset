@@ -349,14 +349,7 @@ public struct SessionView: View {
       }
       .task(id: scrollRequest) {
         guard let request = scrollRequest, !Task.isCancelled else { return }
-        print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach))")
-        // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
-        // the top, which makes the list build it, and ask for the row itself once that is done.
-        if let approach = request.approach {
-          proxy.scrollTo(approach, anchor: .top)
-          await Task.yield()
-          guard !Task.isCancelled else { return }
-        }
+        print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor))")
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
             proxy.scrollTo(id, anchor: request.anchor)
@@ -1539,9 +1532,7 @@ public struct SessionView: View {
     print("[AX3] request row \(target.slotID) exists \(slot(exerciseID: target.exerciseID, slotID: target.slotID) != nil) viewport \(scrollViewportHeight) pad \(padHeight)")
     let anchor = Self.keypadClearAnchor(
       typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
-    scrollRequest = ScrollRequest(
-      target: .view(target.slotID), anchor: anchor,
-      approach: anchor == nil ? nil : target.exerciseID)
+    scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: anchor)
   }
 
   /// Where the row being logged goes when the pad covers the bottom of the list. At an ordinary
@@ -1799,17 +1790,11 @@ private struct ScrollRequest: Equatable {
 
   let target: Target
   let anchor: UnitPoint?
-  /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
-  /// row far down cannot be scrolled to until its card has been brought into view; the card is put
-  /// at the top first and the row is asked for again on the next update. `nil` when only the row is
-  /// left to place.
-  let approach: UUID?
   let token = UUID()
 
-  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
+  init(target: Target, anchor: UnitPoint?) {
     self.target = target
     self.anchor = anchor
-    self.approach = approach
   }
 }
 
