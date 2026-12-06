@@ -111,6 +111,9 @@ public struct ExerciseSectionView: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
       header
+        // Movement reordering scrolls to this header. Keep its ID beside the set targets rather
+        // than on their enclosing card, where it hides the nested row identities from the reader.
+        .id(state.id)
 
       VStack(spacing: 0) {
         // Labelled once, above the columns, rather than inside every row: "Last time" and "kg"
