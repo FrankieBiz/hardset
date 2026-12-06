@@ -153,8 +153,8 @@ public struct ExerciseSectionView: View {
           )
           // Lets the session scroll a row clear of the keypad, and the reach check measure where
           // the row being logged ends.
-          .id(slot.id)
           .reachTarget(.logRow, isActive: slot.id == state.nextUnloggedSlotID && !slot.isLogged)
+          .id(slot.id)
         }
       }
 

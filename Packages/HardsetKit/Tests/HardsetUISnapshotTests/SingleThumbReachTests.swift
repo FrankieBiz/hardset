@@ -224,6 +224,32 @@
       )
     }
 
+    /// A native reader control with a known row below the viewport, independent of the logger's
+    /// cards and keypad. Compare ID placement around the reach modifier without animation.
+    @Test func theNativeReaderResolvesTheRowOutsideTheReachModifier() async throws {
+      let inside = try await Self.measure(opensKeypad: true, opensAfterLayout: true) {
+        NativeRowLookupControl(idOutsideModifier: false)
+      }
+      let outside = try await Self.measure(opensKeypad: true, opensAfterLayout: true) {
+        NativeRowLookupControl(idOutsideModifier: true)
+      }
+      let insideRow = try #require(inside[.logRow])
+      let outsideRow = try #require(outside[.logRow])
+      let height = Snapshot.phone.height
+      let report = [
+        Self.line("ID inside reach modifier", insideRow, height: height),
+        Self.line("ID outside reach modifier", outsideRow, height: height),
+      ].joined(separator: "\n")
+      print("[AX3 native lookup] \(report)")
+      #expect(outsideRow.minY >= 0 && outsideRow.maxY <= height)
+      if let directory = Snapshot.directory {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try report.write(
+          to: directory.appendingPathComponent("native-row-lookup.txt"),
+          atomically: true, encoding: .utf8)
+      }
+    }
+
     /// The pad with a machine's own steps, for review: a 4.5 kg pin stack in kilograms, the same
     /// stack in pounds, and the fallback when no increment is recorded. The widest step, "−19.84", is
     /// the one that has to fit its key at the largest ordinary size and at accessibility sizes.
@@ -260,6 +286,37 @@
       #expect(Tokens.loggerTapTarget == 56)
       #expect(Tokens.minimumTapTarget == 44)
       #expect(Tokens.loggerTapTarget > Tokens.minimumTapTarget)
+    }
+  }
+
+  @MainActor
+  private struct NativeRowLookupControl: View {
+    let idOutsideModifier: Bool
+    private let rowID = UUID()
+    @Environment(\.reachTargets) private var reachTargets
+
+    init(idOutsideModifier: Bool) {
+      self.idOutsideModifier = idOutsideModifier
+    }
+
+    var body: some View {
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(spacing: 0) {
+            Color.clear.frame(height: 1200)
+            if idOutsideModifier {
+              Color.white.frame(height: 56).reachTarget(.logRow).id(rowID)
+            } else {
+              Color.white.frame(height: 56).id(rowID).reachTarget(.logRow)
+            }
+            Color.clear.frame(height: 1200)
+          }
+        }
+        .onChange(of: reachTargets?.opensKeypad) { _, opens in
+          guard opens == true else { return }
+          proxy.scrollTo(rowID, anchor: .bottom)
+        }
+      }
     }
   }
 #endif
