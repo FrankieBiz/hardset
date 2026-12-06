@@ -69,6 +69,7 @@ public struct SettingsSheet: View {
           }
           if let gyms { gymsSection(gyms) }
           methodologySection
+          licencesSection
           // The optional purchase comes after everything the lifter already owns.
           LifetimePurchaseSection(access: lifetime)
         }
@@ -100,7 +101,8 @@ public struct SettingsSheet: View {
   @ViewBuilder private func disclosureSheet(for item: Disclosure) -> some View {
     switch item {
     case .setCounting: MethodologySheet.setCounting()
-    case .progression: MethodologySheet(source: item.source, certainty: item.certainty)
+    case .progression: MethodologySheet(source: ProgressionAnalyzer.source)
+    case .licences: LicencesScreen()
     }
   }
 
@@ -266,14 +268,16 @@ public struct SettingsSheet: View {
     }
   }
 
-  private func disclosureRow(_ item: Disclosure) -> some View {
+  private func disclosureRow(
+    _ item: Disclosure, hint: String = "Opens the method and its limits"
+  ) -> some View {
     Button {
       disclosure = item
     } label: {
       HStack(spacing: Tokens.Spacing.regular) {
         VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
           // The source's own title, so the row and the sheet it opens cannot name it differently.
-          Text(item.source.title)
+          Text(item.title)
             .font(Tokens.Text.headline)
             .foregroundStyle(Tokens.Color.chalk)
           Text(item.detail)
@@ -290,36 +294,42 @@ public struct SettingsSheet: View {
       }
     }
     .buttonStyle(DisclosureRowButtonStyle())
-    .accessibilityHint("Opens the method and its limits")
+    .accessibilityHint(hint)
+  }
+
+  // MARK: - Licences
+
+  /// The open-source notices. Not a training setting, but Settings is where a lifter looks for how
+  /// the app is built and what it owes, and an app that names its sources should make them easy to
+  /// find rather than hide them behind a web page.
+  private var licencesSection: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      SectionLabel("About")
+      disclosureRow(.licences, hint: "Opens the open-source licences")
+    }
   }
 }
 
 /// The disclosures reachable from Settings.
 ///
-/// Each renders an `EvidenceSource` that the arithmetic itself uses, so what is read here cannot
-/// drift from what the app computes.
+/// Each renders what it says: the two methodology disclosures use an `EvidenceSource` the arithmetic
+/// itself uses, so what is read there cannot drift from what the app computes; the licences screen
+/// reads the resolved package graph.
 ///
 /// `nonisolated` so its `Identifiable` conformance is an ordinary one: this target defaults to
 /// `MainActor`, and a main-actor `id` cannot satisfy a nonisolated requirement.
 private nonisolated enum Disclosure: Identifiable {
   case setCounting
   case progression
+  case licences
 
   var id: Disclosure { self }
 
-  var source: EvidenceSource {
+  var title: String {
     switch self {
-    case .setCounting: return SetCounting.source
-    case .progression: return ProgressionAnalyzer.source
-    }
-  }
-
-  /// The best certainty a weekly count can reach, from the engine's own rule rather than a value
-  /// written here. Load history states none, so none is invented.
-  var certainty: Certainty? {
-    switch self {
-    case .setCounting: return VolumeAnalyzer.bestCertainty
-    case .progression: return nil
+    case .setCounting: return SetCounting.source.title
+    case .progression: return ProgressionAnalyzer.source.title
+    case .licences: return "Licences"
     }
   }
 
@@ -328,6 +338,7 @@ private nonisolated enum Disclosure: Identifiable {
     switch self {
     case .setCounting: return "How weekly volume credits each muscle"
     case .progression: return "How each machine's load chart is drawn"
+    case .licences: return "The open-source software Hardset is built with"
     }
   }
 }
