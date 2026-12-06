@@ -150,6 +150,41 @@
       }
     }
 
+    /// The review's B5, measured: at accessibility3 the header, the machine block and the rows fill
+    /// the viewport, so the set being logged sat behind the keypad even though the pad asked the
+    /// list to scroll to it. The pad is drawn inline here at the height it reports, which covers the
+    /// same band the sheet covers, so this asserts the fix where the lifter meets it: the check on
+    /// the set being logged must end above the pad's top edge and must not be scrolled off the top.
+    @Test func theSetBeingLoggedEndsAboveTheKeypadAtAccessibility3() async throws {
+      let height = Snapshot.phone.height
+      let rects = try await Self.measure(typeSize: .accessibility3, opensKeypad: true) {
+        Fixtures.session(pinned: false)
+      }
+      let keypad = try #require(rects[.keypad], "The keypad reported no frame at accessibility3.")
+      let check = try #require(
+        rects[.logCheck], "The next set's check reported no frame at accessibility3.")
+      #expect(
+        check.maxY <= keypad.minY,
+        "The next set's check ends at y \(Int(check.maxY)), below the keypad's top edge at y \(Int(keypad.minY)): the set being logged is behind the pad."
+      )
+      #expect(
+        check.minY >= 0,
+        "The next set's check starts at y \(Int(check.minY)), above the screen: the scroll went past it."
+      )
+
+      if let directory = Snapshot.directory {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let report = [
+          "The set being logged at accessibility3, measured on a \(Int(Snapshot.phone.width)) by \(Int(height)) window.",
+          "Asserted: the check on the next set ends at or above the keypad's top edge and starts at or below the screen top.",
+          Self.line("keypad", keypad, height: height),
+          Self.line("next set's log check", check, height: height),
+        ].joined(separator: "\n")
+        try report.write(
+          to: directory.appendingPathComponent("pad-clear-ax3.txt"), atomically: true, encoding: .utf8)
+      }
+    }
+
     /// The pad with a machine's own steps, for review: a 4.5 kg pin stack in kilograms, the same
     /// stack in pounds, and the fallback when no increment is recorded. The widest step, "−19.84", is
     /// the one that has to fit its key at the largest ordinary size and at accessibility sizes.
