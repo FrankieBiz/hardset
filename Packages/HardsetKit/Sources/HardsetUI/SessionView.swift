@@ -80,6 +80,9 @@ public struct SessionView: View {
   /// The bottom inset the screen already has from the tab bar, measured, so the room reserved for
   /// the keypad is only what the keypad covers beyond it.
   @State private var outerBottomInset: CGFloat = 0
+  /// How tall the list is, measured, so the row being logged can be placed in the band the keypad
+  /// leaves rather than at the edge it covers.
+  @State private var scrollViewportHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
   /// be refused or queued while the keypad is still presented.
   @State private var afterKeypadCloses: (() -> Void)?
@@ -279,6 +282,10 @@ public struct SessionView: View {
         card(for: $exercise)
           .padding(.horizontal, Tokens.Spacing.loose)
           .padding(.top, Tokens.Spacing.block)
+          // The lazy list builds and keeps its children, not the rows inside them. A scroll to a
+          // row therefore needs its card's id first; the same id is what `move` follows. Without
+          // this a row deep in the list can never be scrolled to, only left where it fell.
+          .id(exercise.wrappedValue.id)
       }
 
       // An empty workout says so, and says what to do about it, rather than rendering a bare
@@ -324,8 +331,32 @@ public struct SessionView: View {
       } action: { inset in
         outerBottomInset = inset
       }
+      .onGeometryChange(for: CGFloat.self) { geometry in
+        geometry.size.height
+      } action: { height in
+        scrollViewportHeight = height
+        // The pad is opened on the first render in the reach check, before the list has measured
+        // itself, so the first request can only ask for the least scroll. Ask again with the anchor
+        // the measured window needs once the height is known. A real screen has measured long
+        // before a row is tapped, so this costs it nothing.
+        print("[B5] viewport \(height) pad \(padHeight) outer \(outerBottomInset)")
+        scrollToKeypadTarget()
+      }
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        geometry.contentOffset.y
+      } action: { _, offset in
+        print("[B5] offset \(offset)")
+      }
       .onChange(of: scrollRequest) { _, request in
         guard let request else { return }
+        print("[B5] request anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach)) viewport \(scrollViewportHeight) pad \(padHeight)")        // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
+        // the top, which makes the list build it, and ask for the row itself once that is done.
+        if let approach = request.approach {
+          proxy.scrollTo(approach, anchor: .top)
+          scrollRequest = ScrollRequest(
+            target: request.target, anchor: request.anchor, approach: nil)
+          return
+        }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
             proxy.scrollTo(id, anchor: request.anchor)
@@ -758,8 +789,15 @@ public struct SessionView: View {
   /// correction hint waits for the rest to end. `SingleThumbReachTests` measures what is left.
   @ViewBuilder private var bottomInset: some View {
     if keypad != nil {
+      // At an accessibility size the row being logged is aligned with the list's visible bottom,
+      // so reserve the hair of space the review asks for between it and the pad's top edge. At an
+      // ordinary size the least scroll and the pad's own inset are unchanged.
+      let clearance = dynamicTypeSize.isAccessibilitySize ? Tokens.Spacing.regular : 0
       Color.clear
-        .frame(height: max(0, padHeight + Self.homeIndicatorAllowance - outerBottomInset))
+        .frame(
+          height: max(
+            0, padHeight + Self.homeIndicatorAllowance - outerBottomInset + clearance)
+        )
         .accessibilityHidden(true)
     } else {
       VStack(spacing: Tokens.Spacing.snug) {
@@ -1387,8 +1425,10 @@ public struct SessionView: View {
       keypadBuffer = Self.buffer(for: current.draft, field: field, unit: unit)
     }
     keypadBuffer.replaceOnFirstEntry = !keypadBuffer.isEmpty
+    let wasClosed = keypad == nil
     keypad = target
     shownKeypad = target
+    if wasClosed { scrollToKeypadTarget() }
   }
 
   /// Writes the correction typed into a saved figure, if one was typed. `true` when there was
@@ -1493,6 +1533,31 @@ public struct SessionView: View {
     return "\(exercise.exerciseName) · \(set)" + (target.isCorrection ? " · Correcting" : "")
   }
 
+  /// Asks the list for the row the keypad is on, with the anchor the current text size needs.
+  private func scrollToKeypadTarget() {
+    guard let target = keypad else { return }
+    let anchor = Self.keypadClearAnchor(
+      typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
+    scrollRequest = ScrollRequest(
+      target: .view(target.slotID), anchor: anchor,
+      approach: anchor == nil ? nil : target.exerciseID)
+  }
+
+  /// Where the row being logged goes when the pad covers the bottom of the list. At an ordinary
+  /// text size the least scroll is enough and the row is short, so `nil` keeps it. At an
+  /// accessibility size the row is tall and the header above it fills the window, so its bottom edge
+  /// is aligned with the list's visible bottom. The keypad's inset reserves `Tokens.Spacing.regular`
+  /// beyond the pad there, so that visible bottom is a hair above the pad's top edge. Measured rather
+  /// than guessed, because the pad is as tall as its keys and they grow with the text. `nil` when the
+  /// measured window cannot show even the band, the one case no scroll can fix.
+  static func keypadClearAnchor(
+    typeSize: DynamicTypeSize, viewportHeight: CGFloat, padHeight: CGFloat
+  ) -> UnitPoint? {
+    guard typeSize.isAccessibilitySize else { return nil }
+    guard viewportHeight > padHeight + Tokens.Spacing.regular else { return nil }
+    return .bottom
+  }
+
   private var keypadSheet: some View {
     let target = keypad ?? shownKeypad
     let field = target?.field ?? .weight
@@ -1536,13 +1601,16 @@ public struct SessionView: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.steel)
-    // A fresh keypad scrolls its row clear of itself, by the least amount, and only if the row
-    // would be covered. Retargeting does not scroll: a row tapped while the keypad is up was
-    // already in view.
-    .onAppear {
-      if let target {
-        scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: nil)
-      }
+    // A fresh keypad scrolls its row clear of itself. At an ordinary text size the least scroll is
+    // enough: the row is short and usually already in view. At an accessibility size the header and
+    // the machine block fill the viewport, so the least scroll leaves the row at the bottom edge,
+    // behind the pad, which is the review's B5; there the row's bottom edge is placed just above the
+    // pad's top edge, as low as it can be and still be seen. Retargeting does not scroll: a row
+    // tapped while the keypad is up was already in view. The first request is made when the keypad
+    // opens (`beginEditing`); this repeats it once the pad has measured itself, because the first
+    // frame uses the seeded height and a taller pad leaves the row further under it.
+    .onChange(of: padHeight) { _, _ in
+      scrollToKeypadTarget()
     }
     .presentationDetents([.height(padHeight)])
     .presentationBackground(Tokens.Color.steel)
@@ -1726,7 +1794,18 @@ private struct ScrollRequest: Equatable {
 
   let target: Target
   let anchor: UnitPoint?
+  /// The card the target row lives in. The lazy list builds cards, not the rows inside them, so a
+  /// row far down cannot be scrolled to until its card has been brought into view; the card is put
+  /// at the top first and the row is asked for again on the next update. `nil` when only the row is
+  /// left to place.
+  let approach: UUID?
   let token = UUID()
+
+  init(target: Target, anchor: UnitPoint?, approach: UUID? = nil) {
+    self.target = target
+    self.anchor = anchor
+    self.approach = approach
+  }
 }
 
 #if DEBUG

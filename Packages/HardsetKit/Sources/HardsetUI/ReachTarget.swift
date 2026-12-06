@@ -16,6 +16,9 @@ public enum ReachTarget: Hashable, Sendable {
   case recordNotice
   /// The check on the set that is next to log.
   case logCheck
+  /// The whole row that is next to log, so the reach check measures where the row ends and not
+  /// only where its check sits inside it.
+  case logRow
 }
 
 /// Where the tagged regions are, in window coordinates, for the reach check.
