@@ -335,20 +335,36 @@ public struct SessionView: View {
         geometry.size.height
       } action: { height in
         scrollViewportHeight = height
+        print("[P2] viewport \(height) pad \(padHeight) outer \(outerBottomInset)")
         // The pad is opened on the first render in the reach check, before the list has measured
         // itself, so the first request can only ask for the least scroll. Ask again with the anchor
         // the measured window needs once the height is known. A real screen has measured long
         // before a row is tapped, so this costs it nothing.
         scrollToKeypadTarget()
       }
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        geometry.contentOffset.y
+      } action: { _, offset in
+        print("[P2] offset \(offset)")
+      }
       .onChange(of: scrollRequest) { _, request in
         guard let request else { return }
+        print(
+          "[P2] request anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach))"
+        )
         // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
         // the top, which makes the list build it, and ask for the row itself once that is done.
         if let approach = request.approach {
           proxy.scrollTo(approach, anchor: .top)
-          scrollRequest = ScrollRequest(
-            target: request.target, anchor: request.anchor, approach: nil)
+          print("[P2] hopped to card")
+          // The card is built on this turn; the row inside it is built on the next. Ask for the
+          // row once the list has had a turn to build it.
+          Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            print("[P2] delayed row request")
+            scrollRequest = ScrollRequest(
+              target: request.target, anchor: request.anchor, approach: nil)
+          }
           return
         }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
@@ -1532,6 +1548,9 @@ public struct SessionView: View {
     guard let target = keypad else { return }
     let anchor = Self.keypadClearAnchor(
       typeSize: dynamicTypeSize, viewportHeight: scrollViewportHeight, padHeight: padHeight)
+    print(
+      "[P2] target anchor \(String(describing: anchor)) viewport \(scrollViewportHeight) pad \(padHeight)"
+    )
     scrollRequest = ScrollRequest(
       target: .view(target.slotID), anchor: anchor,
       approach: anchor == nil ? nil : target.exerciseID)
