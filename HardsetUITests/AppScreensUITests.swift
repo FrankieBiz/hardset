@@ -253,6 +253,10 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertTrue(undo.waitForExistence(timeout: 5))
     capture(app, "41-set-corrections-menu")
     audit(app, screen: "set corrections menu")
+    // Capture and audit are separate from the action; the transient menu may have closed during
+    // them. Re-establish it if needed and validate it immediately before the tap.
+    if !undo.exists { longPressForMenu(row, items: [undo]) }
+    XCTAssertTrue(undo.waitForExistence(timeout: 5), "Undo log must be present after the menu audit.")
     undo.tap()
     capture(app, "42-set-undone")
 

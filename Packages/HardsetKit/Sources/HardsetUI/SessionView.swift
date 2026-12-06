@@ -356,11 +356,10 @@ public struct SessionView: View {
         // after that layout so "visible" means the space above the pad.
         scrollToKeypadTarget()
       }
-      .task(id: scrollRequest) {
-        guard let request = scrollRequest, !Task.isCancelled else { return }
-        // Do not rewrite the request from its own onChange: the measured pad height can issue
-        // another request in the same frame, and SwiftUI stops that update loop before scrolling.
-        // A new measurement cancels this task, so an obsolete anchor cannot move the row later.
+      .onChange(of: scrollRequest) { _, request in
+        guard let request else { return }
+        // Use the reader's current proxy in the observed action, as the native lookup control
+        // does. This handler never rewrites its request or defers work into an unstructured task.
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           switch request.target {
           case .view(let id):
