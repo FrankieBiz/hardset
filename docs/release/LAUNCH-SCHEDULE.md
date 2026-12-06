@@ -152,8 +152,8 @@ path.
    content rights.
 5. Enter the **App Review phone** in App Store Connect from the owner's file. Do not write the
    number in this repository; it is public. In **Pricing and Availability**, deselect every EU
-   storefront. 1.0 skips the EU, so no EU trader declaration is needed (`RELEASE-RUNBOOK.md`
-   §11).
+   storefront. 1.0 does not distribute in the EU; if App Store Connect still asks for trader
+   status at the account level, answer it there (`RELEASE-RUNBOOK.md` §11).
 6. Run the preflight list below.
 7. Freeze the code. After this gate, only a review rejection justifies a change.
 
@@ -175,7 +175,8 @@ path.
 - [ ] The review notes say where Hardset Lifetime is and how to test it.
 - [ ] The price in the listing, the IAP and any launch post agree.
 - [ ] The App Review phone is entered in App Store Connect and the number is not in the
-      repository. Every EU storefront is deselected; no EU trader declaration is needed.
+      repository. Every EU storefront is deselected; 1.0 does not distribute in the EU. Any
+      account-level trader status prompt is answered in App Store Connect.
 
 ## T0+5: submit
 
@@ -253,8 +254,8 @@ Move the later gates, not just the failed one, when any of these is true:
 - The archive contains a development profile, an iCloud entitlement or a HealthKit entitlement.
 - Any of the ten purchase tests fails, including a refund that does not revoke the entitlement.
 - The device checklist has an open crash, lost write, or paywall that unlocks without a purchase.
-- The metadata, screenshots, review notes or App Review phone is not ready, or an EU storefront
-  is still selected.
+- The metadata, screenshots, review notes or App Review phone is not ready, an EU storefront
+  is still selected, or an account-level trader status prompt is unanswered.
 - App Review rejects the build. R moves to the approval day; it is never invented.
 
 If T0 is a Friday, the working-day path looks like this:
