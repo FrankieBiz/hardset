@@ -342,16 +342,20 @@ public struct SessionView: View {
         // before a row is tapped, so this costs it nothing.
         scrollToKeypadTarget()
       }
-      .onChange(of: scrollRequest) { _, request in
-        guard let request else { return }
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        geometry.contentOffset.y
+      } action: { _, offset in
+        print("[AX3] scroll offset \(offset)")
+      }
+      .task(id: scrollRequest) {
+        guard let request = scrollRequest, !Task.isCancelled else { return }
         print("[AX3] consume request \(request.target) anchor \(String(describing: request.anchor)) approach \(String(describing: request.approach))")
         // A row the list has not built yet cannot be scrolled to. Bring the card that holds it to
         // the top, which makes the list build it, and ask for the row itself once that is done.
         if let approach = request.approach {
           proxy.scrollTo(approach, anchor: .top)
-          scrollRequest = ScrollRequest(
-            target: request.target, anchor: request.anchor, approach: nil)
-          return
+          await Task.yield()
+          guard !Task.isCancelled else { return }
         }
         withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
           if case .view(let id) = request.target {
