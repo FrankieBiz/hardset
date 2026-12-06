@@ -27,7 +27,7 @@ and the code that ships must agree, and one of them currently needs a release de
 | Copyright | `© 2026 Frankie Bisignano` | App Store Connect "Copyright" field. |
 | Operator | Frankie Bisignano, `frankabisignano@gmail.com` | Public support and privacy contact. |
 | Price | Free download | The one-time Lifetime In-App Purchase is the only paid item. |
-| Availability | All territories except the EU | 1.0 does not distribute in the EU. If App Store Connect asks for trader status at the account level, it will be answered there. See `RELEASE-RUNBOOK.md` §11. |
+| Availability | All territories except the EU | 1.0 does not distribute in the EU. Apple still requires the account-level trader-status declaration even when no apps are distributed in the EU. See `RELEASE-RUNBOOK.md` §11. |
 | Pre-order | No | The app is submitted when the membership and the build are ready. |
 | What's New (1.0) | `First release.` | App Store Connect shows this only for an update; harmless to fill. |
 | Demo account | Not required | There is no account or login. |
@@ -447,6 +447,6 @@ is expected, because it is a brand asset rather than a screen.
 - [ ] Icon: the interim asset is the deliberate 1.0 choice; no replacement in this kit.
 - [ ] Screenshots uploaded from `docs/release/screenshots/` (see its README).
 - [ ] In-App Purchase created and attached (see `RELEASE-RUNBOOK.md`).
-- [ ] EU storefronts deselected; 1.0 does not distribute in the EU. Answer any account-level trader status prompt in App Store Connect (see `RELEASE-RUNBOOK.md` §11).
+- [ ] EU storefronts deselected; 1.0 does not distribute in the EU. Account-level trader-status declaration completed as Apple requires even when no apps are distributed in the EU (see `RELEASE-RUNBOOK.md` §11).
 - [ ] §9.1's Health evidence re-checked on the archived tree.
 - [ ] The bundle ID / product ID trap in §9.4 closed.

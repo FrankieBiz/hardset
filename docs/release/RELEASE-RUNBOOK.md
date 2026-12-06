@@ -33,7 +33,7 @@ Health removal is already in the tree (§3).
 | Standing price after launch | decision D17 | **$29.99** |
 | Marketing, Support and Privacy URLs | `docs/release/APP-STORE-METADATA.md` §8 | The three URLs are in §8; that table is the source. |
 | Review contact phone | owner; not stored in this repository | App Review phone: on file with the owner, entered in App Store Connect at submission |
-| EU trader status | 1.0 does not distribute in the EU | EU storefronts are deselected. If App Store Connect asks for trader status at the account level, it will be answered there. |
+| EU trader status | 1.0 does not distribute in the EU | EU storefronts are deselected. Apple requires a trader-status declaration even when no apps are distributed in the EU; complete it at the account level in App Store Connect. |
 
 The site is published by `.github/workflows/pages.yml`; the owner-facing publish procedure
 is in `site/README.md`. That file is the only place the procedure is written down.
@@ -84,8 +84,9 @@ An In-App Purchase cannot be tested or sold until this is done.
 4. Wait for the status to show **Active** for the Paid Applications Agreement.
 
 This is also where the **EU trader** declaration lives. 1.0 does not distribute in the EU,
-so the EU storefronts are deselected. If App Store Connect still asks for trader status at
-the account level, it will be answered there. See §11.
+so the EU storefronts are deselected. Apple still requires the trader-status declaration even
+when no apps are distributed in the EU; complete it at the account level in App Store
+Connect. See §11.
 
 ---
 
@@ -309,8 +310,9 @@ Notes:
 5. Attach the In-App Purchase from §6. Confirm it shows **Ready to Submit** and is
    included with this version.
 6. Set the price: free app, $19.99 IAP. Set availability: deselect every EU storefront;
-   1.0 does not distribute in the EU. If App Store Connect asks for trader status at the
-   account level, answer it there. Limit any other territory now, not after approval.
+   1.0 does not distribute in the EU. Apple still requires the trader-status declaration
+   even when no apps are distributed in the EU; complete it in App Store Connect. Limit any
+   other territory now, not after approval.
 7. Answer **Export compliance** and **Content rights**.
 8. **Add for Review** → **Submit to App Review**.
 9. Record the submission ID and date in §0.
@@ -332,12 +334,9 @@ After approval:
 Availability**, deselect every EU country and region before submission. The app is not
 offered there in 1.0.
 
-If App Store Connect still asks for trader status at the account level, answer it there.
-Do not claim the declaration is unnecessary: the account-level question is separate from
-storefront availability, and Apple decides whether it is asked.
-
-If a later version adds EU availability, make the trader declaration before that version
-is submitted:
+**The declaration is still required.** Apple requires a trader-status declaration even when
+no apps are distributed in the EU. Complete it at the account level in App Store Connect →
+**Business** → **Compliance** / **Trader Status** before submission:
 
 1. App Store Connect → **Business** → **Compliance** / **Trader Status** (account holders
    and admins only).
@@ -345,17 +344,17 @@ is submitted:
    paid In-App Purchase is commercial activity; the conservative reading is **trader**.
    Do not select non-trader merely to avoid publishing contact details.
 3. A trader declaration requires a legal name, a postal address, a phone number, and an
-   email address. Apple verifies them and displays them on the app's EU App Store product
-   page. For an individual, that may be a home address; decide before declaring. A
-   business address or a registered agent may be appropriate.
-4. If the owner is a non-trader, Apple may still require a declaration; the app's EU
-   distribution can be affected if it is missing. Do not add EU storefronts with an
-   unanswered declaration.
+   email address. Apple verifies them; they may be displayed on an EU App Store product
+   page if the app is offered there. For an individual, that may be a home address; decide
+   before declaring. A business address or a registered agent may be appropriate.
+4. If the owner is a non-trader, Apple may still require a declaration. For a later version
+   that adds EU storefronts, do not add them with an unanswered declaration.
 5. Record the declared status and the exact contact details in §0, and keep the
    confirmation email.
 
-This is not legal advice. If the owner later adds EU availability and is unsure, they
-should ask a qualified adviser before declaring.
+If a later version adds EU availability, review the declaration before that version is
+submitted. This is not legal advice. If the owner is unsure, they should ask a qualified
+adviser before declaring.
 
 ---
 
@@ -383,6 +382,6 @@ should ask a qualified adviser before declaring.
 6. Archive an App Store build, validate it, upload it, test it on a physical iPhone.
 7. Run all ten purchase tests.
 8. Paste the metadata, upload the native screenshots, attach the IAP, submit.
-9. Deselect every EU storefront. 1.0 does not distribute in the EU; answer any account-level
-   trader status prompt in App Store Connect.
+9. Deselect every EU storefront; complete the account-level trader-status declaration Apple
+   requires even when no apps are distributed in the EU.
 10. Release the Lifetime at $19.99; move it to $29.99 after the launch period.
