@@ -92,7 +92,7 @@ public final class LifetimeAccess {
   public func load() async {
     guard !isDevelopmentBuild else { return }
     observeTransactions()
-    await reads.run(.load) {
+    await reads.run(.load) { @MainActor in
       await self.refreshEntitlements()
       await self.loadProduct()
     }
@@ -104,7 +104,7 @@ public final class LifetimeAccess {
   public func returnedToForeground() async {
     guard !isDevelopmentBuild else { return }
     observeTransactions()
-    await reads.run(.foreground) {
+    await reads.run(.foreground) { @MainActor in
       await self.refreshEntitlements(returningToForeground: true)
       if self.product == nil { await self.loadProduct() }
     }
