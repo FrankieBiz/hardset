@@ -82,6 +82,37 @@ struct DataTransferTests {
     #expect(result.sessions[0].sets[0].isWarmup)
   }
 
+  @Test("Hevy file with both weight columns: each row reads the one it filled, in its own unit")
+  func hevyBothWeightColumns() throws {
+    let header = "title,start_time,end_time,exercise_title,set_index,set_type,weight_kg,weight_lbs,reps"
+    let text = [header,
+      "Push,\"1 Nov 2026, 10:00\",\"1 Nov 2026, 11:00\",Press,0,normal,,225,8",
+      "Push,\"1 Nov 2026, 10:00\",\"1 Nov 2026, 11:00\",Press,1,normal,100,,8"].joined(separator: "\n") + "\n"
+    let sets = try WorkoutCSVImport.preview(text, strongUnit: .kilograms).sessions[0].sets
+    #expect(sets.count == 2)
+    #expect(sets[0].weightKg == WeightUnit.pounds.toKilograms(225))
+    #expect(sets[1].weightKg == 100)
+  }
+
+  @Test("A Hevy row that fills both weight columns is refused, because its unit is unclear")
+  func hevyBothWeightColumnsFilled() {
+    let text = "title,start_time,end_time,exercise_title,set_index,set_type,weight_kg,weight_lbs,reps\n"
+      + "Push,\"1 Nov 2026, 10:00\",\"1 Nov 2026, 11:00\",Press,0,normal,100,225,8\n"
+    #expect(throws: WorkoutImportError.self) {
+      try WorkoutCSVImport.preview(text, strongUnit: .kilograms)
+    }
+  }
+
+  @Test("Padded reps, weight and RPE cells read as their values")
+  func paddedNumericCells() throws {
+    let text = "title,start_time,end_time,exercise_title,set_index,set_type,weight_kg,reps,rpe\n"
+      + "Push,\"1 Nov 2026, 10:00\",\"1 Nov 2026, 11:00\",Press,0,normal,\" 100 \",\" 8 \",\" 8.5 \"\n"
+    let set = try #require(try WorkoutCSVImport.preview(text, strongUnit: .kilograms).sessions.first?.sets.first)
+    #expect(set.weightKg == 100)
+    #expect(set.reps == 8)
+    #expect(set.rpe == 8.5)
+  }
+
   @Test("Invalid rows fail before persistence", arguments: ["nan", "inf", "-1", ""])
   func invalidWeight(_ weight: String) {
     #expect(throws: WorkoutImportError.self) {
@@ -499,6 +530,31 @@ struct DataTransferTests {
       #expect(plans == original.2)
     }
     #expect(try await store.lastImportUndo()?.setCount == 2)
+  }
+
+  @Test("A restore that adds workouts with no sets is undone by its own batch, never an older one")
+  func undoOfSetlessRestoreLeavesEarlierImport() async throws {
+    let db = try database()
+    let store = DataTransferStore(database: db)
+    _ = try await store.commit(WorkoutCSVImport.preview(csv, strongUnit: .kilograms))
+    let earlier = Set(try await db.read { try Session.fetchAll($0).map(\.id) })
+    // A finished workout with no sets, as another phone's export can hold.
+    let source = try RestoreFixture.freshInstall()
+    try await source.write { db in
+      try Session.insert {
+        Session.Draft(id: UUID(), title: "Empty", startedAt: Date(timeIntervalSince1970: 1_800_000_000),
+          finishedAt: Date(timeIntervalSince1970: 1_800_003_600))
+      }.execute(db)
+    }
+    let json = try await RestoreFixture.exportJSON(source)
+    let result = try await store.commit(WorkoutCSVImport.preview(json, strongUnit: .kilograms))
+    #expect(result.importedWorkouts == 1 && result.importedSets == 0)
+
+    let undo = try #require(try await store.lastImportUndo())
+    #expect(undo.sessionCount == 1 && undo.setCount == 0)
+    try await store.undoLastImport(undo)
+    #expect(Set(try await db.read { try Session.fetchAll($0).map(\.id) }) == earlier)
+    #expect(try await store.lastImportUndo()?.sessionCount == earlier.count)
   }
 
   @Test("A confirmation cannot undo a newer import or silently change its deletion counts")

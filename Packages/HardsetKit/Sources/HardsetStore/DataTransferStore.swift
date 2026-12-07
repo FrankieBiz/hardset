@@ -149,7 +149,7 @@ public nonisolated struct DataTransferStore: Sendable {
       """) else { return nil }
     guard let id = UUID(uuidString: batch["id"]), let json: String = batch["undoRows"],
       let rows = try? JSONDecoder().decode(ImportRows.self, from: Data(json.utf8)),
-      !rows.sessions.isEmpty, !rows.sets.isEmpty,
+      !rows.sessions.isEmpty,
       Set(rows.sessions).count == rows.sessions.count,
       Set(rows.plans).count == rows.plans.count, Set(rows.sets).count == rows.sets.count
     else { throw WorkoutImportUndoError.unidentified }
@@ -509,9 +509,16 @@ public nonisolated struct DataTransferStore: Sendable {
   private static func json(in db: Database) throws -> Data {
     let names = HardsetMigrations.syncedTableNames + HardsetMigrations.deferredSyncTableNames
       + HardsetMigrations.deviceLocalTableNames
+    // A workout still open is left out with its sets and plan rows, as the CSV leaves it out.
+    let finished: [String: String] = [
+      "sessions": "WHERE finishedAt IS NOT NULL",
+      "sessionExercises": "WHERE sessionID IN (\(RestoreCSV.finishedSessions))",
+      "loggedSets": "WHERE sessionID IN (\(RestoreCSV.finishedSessions))",
+    ]
     var tables: [String: [[String: Any]]] = [:]
     for name in names {
-      tables[name] = try Row.fetchAll(db, sql: "SELECT * FROM \"\(name)\" ORDER BY id").map { row in
+      let filter = finished[name] ?? ""
+      tables[name] = try Row.fetchAll(db, sql: "SELECT * FROM \"\(name)\" \(filter) ORDER BY id").map { row in
         Dictionary(uniqueKeysWithValues: row.columnNames.map { column -> (String, Any) in
           let value: DatabaseValue = row[column]
           switch value.storage {

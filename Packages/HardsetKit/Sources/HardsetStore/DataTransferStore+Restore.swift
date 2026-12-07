@@ -134,7 +134,9 @@ nonisolated extension DataTransferStore {
         }
       }
     }
-    if !undo.sessions.isEmpty, !undo.sets.isEmpty {
+    // Any workout a restore adds is recorded, even one with no sets. Otherwise the batch is missing
+    // and "Undo last import" reaches an older batch that this restore never touched.
+    if !undo.sessions.isEmpty {
       try Self.recordImport(digest: digest, byteCount: byteCount, undo: undo, in: db)
     }
     return WorkoutImportResult(

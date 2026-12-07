@@ -49,7 +49,8 @@ struct RestoreJSONTests {
     #expect(restore.layout == .json)
     #expect(restore.savedWorkouts == 1)
     #expect(restore.bodyweightEntries == 1)
-    #expect(restore.unfinishedWorkouts == 1)
+    // The open workout is left out of the export, so the file names no unfinished workout.
+    #expect(restore.unfinishedWorkouts == 0)
     #expect(preview.sessions.count == 3)
 
     let result = try await DataTransferStore(database: destination).commit(preview)
@@ -60,7 +61,8 @@ struct RestoreJSONTests {
     #expect(result.restoredGyms == 3)
     #expect(result.restoredMachines == 3)
     #expect(result.restoredMovements == 2)
-    #expect(result.leftOutUnfinishedWorkouts == 1)
+    // Nothing is left out as unfinished: the export does not carry an open workout at all.
+    #expect(result.leftOutUnfinishedWorkouts == 0)
     #expect(result.addedAnything)
 
     for (table, sql) in Self.carried {
@@ -284,8 +286,8 @@ struct RestoreJSONTests {
     #expect(try await ["sessions", "loggedSets", "gyms", "workoutTemplates"].asyncMap { try await RestoreFixture.count(destination, $0) } == before)
   }
 
-  @Test("A file holding only a workout that was still open is refused with the reason, not an empty import")
-  func onlyAnOpenWorkoutIsRefused() async throws {
+  @Test("A workout still open when you export leaves an export with nothing to restore, which is refused as empty")
+  func onlyAnOpenWorkoutIsNotExported() async throws {
     let source = try RestoreFixture.freshInstall()
     let bench = try #require(ExerciseCatalog.v1[0].uuid)
     try await source.write { db in
@@ -299,12 +301,43 @@ struct RestoreJSONTests {
     for text in [try await RestoreFixture.exportCSV(source), try await RestoreFixture.exportJSON(source)] {
       do {
         _ = try WorkoutCSVImport.preview(text, strongUnit: .kilograms)
-        Issue.record("an open workout alone should not preview")
+        Issue.record("an export with no finished workout should not preview")
       } catch let error as WorkoutImportError {
-        let message = try #require(error.errorDescription)
-        #expect(message.contains("unfinished"), Comment(rawValue: message))
-        #expect(!message.contains(".."), Comment(rawValue: message))
+        #expect(error == .empty)
       }
+    }
+  }
+
+  @Test("A file that still carries a workout left open is refused with the reason, not an empty import")
+  func fileWithAnOpenWorkoutIsRefused() async throws {
+    // A file from an earlier build, which exported the open workout with its sets. Its finish is
+    // written as null here, as that build wrote an open workout.
+    let source = try RestoreFixture.freshInstall()
+    let bench = try #require(ExerciseCatalog.v1[0].uuid)
+    let workout = UUID()
+    try await source.write { db in
+      try Session.insert { Session.Draft(id: workout, title: "Still going", startedAt: Date(timeIntervalSince1970: 1_730_000_000), finishedAt: Date(timeIntervalSince1970: 1_730_003_600)) }.execute(db)
+      try LoggedSet.insert {
+        LoggedSet.Draft(id: UUID(), sessionID: workout, exerciseID: bench, weightKg: 50, reps: 10,
+          completedAt: Date(timeIntervalSince1970: 1_730_000_100))
+      }.execute(db)
+    }
+    var root = try #require(try JSONSerialization.jsonObject(with: Data(try await RestoreFixture.exportJSON(source).utf8)) as? [String: Any])
+    var tables = try #require(root["tables"] as? [String: Any])
+    tables["sessions"] = try #require(tables["sessions"] as? [[String: Any]]).map { row -> [String: Any] in
+      var row = row
+      if row["id"] as? String == workout.uuidString.lowercased() { row["finishedAt"] = NSNull() }
+      return row
+    }
+    root["tables"] = tables
+    let older = String(decoding: try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]), as: UTF8.self)
+    do {
+      _ = try WorkoutCSVImport.preview(older, strongUnit: .kilograms)
+      Issue.record("a file whose only workout is open should not preview")
+    } catch let error as WorkoutImportError {
+      let message = try #require(error.errorDescription)
+      #expect(message.contains("unfinished"), Comment(rawValue: message))
+      #expect(!message.contains(".."), Comment(rawValue: message))
     }
   }
 
