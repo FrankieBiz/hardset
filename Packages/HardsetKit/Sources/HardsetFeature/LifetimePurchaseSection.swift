@@ -52,8 +52,8 @@ struct LifetimePurchaseSection: View {
     .task { await access.load() }
     // The purchase's words are the only feedback for a purchase, restore or load, so VoiceOver is
     // told each one as it appears, as NameEntrySheet does for a failed save.
-    .onChange(of: access.message) { _, message in
-      guard let message, !message.isEmpty else { return }
+    .onChange(of: access.feedback, initial: true) { _, feedback in
+      guard let message = feedback.message, !message.isEmpty else { return }
       AccessibilityNotification.Announcement(message).post()
     }
   }

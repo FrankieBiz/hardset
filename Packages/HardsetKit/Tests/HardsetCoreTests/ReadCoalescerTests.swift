@@ -84,4 +84,38 @@ struct ReadCoalescerTests {
     }
     #expect(await flag.started == 1, "run must not return before its body has completed")
   }
+
+  @Test("A delayed empty read cannot replace an already applied verified purchase")
+  func delayedReadCannotReplaceNewerVerification() {
+    var sequence = ReadSequence()
+    var entitlement = LifetimeEntitlement()
+    let olderForeground = sequence.begin()
+    let purchase = sequence.begin()
+
+    let appliedPurchase = sequence.accept(purchase)
+    #expect(appliedPurchase)
+    entitlement.record(.owned)
+    if sequence.accept(olderForeground) {
+      entitlement.returnedToForeground(.notOwned)
+    }
+
+    #expect(entitlement.isOwned)
+    let appliedTwice = sequence.accept(purchase)
+    #expect(!appliedTwice)
+    let laterRead = sequence.begin()
+    let appliedLaterRead = sequence.accept(laterRead)
+    #expect(appliedLaterRead)
+  }
+
+  @Test("A completed read can finish checking while a newer read is pending")
+  func earlierReadCanApplyBeforeNewerReadCompletes() {
+    var sequence = ReadSequence()
+    let first = sequence.begin()
+    let second = sequence.begin()
+
+    let acceptedFirst = sequence.accept(first)
+    let acceptedSecond = sequence.accept(second)
+    #expect(acceptedFirst)
+    #expect(acceptedSecond)
+  }
 }

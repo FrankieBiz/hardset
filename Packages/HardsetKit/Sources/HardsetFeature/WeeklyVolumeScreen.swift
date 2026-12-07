@@ -129,8 +129,8 @@ public struct WeeklyVolumeScreen: View {
       // the sheet's own empty state. A deload week has no working sets but still has a history, and
       // showing the offer over nothing would be a claim about an empty dataset (D24 §2.4). No extra
       // query: `hardSets` is in the report the screen already holds.
-      if let window = snapshot.value,
-        window.report.hardSets > 0 || (lifetime.hasLoaded && lifetime.isUnlocked)
+      if lifetime.entitlement.showsMuscleHistory(
+        weeklyHardSets: snapshot.value?.report.hardSets, isDevelopmentBuild: lifetime.isDevelopmentBuild)
       {
         // Pinned over the list, so a hairline says where the list ends and the control begins.
         // Words and a chevron with no face; the whole row is the control.
@@ -287,7 +287,12 @@ private struct MuscleHistorySheet: View {
                 onShowWorking: { muscle, figure in
                   working = Self.historyWorkingPresentation(for: muscle, figure: figure, in: reading)
                 },
-                onShowLibrary: onShowLibrary)
+                onShowLibrary: onShowLibrary.map { showLibrary in
+                  {
+                    onClose()
+                    showLibrary()
+                  }
+                })
             } else if snapshot.loadFailed {
               // A read that genuinely failed says so rather than leaving "Reading your history…"
               // up forever, and offers the one thing that can move it forward. No figures are
