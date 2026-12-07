@@ -46,3 +46,29 @@ The earlier viewport/anchor/identity scroll approaches failed; see
 A 390 pt AX row cannot fit the prior 163 pt viewport. No further variant of that approach is used.
 The portable checker locks per checkout: the first ad hoc parse attempt was refused while the
 baseline make check owned the lock; it was run successfully after that check completed.
+
+## Completed first native lane and evidence-backed follow-up
+
+- Run `47705438037` on `5ca0e9d`: native host/package/app Debug and Release builds, app tests,
+  strict AX3 reach tests, snapshots and the light journey passed. The full lane failed in the
+  dark/reverse real-app journeys; the PR is #68 and remains open against main.
+- The AX3 test corrected the actual saved row to 105 lb × 9 and passed its original-scroll-position
+  assertion in both orders, then failed to find Set 2. The fixture never created Set 2: a first-ever
+  movement opens one row, and unsaved rows are intentionally not persisted across recovery.
+- The reverse ordinary journey's Next tap was discarded by UIKit: at 23:16:13.226–13.309,
+  `app-log.txt` reports `shouldSend: 0; ignoreInteractionEvents: 1` for every touch event. The audit
+  had just finished restoring its text-size probes. The old `label BEGINSWITH Reps` assertion found
+  the background column header, then 8 appended to Weight (1008 lb, reps empty); no log write ran.
+- Artifact: `/tmp/hardset-pr68-run47705438037.zip`; extracted evidence:
+  `/tmp/hardset-pr68-evidence`; focused touch log: `/tmp/hardset-pr68-next-window.log`.
+- Follow-up changes only `NumericPad.swift` (stable display accessibility identifier) and the
+  native test: explicitly add/assert Set 2 after recovery and before correction; retain the
+  original next-row, uniqueness, visibility, hit, saved-value and scroll assertions; send one Next
+  tap after its hit region is stable for 0.5 s post-audit, without scrolling or action retries;
+  assert the actual NumericPad display changes to Reps in both journeys.
+- No AX layout, binding, commit, persistence or ordinary presentation changes accompany this
+  follow-up. The first lane already proved the AX layout and correction; verification of the
+  newly reachable AX logging segment remains pending a completed full lane.
+- Follow-up `make check`: exit 0; `/tmp/hardset-fullscreen-followup-check.log`.
+  Project regeneration and diff checks passed. Next: push this tested follow-up and observe the
+  unchanged complete native lane, inspect the new AX logger screenshots, then report green evidence.

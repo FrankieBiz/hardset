@@ -42,6 +42,13 @@ final class AppScreensUITests: XCTestCase {
 
     app.terminate()
     launch(app, keepsStore: true, contentSize: "UICTContentSizeCategoryAccessibilityXL")
+    // A first-ever movement has one set; unsaved extra rows are deliberately not persisted.
+    // Create the next set after recovery, before testing whether correction preserves it.
+    guard tapScrolling(app.buttons["Add set"], app, "Add the second set", maxSwipes: 5) else { return }
+    let pending = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND NOT (label CONTAINS ', logged')")
+    ).firstMatch
+    XCTAssertTrue(pending.waitForExistence(timeout: 5), "The second set must exist before correction.")
     let saved = app.descendants(matching: .any).matching(
       NSPredicate(format: "label BEGINSWITH 'Set 1,' AND label CONTAINS ', logged'")
     ).firstMatch
@@ -75,6 +82,12 @@ final class AppScreensUITests: XCTestCase {
       XCTAssertTrue(button.exists && button.isHittable, "The logger must make '\(label)' reachable.")
       button.tap()
       XCTAssertFalse(app.keyboards.firstMatch.exists, "The logger must never open a system keyboard.")
+      if label == "Next field" {
+        let repsDisplay = logger.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Reps,'")
+        ).firstMatch
+        XCTAssertTrue(repsDisplay.waitForExistence(timeout: 3), "Next must retarget the actual pad to reps.")
+      }
     }
 
     for key in ["1", "0", "5"] { tapKey(key) }
@@ -86,9 +99,6 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertTrue(saved.label.contains("105 ") && saved.label.contains(", 9 reps"))
     XCTAssertEqual(saved.frame.minY, originalFrame.minY, accuracy: 1, "Done must preserve session scroll position.")
 
-    let pending = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND NOT (label CONTAINS ', logged')")
-    ).firstMatch
     guard scrollUntilHittable(pending, in: app, maxSwipes: 5) else {
       XCTFail("The next real set must remain reachable after correction.")
       return
@@ -197,10 +207,13 @@ final class AppScreensUITests: XCTestCase {
     capture(app, "13-keypad-weight")
     audit(app, screen: "keypad")
     // One press moves from weight to reps: no cursor to place, no second tap on the reps field.
-    app.buttons["Next field"].tap()
+    // The audit temporarily changes text sizes and UIKit can still be ignoring touch events
+    // after its animation-idle reply. Wait for a stable hit region, then send exactly one tap.
+    guard tapStableControl(app.buttons["Next field"], named: "Next field", in: app) else { return }
     // The same keypad, retargeted: its display now names reps.
     let repsDisplay = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label BEGINSWITH 'Reps'")).firstMatch
+      .matching(NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Reps,'"))
+      .firstMatch
     XCTAssertTrue(repsDisplay.waitForExistence(timeout: 3))
     XCTAssertFalse(
       app.keyboards.firstMatch.exists, "Next retargets the pad in place; no system keyboard.")
@@ -2891,6 +2904,36 @@ final class AppScreensUITests: XCTestCase {
   }
 
   // MARK: - Helpers
+
+  /// An accessibility audit can return before UIKit has restored interaction after its text-size
+  /// probes. Observe a fully visible, hittable target at an unchanged frame for half a second;
+  /// then tap once. This never retries an action, scrolls a missing control or bypasses an assertion.
+  @MainActor
+  private func tapStableControl(
+    _ element: XCUIElement, named name: String, in app: XCUIApplication
+  ) -> Bool {
+    let deadline = Date().addingTimeInterval(10)
+    var previousFrame: CGRect?
+    var stableSince = Date()
+    while Date() < deadline {
+      if element.exists && element.isHittable && app.frame.contains(element.frame) {
+        let frame = element.frame
+        if frame != previousFrame {
+          previousFrame = frame
+          stableSince = Date()
+        } else if Date().timeIntervalSince(stableSince) >= 0.5 {
+          element.tap()
+          return true
+        }
+      } else {
+        previousFrame = nil
+        stableSince = Date()
+      }
+      Thread.sleep(forTimeInterval: 0.2)
+    }
+    XCTFail("'\(name)' did not settle into a visible, hittable control after the audit.")
+    return false
+  }
 
   /// Launches the app. Appearance is set by CI with `simctl ui` around separate passes, because
   /// `XCUIDevice.appearance` did not reach the system on the runner; the pass is chosen by the

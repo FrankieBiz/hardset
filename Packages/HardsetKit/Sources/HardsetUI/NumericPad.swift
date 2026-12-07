@@ -257,6 +257,7 @@ public struct NumericPad: View {
     }
     .padding(.horizontal, Tokens.Spacing.tight)
     .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("numeric-pad-display")
     .accessibilityLabel("\(title), \(spokenValue(buffer))")
     .accessibilityHint(replacesPrefill ? "The next digit you type replaces this value." : "")
     .accessibilityFocused($isDisplayFocused)
