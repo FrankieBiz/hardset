@@ -22,7 +22,7 @@ public enum ScorecardCopy {
   /// "Biggest gain: Chest press, estimated max +6%": the movement, the metric and the change, or nil
   /// when nothing grew.
   public static func gainText(_ card: WorkoutScorecard) -> String? {
-    guard let gain = card.biggestGain else { return nil }
+    guard let gain = card.biggestGain, WorkoutScorecard.showsGain(gain.fraction) else { return nil }
     let metric = ProgressCopy.metricName(gain.metric, measured: gain.isMeasured).lowercased()
     return "Biggest gain: \(gain.exerciseName), \(metric) \(ProgressCopy.signedPercent(gain.fraction))"
   }

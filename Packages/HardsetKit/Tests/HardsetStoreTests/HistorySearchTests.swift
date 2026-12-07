@@ -211,9 +211,15 @@ struct HistorySearchTests {
     #expect(first.totalCount == 7)
     #expect(first.hasMore)
 
-    let all = try await f.history.searchHistory("bench", limit: 53)
-    #expect(all.sessions.count == 7)
-    #expect(!all.hasMore)
+    let second = try await f.history.searchHistory("bench", limit: 3, after: try #require(first.nextCursor))
+    #expect(second.sessions.map(\.title) == ["Day 4", "Day 5", "Day 6"])
+    #expect(second.totalCount == 7)
+    #expect(second.hasMore)
+
+    let last = try await f.history.searchHistory("bench", limit: 3, after: try #require(second.nextCursor))
+    #expect(last.sessions.map(\.title) == ["Day 7"])
+    #expect(last.totalCount == 7)
+    #expect(!last.hasMore && last.nextCursor == nil)
   }
 
   @Test("Workouts that started together keep one stable order across pages")

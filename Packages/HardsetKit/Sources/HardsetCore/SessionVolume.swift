@@ -78,9 +78,9 @@ extension Duration {
   }
 
   private var workoutLengthParts: (hours: Int, minutes: Int)? {
-    let total = Int(seconds.rounded())
-    guard total >= 60 else { return nil }
-    let wholeMinutes = (total + 30) / 60
+    let seconds = seconds
+    guard seconds >= 60 else { return nil }
+    let wholeMinutes = Int((seconds / 60).rounded())
     return (wholeMinutes / 60, wholeMinutes % 60)
   }
 

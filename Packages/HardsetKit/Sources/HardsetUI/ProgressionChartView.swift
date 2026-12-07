@@ -126,7 +126,8 @@ public struct ProgressionChartView: View {
   }
 
   public var body: some View {
-    let plotted = Self.plotted(series)
+    let plotted = plottedSeries()
+    let unevaluated = isUnevaluated
     VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
       if plotted.isEmpty {
         HardsetEmptyState(
@@ -150,7 +151,7 @@ public struct ProgressionChartView: View {
         }
         VStack(alignment: .leading, spacing: Tokens.Spacing.loose) {
           metricHeader
-          if isUnevaluated {
+          if unevaluated {
             // Says why there is no line instead of drawing nothing and letting the user guess.
             UnevaluatedReadout(explanation: unevaluatedExplanation)
           } else {
@@ -160,7 +161,7 @@ public struct ProgressionChartView: View {
             .fill(Tokens.Color.hairline)
             .frame(height: Tokens.Stroke.hairline)
             .accessibilityHidden(true)
-          legend(plotted)
+          legend(plotted, unevaluated: unevaluated)
           if plotted.contains(where: { !$0.recordSessionIDs.isEmpty }) {
             recordKey(plotted)
             if let onShowRecordWorking {
@@ -331,13 +332,13 @@ public struct ProgressionChartView: View {
     let lineWidth = Tokens.Stroke.selected
     let gridWidth = Tokens.Stroke.hairline
     let axis = DateAxisLayout(chartWidth: chartWidth, labelPointSize: axisPointSize)
-    let dates = plotted.flatMap { plottable($0.points).map(\.date) }
+    let dates = plotted.flatMap { $0.points.map(\.date) }
     let firstDate = dates.min()
     let lastDate = dates.max()
 
     let styled = Chart {
       ForEach(plotted) { entry in
-        ForEach(plottable(entry.points)) { point in
+        ForEach(entry.points) { point in
           LineMark(
             x: .value("Date", point.date),
             y: .value(metricLabel(metric), value(point)),
@@ -450,10 +451,10 @@ public struct ProgressionChartView: View {
   /// One row per machine: its line-and-point glyph, its name, and its latest value for the
   /// selected metric. Drawn here rather than by Charts so it uses the app's type and contrast, and
   /// so each row can be read aloud as one sentence.
-  private func legend(_ plotted: [PlottedSeries]) -> some View {
+  private func legend(_ plotted: [PlottedSeries], unevaluated: Bool) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
       ForEach(plotted) { entry in
-        let latest = latestPoint(entry.points)
+        let latest = unevaluated ? nil : latestPoint(entry.points)
         if let latest, let key = estimateWorkingKey(for: entry), let onShowEstimateWorking {
           legendRowWithWorking(entry, latest: latest) { onShowEstimateWorking(key) }
         } else {
@@ -478,7 +479,7 @@ public struct ProgressionChartView: View {
         }
       }
       if onShowEstimateWorking != nil, plotted.contains(where: { estimateWorkingKey(for: $0) != nil }),
-        !isUnevaluated
+        !unevaluated
       {
         Text("Tap an estimate to see the sets it was worked from.")
           .font(Tokens.Text.caption)
@@ -806,7 +807,7 @@ public struct ProgressionChartView: View {
   /// machines are both "Unnamed machine", and two gyms can each have a "Leg press" -- would
   /// otherwise be joined into one line through two machines, which is the exact merge this chart
   /// exists to refuse. The second of a name is shown as "Leg press (2)".
-  private static func plotted(_ series: [SeriesInput]) -> [PlottedSeries] {
+  private func plottedSeries() -> [PlottedSeries] {
     var used = Set<String>()
     var result: [PlottedSeries] = []
     for (index, input) in series.enumerated() {
@@ -819,27 +820,19 @@ public struct ProgressionChartView: View {
       used.insert(name)
       result.append(
         PlottedSeries(
-          index: index, name: name, points: input.points,
+          index: index, name: name,
+          points: ProgressTrendAnalyzer.chartPoints(input.points, records: input.recordSessionIDs) { point in
+            if metric == .estimatedOneRepMax && point.bestEstimatedOneRepMaxKg == nil { return nil }
+            return value(point)
+          },
           recordSessionIDs: input.recordSessionIDs, bestAtWeight: input.bestAtWeight,
           repLadderRungs: input.repLadderRungs, key: input.key))
     }
     return result
   }
 
-  /// Points that actually have a value for the selected metric. An unestimable session is dropped
-  /// from the estimate chart rather than plotted at zero.
-  private func plottable(_ points: [ProgressionPoint]) -> [ProgressionPoint] {
-    switch metric {
-    case .heaviestLoad, .repsAtTopLoad: points
-    case .estimatedOneRepMax: points.filter { $0.bestEstimatedOneRepMaxKg != nil }
-    }
-  }
-
-  /// `nil` when the selected metric has nothing to show, including a bodyweight line with no added
-  /// load, so the legend says so instead of reading "0 kg".
   private func latestPoint(_ points: [ProgressionPoint]) -> ProgressionPoint? {
-    guard !isUnevaluated else { return nil }
-    return plottable(points).max {
+    points.max {
       if $0.date != $1.date { return $0.date < $1.date }
       return $0.sessionID.rawValue.uuidString < $1.sessionID.rawValue.uuidString
     }

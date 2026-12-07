@@ -307,13 +307,11 @@ nonisolated enum RestoreCSV {
       }
       try add(exerciseRow, as: exerciseEntity)
 
-      var machineID: String?
       if let raw = cell("machineID")?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
         var machineRow = try build(machineEntity)
         guard let id = HardsetRestorePlan.id(of: machineRow) else {
           throw WorkoutImportError.row(line, "The machine has no id")
         }
-        machineID = id
         if earlier {
           let owner = gymOfMachine[id] ?? workoutGym ?? gym(named: "Gym not recorded", since: startText)
           gymOfMachine[id] = owner

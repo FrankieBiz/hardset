@@ -23,8 +23,7 @@ nonisolated extension DataTransferStore {
       do {
         return try Self.applyRestore(restore.plan, digest: digest, byteCount: byteCount, in: db)
       } catch let error as DatabaseError where error.resultCode == .SQLITE_CONSTRAINT {
-        throw WorkoutImportError.unreadable(
-          "The rows in this file do not fit together (\(error.message ?? "a constraint failed"))")
+        throw WorkoutImportError.unreadable("The rows in this file do not fit together")
       }
     }
   }
@@ -67,6 +66,7 @@ nonisolated extension DataTransferStore {
     var importedSets = 0
     var skippedWorkouts = 0
     var addedBodyweight = 0
+    var addedMachineExercises = 0
     var addedGyms = 0
     var addedMachines = 0
     var addedMovements = 0
@@ -124,6 +124,8 @@ nonisolated extension DataTransferStore {
           if let uuid = UUID(uuidString: id) { undo.sessions.append(uuid) }
         case "bodyweightEntries":
           addedBodyweight += 1
+        case "machineExercises":
+          addedMachineExercises += 1
         case "gyms":
           addedGyms += 1
         case "machines":
@@ -138,16 +140,16 @@ nonisolated extension DataTransferStore {
     // is missing and "Undo last import" reaches an older batch that this restore never touched. A
     // batch with no workouts is recorded empty: undo refuses it by name rather than removing an
     // older import.
-    let addedAnything = addedSessions.count + addedTemplates.count + addedBodyweight + addedGyms
-      + addedMachines + addedMovements + importedSets > 0
-    if addedAnything {
-      try Self.recordImport(digest: digest, byteCount: byteCount, undo: undo, in: db)
-    }
-    return WorkoutImportResult(
+    let result = WorkoutImportResult(
       importedWorkouts: addedSessions.count, importedSets: importedSets,
       skippedWorkouts: skippedWorkouts, restoredSavedWorkouts: addedTemplates.count,
       leftOutUnfinishedWorkouts: plan.unfinishedWorkouts, restoredGyms: addedGyms,
-      restoredMachines: addedMachines, restoredMovements: addedMovements)
+      restoredMachines: addedMachines, restoredMovements: addedMovements,
+      restoredBodyweightEntries: addedBodyweight, restoredMachineExercises: addedMachineExercises)
+    if result.addedAnything {
+      try Self.recordImport(digest: digest, byteCount: byteCount, undo: undo, in: db)
+    }
+    return result
   }
 
   /// Column names are this module's own, from `RestoreSchema`; only values come from the file.
@@ -160,7 +162,7 @@ nonisolated extension DataTransferStore {
     let statement = try db.cachedStatement(sql: sql)
     try statement.execute(arguments: StatementArguments(values))
     guard db.changesCount == 1 else {
-      throw WorkoutImportError.unreadable("A row in \(table) was not written")
+      throw WorkoutImportError.unreadable("A row in this file could not be restored")
     }
   }
 }

@@ -287,7 +287,7 @@ public nonisolated struct ProgressionStore: Sendable {
     let modality = try Exercise.where { $0.id.eq(exerciseID.rawValue) }.select(\.modality).fetchOne(db)
     let knownModality = modality.flatMap(ExerciseModality.init(rawValue:))
     let estimates = knownModality?.estimatesOneRepMax ?? false
-    // One read for both, so labelling a history stays a single query however much it carries.
+    // Read the labels and load steps together.
     let machines = try readMachines(ids, in: db)
     return HistoryInputs(
       samples: samples, warmups: warmups, names: machines.names, increments: machines.increments,
@@ -356,8 +356,9 @@ public nonisolated struct ProgressionStore: Sendable {
     -> [ProgressionSample]
   {
     let sessionIDs = Array(Set(rows.map(\.sessionID)))
-    let imported = Set(try Session.where { $0.id.in(sessionIDs) && $0.notes.like("Imported from %") }
-      .select(\.id).fetchAll(db))
+    let imported = Set(try idSlices(sessionIDs).flatMap { ids in
+      try Session.where { $0.id.in(ids) && $0.notes.like("Imported from %") }.select(\.id).fetchAll(db)
+    })
     return rows.map {
         ProgressionSample(
           sessionID: SessionID(rawValue: $0.sessionID),
@@ -376,7 +377,7 @@ public nonisolated struct ProgressionStore: Sendable {
     try readMachines(ids, in: db).names
   }
 
-  /// Names, real load steps and load types for the given machines, from a single query.
+  /// Names, real load steps and load types for the given machines.
   private static func readMachines(_ ids: [MachineID], in db: Database) throws
     -> (names: [MachineID: String], increments: [MachineID: Double],
       loadTypes: [MachineID: MachineLoadType])
@@ -386,7 +387,10 @@ public nonisolated struct ProgressionStore: Sendable {
     var names: [MachineID: String] = [:]
     var increments: [MachineID: Double] = [:]
     var loadTypes: [MachineID: MachineLoadType] = [:]
-    for row in try Machine.where({ $0.id.in(raws) }).fetchAll(db) {
+    let rows = try idSlices(raws).flatMap { ids in
+      try Machine.where { $0.id.in(ids) }.fetchAll(db)
+    }
+    for row in rows {
       let id = MachineID(rawValue: row.id)
       names[id] = row.name
       if let step = row.stackIncrementKg { increments[id] = step }
@@ -514,6 +518,18 @@ public nonisolated struct SessionSummary: Hashable, Sendable, Identifiable {
   public var hasImplausibleDuration: Bool { timeline.isImplausible }
 }
 
+/// The last workout on a history page, in SQLite's own sort order. The stored date text
+/// is kept verbatim so a page can continue even if that row was deleted or used legacy precision.
+public nonisolated struct HistoryCursor: Hashable, Sendable {
+  let startedAt: String
+  let id: UUID
+
+  func isOlder(than other: HistoryCursor) -> Bool {
+    if startedAt != other.startedAt { return startedAt < other.startedAt }
+    return id.uuidString < other.id.uuidString
+  }
+}
+
 /// The newest finished sessions, and how many finished sessions exist in total.
 public nonisolated struct HistoryPage: Hashable, Sendable {
   /// Newest first.
@@ -521,13 +537,21 @@ public nonisolated struct HistoryPage: Hashable, Sendable {
   /// Every finished session, including those beyond this page.
   public let totalCount: Int
 
+  /// Use this cursor to fetch the next page without re-reading this one.
+  public let nextCursor: HistoryCursor?
+  public let hasMore: Bool
+
   public init(sessions: [SessionSummary], totalCount: Int) {
-    self.sessions = sessions
-    self.totalCount = totalCount
+    self.init(sessions: sessions, totalCount: totalCount, nextCursor: nil,
+      hasMore: sessions.count < totalCount)
   }
 
-  /// True when older finished sessions exist beyond this page.
-  public var hasMore: Bool { sessions.count < totalCount }
+  init(sessions: [SessionSummary], totalCount: Int, nextCursor: HistoryCursor?, hasMore: Bool) {
+    self.sessions = sessions
+    self.totalCount = totalCount
+    self.nextCursor = nextCursor
+    self.hasMore = hasMore
+  }
 }
 
 /// Reads finished sessions for the history screen.
@@ -561,13 +585,33 @@ public nonisolated struct HistoryStore: Sendable {
   /// With `startedBefore`, the page starts from there instead: only sessions that started before
   /// that instant, still newest first, and the count is of those. This is how History lands on a
   /// month with data (`loadMonths` supplies the instant) without reading every workout newer than it.
-  public func loadHistory(limit: Int, startedBefore bound: Date? = nil) async throws -> HistoryPage {
+  public func loadHistory(
+    limit: Int, startedBefore bound: Date? = nil, after cursor: HistoryCursor? = nil
+  ) async throws -> HistoryPage {
     try Task.checkCancellation()
     let page = try await database.read { db in
-      HistoryPage(
-        sessions: try Self.readRecentSessions(limit: limit, startedBefore: bound, in: db),
-        totalCount: try Self.finished(startedBefore: bound).fetchCount(db)
-      )
+      let limit = max(0, limit)
+      let finished = Self.finished(startedBefore: bound)
+      let older = if let cursor {
+        finished.where {
+          #sql("(\($0.startedAt), \($0.id)) < (\(cursor.startedAt), \(cursor.id))", as: Bool.self)
+        }
+      } else {
+        finished
+      }
+      let rows: [(Session, String)] = try older
+        .select { ($0, #sql("\($0.startedAt)", as: String.self)) }
+        .order { ($0.startedAt.desc(), $0.id.desc()) }
+        .limit(limit == Int.max ? limit : limit + 1)
+        .fetchAll(db)
+      let pageRows = rows.prefix(limit)
+      let hasMore = rows.count > limit
+      let nextCursor = hasMore ? pageRows.last.map {
+        HistoryCursor(startedAt: $0.1, id: $0.0.id)
+      } : nil
+      return HistoryPage(
+        sessions: try Self.summaries(of: pageRows.map(\.0), in: db),
+        totalCount: try finished.fetchCount(db), nextCursor: nextCursor, hasMore: hasMore)
     }
     try Task.checkCancellation()
     return page
@@ -595,32 +639,27 @@ public nonisolated struct HistoryStore: Sendable {
   static func summaries(of sessions: [Session], in db: Database) throws -> [SessionSummary] {
     guard !sessions.isEmpty else { return [] }
 
-    let sessionIDs = sessions.map(\.id)
-    // Performed order. Every movement numbers its sets from zero, so ordinal alone leaves the
-    // "first logged" order of two movements to however SQLite returns the tie.
-    let sets = try LoggedSet
-      .where { $0.sessionID.in(sessionIDs) }
-      .order { ($0.completedAt, $0.setOrdinal, $0.id) }
-      .fetchAll(db)
-
-    let exerciseIDs = Array(Set(sets.map(\.exerciseID)))
-    let names = exerciseIDs.isEmpty
-      ? [:]
-      : try Exercise
-        .where { $0.id.in(exerciseIDs) }
+    // Each session is in exactly one slice, preserving performed order within its own sets.
+    let sets = try idSlices(sessions.map(\.id)).flatMap { ids in
+      try LoggedSet.where { $0.sessionID.in(ids) }
+        .order { ($0.completedAt, $0.setOrdinal, $0.id) }
         .fetchAll(db)
-        .reduce(into: [UUID: String]()) { $0[$1.id] = $1.name }
+    }
+    let exerciseIDs = Array(Set(sets.map(\.exerciseID)))
+    let names = try idSlices(exerciseIDs).reduce(into: [UUID: String]()) { names, ids in
+      for exercise in try Exercise.where({ $0.id.in(ids) }).fetchAll(db) {
+        names[exercise.id] = exercise.name
+      }
+    }
 
     let setsBySession = Dictionary(grouping: sets, by: \.sessionID)
 
-    // One read of the machines the working sets were done on, for the words under each volume.
     let machineIDs = Array(Set(sets.filter { !$0.isWarmup }.compactMap(\.machineID)))
-    let loadTypes = machineIDs.isEmpty
-      ? [:]
-      : try Machine
-        .where { $0.id.in(machineIDs) }
-        .fetchAll(db)
-        .reduce(into: [UUID: MachineLoadType]()) { $0[$1.id] = MachineLoadType(storedValue: $1.loadType) }
+    let loadTypes = try idSlices(machineIDs).reduce(into: [UUID: MachineLoadType]()) { loadTypes, ids in
+      for machine in try Machine.where({ $0.id.in(ids) }).fetchAll(db) {
+        loadTypes[machine.id] = MachineLoadType(storedValue: machine.loadType)
+      }
+    }
 
     return sessions.map { session in
       let own = setsBySession[session.id] ?? []
@@ -667,4 +706,10 @@ public nonisolated struct HistoryStore: Sendable {
       workingSets: workingSets, warmupSets: warmupSets, volumeKg: volumeKg, reps: reps
     )
   }
+}
+
+/// Leave room for a statement's other bindings on builds with SQLite's 999-variable limit.
+nonisolated func idSlices(_ ids: [UUID]) -> [ArraySlice<UUID>] {
+  let size = 500
+  return stride(from: 0, to: ids.count, by: size).map { ids[$0..<min($0 + size, ids.count)] }
 }

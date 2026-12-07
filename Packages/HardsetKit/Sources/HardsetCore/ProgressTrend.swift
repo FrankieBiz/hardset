@@ -80,20 +80,20 @@ public enum ProgressTrendAnalyzer {
   /// copy that explains a missing change is written from it, so neither can drift from the other.
   public static let comparisonBandDays: ClosedRange<Int> = 35...49
 
-  private static let day: TimeInterval = 86_400
-
   /// Nil when there are no samples.
   public static func trend(
     key: ProgressionKey,
     samples: [ProgressionSample],
     incrementKg: Double?,
     estimatesOneRepMax: Bool,
-    assumesAddedLoad: Bool = false
+    assumesAddedLoad: Bool = false,
+    calendar: Calendar = .current
   ) -> MovementTrend? {
     let sessions = sessions(from: samples)
     guard let latestSession = sessions.last,
       let comparison = comparison(
-        sessions: sessions, estimatesOneRepMax: estimatesOneRepMax, assumesAddedLoad: assumesAddedLoad)
+        sessions: sessions, estimatesOneRepMax: estimatesOneRepMax,
+        assumesAddedLoad: assumesAddedLoad, calendar: calendar)
     else { return nil }
     let metric = comparison.metric
 
@@ -125,6 +125,44 @@ public enum ProgressTrendAnalyzer {
       loadAssumption: assumesAddedLoad ? ExerciseModality.unknownLoadAssumption : nil,
       isMeasured: comparison.isMeasured
     )
+  }
+
+  /// Samples a long chart series with the minimum and maximum of chronological segments.
+  /// The first and latest points, global extrema and every plottable record are always kept.
+  /// A series with many records may exceed the target of 140 points.
+  public static func chartPoints(
+    _ points: [ProgressionPoint], records: Set<SessionID>, value: (ProgressionPoint) -> Double?
+  ) -> [ProgressionPoint] {
+    let target = 140
+    let plottable = points.compactMap { point in value(point).map { (point: point, value: $0) } }
+    guard plottable.count > target else { return plottable.map(\.point) }
+
+    let ordered = plottable.sorted {
+      let lhs = $0.point
+      let rhs = $1.point
+      if lhs.date != rhs.date { return lhs.date < rhs.date }
+      return lhs.sessionID.rawValue.uuidString < rhs.sessionID.rawValue.uuidString
+    }
+    var keep = Set([0, ordered.count - 1])
+    for index in ordered.indices where records.contains(ordered[index].point.sessionID) {
+      keep.insert(index)
+    }
+
+    func keepExtrema(in indices: Range<Int>) {
+      // The index breaks a value tie so a flat segment can keep both ends.
+      let byValue: (Int, Int) -> Bool = { (ordered[$0].value, $0) < (ordered[$1].value, $1) }
+      if let minimum = indices.min(by: byValue) { keep.insert(minimum) }
+      if let maximum = indices.max(by: byValue) { keep.insert(maximum) }
+    }
+
+    keepExtrema(in: ordered.indices)
+    let segments = max(0, (target - keep.count) / 2)
+    for segment in 0..<segments {
+      let start = segment * ordered.count / segments
+      let end = (segment + 1) * ordered.count / segments
+      keepExtrema(in: start..<end)
+    }
+    return keep.sorted().map { ordered[$0].point }
   }
 
   /// True when there is at least one claim and every one is a measured single, the only estimate
@@ -314,7 +352,7 @@ public enum ProgressTrendAnalyzer {
   }
 
   static func comparison(
-    sessions: [Session], estimatesOneRepMax: Bool, assumesAddedLoad: Bool
+    sessions: [Session], estimatesOneRepMax: Bool, assumesAddedLoad: Bool, calendar: Calendar = .current
   ) -> Comparison? {
     guard let latestSession = sessions.last else { return nil }
 
@@ -330,19 +368,24 @@ public enum ProgressTrendAnalyzer {
     }
 
     let points: [ComparisonPoint] = sessions.compactMap { session in
-      guard let value = value(of: metric, in: session.samples) else { return nil }
+      let estimate = metric == .estimatedMax ? bestEstimateClaim(in: session.samples) : nil
+      let value = metric == .estimatedMax ? estimate?.value : Self.value(of: metric, in: session.samples)
+      guard let value else { return nil }
       return ComparisonPoint(
         sessionID: session.id, date: session.date, value: value,
         topLoad: session.samples.map(\.weightKg).max() ?? 0,
-        certainty: metric == .estimatedMax ? bestEstimateClaim(in: session.samples)?.certainty : nil,
-        measured: metric == .estimatedMax
-          && isMeasured([bestEstimateClaim(in: session.samples)]))
+        certainty: estimate?.certainty, measured: isMeasured([estimate]))
     }
     guard let latest = points.last else { return nil }
 
-    let windowStart = latestSession.date.addingTimeInterval(-Double(comparisonBandDays.upperBound) * day)
-    let windowEnd = latestSession.date.addingTimeInterval(-Double(comparisonBandDays.lowerBound) * day)
-    let inBand = points.filter { $0.date >= windowStart && $0.date <= windowEnd }
+    let inBand: [ComparisonPoint]
+    if let windowStart = calendar.date(byAdding: .day, value: -comparisonBandDays.upperBound, to: latestSession.date),
+      let windowEnd = calendar.date(byAdding: .day, value: -comparisonBandDays.lowerBound, to: latestSession.date)
+    {
+      inBand = points.filter { $0.date >= windowStart && $0.date <= windowEnd }
+    } else {
+      inBand = []
+    }
     let candidates =
       inBand
       // Reps at the top load are only a fair comparison at the same top load: ten bodyweight

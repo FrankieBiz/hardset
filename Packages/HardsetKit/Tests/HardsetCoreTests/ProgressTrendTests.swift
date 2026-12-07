@@ -26,6 +26,50 @@ struct ProgressTrendTests {
 
   private func key() -> ProgressionKey { ProgressionKey(exerciseID: exercise) }
 
+  @Test(arguments: [(4, 10, 35), (11, 30, 49)])
+  func sixWeekBandUsesLocalDays(month: Int, day: Int, boundary: Int) throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+    let latestDate = try #require(calendar.date(from: DateComponents(
+      year: 2026, month: month, day: day, hour: 12)))
+    let boundaryDate = try #require(calendar.date(byAdding: .day, value: -boundary, to: latestDate))
+    #expect(latestDate.timeIntervalSince(boundaryDate) != Double(boundary) * 86_400)
+    let baseline = ProgressionSample(
+      sessionID: SessionID(), machineID: nil, weightKg: 50, reps: 5, completedAt: boundaryDate)
+    let latest = ProgressionSample(
+      sessionID: SessionID(), machineID: nil, weightKg: 55, reps: 5, completedAt: latestDate)
+    let trend = ProgressTrendAnalyzer.trend(
+      key: key(), samples: [baseline, latest], incrementKg: nil, estimatesOneRepMax: false,
+      assumesAddedLoad: true, calendar: calendar)
+    #expect(abs((trend?.sixWeekChange ?? 0) - 0.1) < 1e-9)
+  }
+
+  @Test func chartSamplingKeepsTheEndpointsExtremaAndEveryPlottableRecord() {
+    let points = (0..<500).map { n in
+      let estimate: Double? = switch n {
+      case 17: 2
+      case 301: 200
+      case 498, 499: nil
+      default: Double(40 + n % 30)
+      }
+      return ProgressionPoint(
+        sessionID: SessionID(), machineID: nil, date: day(n), heaviestLoadKg: 5,
+        bestEstimatedOneRepMaxKg: estimate, workingSets: 1)
+    }
+    let records = Set([78, 191, 333, 499].map { points[$0].sessionID })
+    let sampled = ProgressTrendAnalyzer.chartPoints(points, records: records, value: \.bestEstimatedOneRepMaxKg)
+    #expect(sampled.count <= 140)
+    #expect(sampled.first == points.first)
+    #expect(sampled.last == points[497])
+    #expect(sampled.map(\.date) == sampled.map(\.date).sorted())
+    for index in [17, 78, 191, 301, 333] { #expect(sampled.contains(points[index])) }
+    #expect(!sampled.contains(points[499]))
+
+    let everyPointIsARecord = ProgressTrendAnalyzer.chartPoints(
+      points, records: Set(points.map(\.sessionID))) { $0.heaviestLoadKg }
+    #expect(everyPointIsARecord == points)
+  }
+
   @Test func estimatedMaxChangeOverSixWeeks() {
     let trend = ProgressTrendAnalyzer.trend(
       key: key(), samples: [s(day: 0, session: 0, kg: 40, reps: 10), s(day: 42, session: 1, kg: 45, reps: 10)],
