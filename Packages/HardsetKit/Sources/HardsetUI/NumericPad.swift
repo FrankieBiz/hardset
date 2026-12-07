@@ -257,6 +257,7 @@ public struct NumericPad: View {
     }
     .padding(.horizontal, Tokens.Spacing.tight)
     .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("numeric-pad-display")
     .accessibilityLabel("\(title), \(spokenValue(buffer))")
     .accessibilityHint(replacesPrefill ? "The next digit you type replaces this value." : "")
     .accessibilityFocused($isDisplayFocused)
@@ -350,6 +351,7 @@ public struct NumericPad: View {
         .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
         .disabled(!canLog)
         .accessibilityLabel("Log set")
+        .accessibilityIdentifier("numeric-pad-log-set")
       }
     } else if let onDone {
       Button(doneTitle, action: onDone)
