@@ -42,6 +42,9 @@ public struct RestBarView: View {
 
   @State private var isChoosing = false
   @State private var chosenCount = 0
+  /// Set by a rest control just before it acts, so the state that control produces is spoken. A
+  /// rest finishing on its own sets no flag and is not spoken here.
+  @State private var announcesControlChange = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -84,6 +87,11 @@ public struct RestBarView: View {
   private var offersChooser: Bool { hasChooser && !isCompact }
 
   public var body: some View {
+    panel
+      .onChange(of: state) { _, new in announceControlChange(to: new) }
+  }
+
+  @ViewBuilder private var panel: some View {
     if case .idle = state {
       EmptyView()
     } else {
@@ -285,24 +293,36 @@ public struct RestBarView: View {
         systemImage: nil,
         accessibilityLabel: "Minus 15 seconds",
         inputLabels: ["Minus 15", "Subtract 15 seconds"]
-      ) { onAdjust(.seconds(-15)) }
+      ) {
+        announcesControlChange = true
+        onAdjust(.seconds(-15))
+      }
       control(
         title: "+15",
         systemImage: nil,
         accessibilityLabel: "Plus 15 seconds",
         inputLabels: ["Plus 15", "Add 15 seconds"]
-      ) { onAdjust(.seconds(15)) }
+      ) {
+        announcesControlChange = true
+        onAdjust(.seconds(15))
+      }
       control(
         title: nil,
         systemImage: state.isRunning ? "pause.fill" : "play.fill",
         accessibilityLabel: state.isRunning ? "Pause rest" : "Resume rest",
-        action: onPauseResume
+        action: {
+          announcesControlChange = true
+          onPauseResume()
+        }
       )
       control(
         title: nil,
         systemImage: "forward.end.fill",
         accessibilityLabel: "Skip rest",
-        action: onSkip
+        action: {
+          announcesControlChange = true
+          onSkip()
+        }
       )
     }
   }
@@ -336,6 +356,25 @@ public struct RestBarView: View {
     )
     .accessibilityLabel(accessibilityLabel)
     .accessibilityInputLabels(inputLabels.isEmpty ? [accessibilityLabel] : inputLabels)
+  }
+
+  /// Speaks what a rest control did: the new time after +15 or −15, the pause or resume, or the skip.
+  /// The countdown is a system timer that VoiceOver does not announce as it moves, so without this a
+  /// lifter who pressed +15 hears nothing to confirm it.
+  private func announceControlChange(to new: RestTimerState) {
+    guard announcesControlChange else { return }
+    announcesControlChange = false
+    let message: String
+    switch new {
+    case .idle:
+      message = "Rest skipped"
+    case .running(let endsAt):
+      let left = Duration.seconds(max(0, endsAt.timeIntervalSinceNow))
+      message = "Resting, \(ExerciseSectionView.spoken(left)) remaining"
+    case .paused(let remaining):
+      message = "Rest paused, \(ExerciseSectionView.spoken(remaining)) remaining"
+    }
+    AccessibilityNotification.Announcement(message).post()
   }
 
   /// What VoiceOver reads for the countdown.

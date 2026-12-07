@@ -28,17 +28,21 @@ public struct HistorySearch {
   public let onJumpToMonth: (() -> Void)?
   /// Draws "Back to latest workouts". `nil` when the list already starts at the newest.
   public let onBackToLatest: (() -> Void)?
+  /// Draws "Try again" under a search that could not be read. `nil` leaves the failure as words.
+  public let onRetry: (() -> Void)?
 
   public init(
     text: Binding<String>,
     state: State,
     onJumpToMonth: (() -> Void)? = nil,
-    onBackToLatest: (() -> Void)? = nil
+    onBackToLatest: (() -> Void)? = nil,
+    onRetry: (() -> Void)? = nil
   ) {
     self.text = text
     self.state = state
     self.onJumpToMonth = onJumpToMonth
     self.onBackToLatest = onBackToLatest
+    self.onRetry = onRetry
   }
 }
 

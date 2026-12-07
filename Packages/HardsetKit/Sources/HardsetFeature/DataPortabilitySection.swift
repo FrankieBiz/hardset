@@ -418,7 +418,7 @@ struct DataPortabilitySection: View {
         exportMessage = format.readyMessage(fileName: url.lastPathComponent)
       } catch {
         exportFailed = true
-        exportMessage = error.localizedDescription
+        exportMessage = Self.readable(error, fallback: "The export could not be written. Try again.")
       }
     }
   }
@@ -447,7 +447,7 @@ struct DataPortabilitySection: View {
       undoMessage = nil
     } catch {
       lastImportUndo = nil
-      undoMessage = error.localizedDescription
+      undoMessage = Self.readable(error, fallback: "The last import could not be read. Try again.")
     }
   }
 
@@ -515,7 +515,18 @@ struct DataPortabilitySection: View {
 
   private func reportImport(_ error: any Error) {
     importFailed = true
-    importMessage = error.localizedDescription
+    importMessage = Self.readable(error, fallback: "The import did not finish. Try again.")
+  }
+
+  /// The words a lifter reads when a file, an import or an undo fails. A storage error describes
+  /// SQLite codes and table names, which mean nothing on a phone, so it is replaced by the plain
+  /// fallback. The app's own import and undo errors were written for the lifter and are shown as
+  /// they are.
+  static func readable(_ error: any Error, fallback: String) -> String {
+    guard error is WorkoutImportError || error is WorkoutImportUndoError,
+      let description = (error as? LocalizedError)?.errorDescription
+    else { return fallback }
+    return description
   }
 
   private func announce(_ message: String?) {

@@ -170,13 +170,22 @@ public struct HistoryView: View {
     case .failed:
       emptyState(
         title: HistoryCopy.searchFailedTitle, detail: HistoryCopy.searchFailedDetail,
-        systemImage: "exclamationmark.triangle")
+        systemImage: "exclamationmark.triangle",
+        actionTitle: search?.onRetry == nil ? nil : "Try again",
+        actionSystemImage: "arrow.clockwise",
+        action: search?.onRetry)
     }
   }
 
   /// Sits 24 pt under what is above it, as the empty state always has: the column's own 8 pt and 16 more.
-  private func emptyState(title: String, detail: String, systemImage: String) -> some View {
-    HardsetEmptyState(title: title, detail: detail, systemImage: systemImage)
+  private func emptyState(
+    title: String, detail: String, systemImage: String,
+    actionTitle: String? = nil, actionSystemImage: String = "plus",
+    action: (() -> Void)? = nil
+  ) -> some View {
+    HardsetEmptyState(
+      title: title, detail: detail, systemImage: systemImage,
+      actionTitle: actionTitle, actionSystemImage: actionSystemImage, action: action)
       .padding(.top, Tokens.Spacing.loose)
   }
 
