@@ -41,9 +41,15 @@ public final class LifetimeAccess {
   private(set) var isWorking = false
   /// The last attempt to load the product failed, as opposed to succeeding with no product.
   private(set) var loadFailed = false
+  /// The storefront read has finished at least once, successfully or not. Until it has, a lifter
+  /// who might still need to buy is shown the checking state rather than nothing.
+  private(set) var hasReadProduct = false
   private(set) var message: String?
   let productID = "com.hardset.app.lifetime"
   @ObservationIgnored private var updates: Task<Void, Never>?
+  /// Overlapping loads, from the launch, the Settings section, the Volume sheet and a return to
+  /// the foreground, share one entitlement and storefront read instead of racing each other.
+  @ObservationIgnored private let reads = ReadCoalescer<PurchaseRead>()
 
   init(isDevelopmentBuild: Bool = LifetimeAccess.detectDevelopmentBuild()) {
     self.isDevelopmentBuild = isDevelopmentBuild
@@ -59,6 +65,16 @@ public final class LifetimeAccess {
   /// A transaction exists for the product but StoreKit cannot verify it. Not owned, and not "not
   /// bought": the surface says so and offers to try again, and the purchase button is withheld.
   var hasUnverifiedEntitlement: Bool { !isDevelopmentBuild && entitlement.hasUnverified }
+
+  /// A purchase is waiting for approval (Ask to Buy or authentication). Its message stays, and the
+  /// Unlock control is withheld, until the purchase is approved, declined or cancelled.
+  var isPendingApproval: Bool { !isDevelopmentBuild && entitlement.isPendingApproval }
+
+  /// Whether the Unlock control may be drawn: the product is loaded and nothing else is pending.
+  var offersUnlock: Bool { !isDevelopmentBuild && entitlement.offersUnlock(productLoaded: product != nil) }
+
+  /// Settings says it is checking rather than showing nothing while either read is unfinished.
+  var isChecking: Bool { !isDevelopmentBuild && entitlement.isChecking(productRead: hasReadProduct) }
 
   /// The simulator, or an install with `embedded.mobileprovision`: development, ad hoc and
   /// personal-team builds carry one; App Store and TestFlight installs do not.
@@ -76,8 +92,10 @@ public final class LifetimeAccess {
   public func load() async {
     guard !isDevelopmentBuild else { return }
     observeTransactions()
-    await refreshEntitlements()
-    await loadProduct()
+    await reads.run(.load) {
+      await self.refreshEntitlements()
+      await self.loadProduct()
+    }
   }
 
   /// Called when the app returns to the foreground. Reads the entitlements again, so an approval
@@ -86,8 +104,10 @@ public final class LifetimeAccess {
   public func returnedToForeground() async {
     guard !isDevelopmentBuild else { return }
     observeTransactions()
-    await refreshEntitlements(returningToForeground: true)
-    if product == nil { await loadProduct() }
+    await reads.run(.foreground) {
+      await self.refreshEntitlements(returningToForeground: true)
+      if self.product == nil { await self.loadProduct() }
+    }
   }
 
   /// Kept for callers that observed from a view's task. The listener now lives as long as this
@@ -215,16 +235,23 @@ public final class LifetimeAccess {
       product = nil
       loadFailed = true
     }
+    hasReadProduct = true
     message = loadMessage()
   }
 
+  /// The line for the current state. The decision is `LifetimeEntitlement.productNotice`, so a
+  /// waiting purchase keeps its pending line through any load, and a failed storefront read never
+  /// replaces it with a load error.
   private func loadMessage() -> String? {
-    if hasUnverifiedEntitlement { return Self.unverifiedMessage }
-    if entitlement.isOwned { return nil }
-    if loadFailed { return Self.loadFailedMessage }
+    switch entitlement.productNotice(productLoaded: product != nil, loadFailed: loadFailed) {
+    case .none: nil
+    case .pendingApproval: Self.pendingMessage
+    case .unverified: Self.unverifiedMessage
+    case .loadFailed: Self.loadFailedMessage
     // The build or the App Store account may simply not offer it; which, StoreKit does not say,
     // so neither does this line.
-    return product == nil ? Self.unavailableMessage : nil
+    case .unavailable: Self.unavailableMessage
+    }
   }
 }
 

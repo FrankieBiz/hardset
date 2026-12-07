@@ -90,4 +90,106 @@ struct LifetimeEntitlementTests {
     #expect(!entitlement.hasUnverified)
     #expect(!entitlement.isPendingApproval)
   }
+
+  /// A load that finds a purchase waiting must keep saying so, not clear the line.
+  @Test("A waiting purchase keeps its pending notice through a load that reads the storefront")
+  func pendingOutranksAvailableProduct() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.purchaseIsPending()
+    entitlement.record(.notOwned)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .pendingApproval)
+  }
+
+  /// A pending buyer whose storefront read fails is told the purchase is pending, not that the load
+  /// failed.
+  @Test("A pending buyer whose product read fails gets the pending notice, not a load error")
+  func pendingOutranksLoadFailure() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.purchaseIsPending()
+    entitlement.record(.notOwned)
+    #expect(entitlement.productNotice(productLoaded: false, loadFailed: true) == .pendingApproval)
+  }
+
+  @Test("A lifter who is not pending and whose product read fails gets the load error")
+  func loadFailureWhenNotPending() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.productNotice(productLoaded: false, loadFailed: true) == .loadFailed)
+  }
+
+  @Test("A successful read with no product says the purchase is unavailable, and with one says nothing")
+  func unavailableOnlyWhenReadSucceeded() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.productNotice(productLoaded: false, loadFailed: false) == .unavailable)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .none)
+  }
+
+  @Test("An unverified purchase is its own notice, ahead of a failed storefront read")
+  func unverifiedNotice() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.unverified)
+    #expect(entitlement.productNotice(productLoaded: false, loadFailed: true) == .unverified)
+  }
+
+  @Test("An owner has no notice whatever the storefront says")
+  func ownerHasNoNotice() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.purchaseIsPending()
+    entitlement.record(.owned)
+    for loaded in [true, false] {
+      for failed in [true, false] {
+        #expect(entitlement.productNotice(productLoaded: loaded, loadFailed: failed) == .none)
+      }
+    }
+  }
+
+  /// No Unlock control while a purchase is waiting for approval.
+  @Test("Unlock is not offered while a purchase is pending, even with the product loaded")
+  func noUnlockWhilePending() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.offersUnlock(productLoaded: true))
+    entitlement.purchaseIsPending()
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+  }
+
+  @Test("Unlock is offered only for a loaded product and no owned or unverified purchase")
+  func unlockNeedsProductAndNoPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(!entitlement.offersUnlock(productLoaded: false))
+    entitlement.record(.unverified)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    entitlement.record(.owned)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+  }
+
+  /// Settings shows a checking state until the entitlement and the storefront are both read, unless
+  /// the lifter already has a purchase that needs no storefront.
+  @Test("Checking holds until the entitlement is read, and then until the storefront is read")
+  func checkingUntilBothReads() {
+    var entitlement = LifetimeEntitlement()
+    #expect(entitlement.isChecking(productRead: false))
+    #expect(entitlement.isChecking(productRead: true))
+    entitlement.record(.notOwned)
+    #expect(entitlement.isChecking(productRead: false))
+    #expect(!entitlement.isChecking(productRead: true))
+  }
+
+  @Test("A pending, unverified or owned buyer is never kept in checking by the storefront")
+  func decidedBuyersAreNotChecking() {
+    var pending = LifetimeEntitlement()
+    pending.record(.notOwned)
+    pending.purchaseIsPending()
+    #expect(!pending.isChecking(productRead: false))
+
+    var unverified = LifetimeEntitlement()
+    unverified.record(.unverified)
+    #expect(!unverified.isChecking(productRead: false))
+
+    var owner = LifetimeEntitlement()
+    owner.record(.owned)
+    #expect(!owner.isChecking(productRead: false))
+  }
 }

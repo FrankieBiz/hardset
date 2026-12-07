@@ -60,4 +60,43 @@ public struct LifetimeEntitlement: Sendable, Equatable {
   public mutating func purchaseSettled() {
     isPendingApproval = false
   }
+
+  /// The line a surface should carry about the purchase when nothing else is happening. A pending
+  /// purchase is what the lifter most needs to hear, so it outranks a failed storefront read: a
+  /// load that could not reach the store must not replace "pending" with a load error.
+  public enum Notice: Sendable, Equatable {
+    case none
+    case pendingApproval
+    case unverified
+    case loadFailed
+    /// The read succeeded and the storefront does not offer the product to this account.
+    case unavailable
+  }
+
+  /// `productLoaded` is whether the storefront returned the product; `loadFailed` is whether the
+  /// latest attempt to read it failed. Owning the product needs no storefront, so it is never a
+  /// reason to say anything.
+  public func productNotice(productLoaded: Bool, loadFailed: Bool) -> Notice {
+    if isOwned { return .none }
+    if isPendingApproval { return .pendingApproval }
+    if hasUnverified { return .unverified }
+    if loadFailed { return .loadFailed }
+    return productLoaded ? .none : .unavailable
+  }
+
+  /// The Unlock control is offered only for a lifter who can buy now: the product is loaded, and
+  /// nothing already owned, unverified or waiting for approval says the purchase is in progress.
+  public func offersUnlock(productLoaded: Bool) -> Bool {
+    productLoaded && !isOwned && !hasUnverified && !isPendingApproval
+  }
+
+  /// The purchase surface cannot yet say whether to offer, show the owned state, or explain a
+  /// notice: the entitlement read has not finished, or the storefront read has not finished for a
+  /// lifter who might still need to buy. An owner, an unverified purchase and a pending one already
+  /// have something to say, so they never wait on the storefront.
+  public func isChecking(productRead: Bool) -> Bool {
+    if !hasLoaded { return true }
+    if isOwned || hasUnverified || isPendingApproval { return false }
+    return !productRead
+  }
 }
