@@ -192,4 +192,47 @@ struct LifetimeEntitlementTests {
     owner.record(.owned)
     #expect(!owner.isChecking(productRead: false))
   }
+
+  /// Restore, then cancel the Apple Account prompt: a purchase still waiting for approval keeps its
+  /// pending line, because Unlock stays hidden for it. Clearing the line left neither.
+  @Test("Cancelling a restore keeps the pending line while the purchase waits")
+  func cancelledRestoreKeepsPendingLine() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    entitlement.purchaseIsPending()
+    #expect(entitlement.noticeAfterCancelledRestore == .pendingApproval)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+  }
+
+  @Test("Cancelling a restore leaves no line when no purchase is waiting")
+  func cancelledRestoreWithoutPendingHasNoLine() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.noticeAfterCancelledRestore == .none)
+    entitlement.record(.unverified)
+    #expect(entitlement.noticeAfterCancelledRestore == .none)
+  }
+
+  /// A pending purchase whose foreground read finds it unverified ends pending and must say the
+  /// purchase could not be verified, not leave the surface with no line at all.
+  @Test("A pending purchase that resolves to unverified on foreground says so")
+  func pendingResolvingToUnverifiedNamesIt() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.purchaseIsPending()
+    entitlement.returnedToForeground(.unverified)
+    #expect(!entitlement.isPendingApproval)
+    #expect(entitlement.hasUnverified)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .unverified)
+  }
+
+  /// A pending purchase that resolves to nothing on foreground has no line to show; the pending
+  /// line is taken down rather than replaced by a claim.
+  @Test("A pending purchase that resolves to not owned on foreground has no line")
+  func pendingResolvingToNotOwnedHasNoLine() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.purchaseIsPending()
+    entitlement.returnedToForeground(.notOwned)
+    #expect(!entitlement.isPendingApproval)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .none)
+  }
 }

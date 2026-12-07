@@ -178,8 +178,9 @@ public final class LifetimeAccess {
         message = "No lifetime purchase was found for this Apple Account."
       }
     } catch StoreKitError.userCancelled {
-      // Dismissing the Apple Account prompt is a choice, not a failure.
-      message = nil
+      // Dismissing the Apple Account prompt is a choice, not a failure, and a purchase still
+      // waiting for approval keeps its line.
+      message = Self.message(for: entitlement.noticeAfterCancelledRestore)
     } catch { message = "Could not restore purchases. Try again." }
   }
 
@@ -219,7 +220,9 @@ public final class LifetimeAccess {
       if entitlement.isOwned {
         message = Self.activeMessage
       } else if message == Self.pendingMessage {
-        message = nil
+        // The line for the state the read found: an unverified purchase says so, and otherwise
+        // nothing is owed here.
+        message = loadMessage()
       }
     }
   }
@@ -243,14 +246,18 @@ public final class LifetimeAccess {
   /// waiting purchase keeps its pending line through any load, and a failed storefront read never
   /// replaces it with a load error.
   private func loadMessage() -> String? {
-    switch entitlement.productNotice(productLoaded: product != nil, loadFailed: loadFailed) {
+    Self.message(for: entitlement.productNotice(productLoaded: product != nil, loadFailed: loadFailed))
+  }
+
+  private static func message(for notice: LifetimeEntitlement.Notice) -> String? {
+    switch notice {
     case .none: nil
-    case .pendingApproval: Self.pendingMessage
-    case .unverified: Self.unverifiedMessage
-    case .loadFailed: Self.loadFailedMessage
+    case .pendingApproval: pendingMessage
+    case .unverified: unverifiedMessage
+    case .loadFailed: loadFailedMessage
     // The build or the App Store account may simply not offer it; which, StoreKit does not say,
     // so neither does this line.
-    case .unavailable: Self.unavailableMessage
+    case .unavailable: unavailableMessage
     }
   }
 }
