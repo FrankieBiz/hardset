@@ -84,6 +84,13 @@ public struct LifetimeEntitlement: Sendable, Equatable {
     return productLoaded ? .none : .unavailable
   }
 
+  /// The line that stays when the lifter dismisses the Apple Account prompt of a restore. Dismissing
+  /// is not a failure, but a purchase still waiting for approval keeps its line: Unlock stays hidden
+  /// for it, so clearing the line would leave the lifter with neither.
+  public var noticeAfterCancelledRestore: Notice {
+    isPendingApproval ? .pendingApproval : .none
+  }
+
   /// The Unlock control is offered only for a lifter who can buy now: the product is loaded, and
   /// nothing already owned, unverified or waiting for approval says the purchase is in progress.
   public func offersUnlock(productLoaded: Bool) -> Bool {
