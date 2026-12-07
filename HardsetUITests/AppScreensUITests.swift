@@ -89,12 +89,23 @@ final class AppScreensUITests: XCTestCase {
     capture(app, "180-fullscreen-logger-correction-ax3")
 
     func tapKey(_ label: String) {
-      let button = logger.buttons[label]
+      // The real row and the keypad both offer Log set. Match the footer explicitly so the
+      // row's off-screen check cannot make a reachable footer look unhittable.
+      let button = logger.buttons[label == "Log set" ? "numeric-pad-log-set" : label]
+      if label == "Log set" {
+        XCTAssertEqual(logger.buttons.matching(identifier: "numeric-pad-log-set").count, 1)
+        XCTAssertTrue(button.isEnabled, "A complete draft must enable the pad's Log set action.")
+      }
       for _ in 0..<6 {
         if button.exists && button.isHittable { break }
         logger.swipeUp()
       }
       XCTAssertTrue(button.exists && button.isHittable, "The logger must make '\(label)' reachable.")
+      if label == "Log set" {
+        XCTAssertTrue(app.frame.contains(button.frame), "The whole footer control must be on screen.")
+        recordFrameReadings(["Log set footer: \(button.frame)"], for: "AX3 log commit")
+        capture(app, "182-fullscreen-logger-log-set-ax3")
+      }
       button.tap()
       XCTAssertFalse(app.keyboards.firstMatch.exists, "The logger must never open a system keyboard.")
       if label == "Next field" {
@@ -109,6 +120,7 @@ final class AppScreensUITests: XCTestCase {
     tapKey("Next field")
     tapKey("9")
     XCTAssertFalse(logger.buttons["Log set"].exists, "Correction must not offer to log a second set.")
+    XCTAssertFalse(logger.buttons["numeric-pad-log-set"].exists)
     tapKey("Done")
     XCTAssertTrue(waitUntilGone(logger))
     XCTAssertTrue(saved.label.contains("105 ") && saved.label.contains(", 9 reps"))

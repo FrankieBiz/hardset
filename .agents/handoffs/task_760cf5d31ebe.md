@@ -97,3 +97,24 @@ baseline make check owned the lock; it was run successfully after that check com
   completion after the original coordinator stopped; no helper agent was launched.
 - Next: push this verified native-test correction, report the new full lane ID and inspect its
   completed result. Keep PR #68 open and do not merge or push main.
+
+## Third native lane and unique footer query — 2026-12-07 05:27 UTC
+
+- Run `47732738680` on `c77e923`: every build/render gate, the other ten dark tests, light and
+  ordinary reverse journeys passed. AX3 passed correction entry, saved correction, unchanged
+  session position, pending-row visibility/hittability, quick steps and the actual Reps display;
+  it failed only at the final label-based Log set lookup in both orders.
+- The hierarchy at 05:19:32.469 returns two Log set buttons inside the logger: the real row's
+  child `4349917184.296` and NumericPad footer `4350008768.320`. The scroll is already at 100%.
+  The old label query cannot identify which of those controls is being tested.
+- Add only `numeric-pad-log-set` to the existing NumericPad footer, select that unique control
+  in the native test, and assert one enabled, fully visible, hittable footer before the single
+  tap and unchanged committed-value assertion. Capture `182-fullscreen-logger-log-set-ax3`
+  and its exact frame. No layout, buffer, save action or strict AX3 reach assertion changes.
+- Inspected `181-fullscreen-logger-ax3.png`: the whole real row is visible above the pad, and the
+  logger uses the established row, steel surface, fonts and quick steps. No new visual language.
+- Artifacts: `/tmp/hardset-pr68-run47732738680.zip`, extracted
+  `/tmp/hardset-pr68-third-evidence`; check log `/tmp/hardset-pr68-footer-check.log`.
+- `make check`, project regeneration and diff checks passed with exit 0.
+- Next: push this precise selector correction and inspect the next
+  unchanged complete lane. No helper agents, merges, production pushes or worker_done yet.

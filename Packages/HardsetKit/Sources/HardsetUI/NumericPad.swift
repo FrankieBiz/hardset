@@ -351,6 +351,7 @@ public struct NumericPad: View {
         .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
         .disabled(!canLog)
         .accessibilityLabel("Log set")
+        .accessibilityIdentifier("numeric-pad-log-set")
       }
     } else if let onDone {
       Button(doneTitle, action: onDone)
