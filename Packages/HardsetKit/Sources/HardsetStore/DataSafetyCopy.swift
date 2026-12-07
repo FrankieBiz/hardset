@@ -23,7 +23,7 @@ public nonisolated enum DataSafetyCopy {
 
   public static let exportingKeepsIt =
     "Exporting is how you keep it: a JSON or CSV export is a copy Hardset can read back in, and "
-    + "JSON also brings back saved workouts and body mass. SQLite exports are for keeping and inspecting."
+    + "JSON also brings back saved workouts. SQLite exports are for keeping and inspecting."
 
   public static let updatingKeepsIt = "Updating Hardset keeps your history."
 

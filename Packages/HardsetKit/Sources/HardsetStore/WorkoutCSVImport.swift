@@ -38,15 +38,13 @@ public nonisolated struct WorkoutImportPreview: Sendable {
       /// A CSV from an earlier build, which has the original 19 columns only. Gyms are matched by
       /// name, and a movement made by the lifter comes back with no muscles recorded.
       case earlierCSV
-      /// The JSON export: every table, so saved workouts and body mass come back too.
+      /// The JSON export: every table, so saved workouts come back too.
       case json
     }
 
     public let layout: Layout
     /// Saved workouts in the file. Only the JSON carries them.
     public let savedWorkouts: Int
-    /// Body mass entries in the file. Only the JSON carries them.
-    public let bodyweightEntries: Int
     /// Workouts with no finish time. They are left out of a restore.
     public let unfinishedWorkouts: Int
     let plan: HardsetRestorePlan
