@@ -73,7 +73,10 @@ struct EstimateWorkingTests {
     #expect(account.rule.contains("Sets above 12 reps are not estimated."))
     #expect(account.rule.contains("nearest 0.5 kg"))
     // A formula is never high: only a single, which is measured, is. The words come from the engine.
-    #expect(account.rule.hasSuffix("Confidence follows the set: 1 rep is high, 2 to 10 reps is moderate, 11 to 12 reps is low."))
+    #expect(account.rule.contains("Confidence follows the set: 1 rep is high, 2 to 10 reps is moderate, 11 to 12 reps is low."))
+    // A machine's figure is on that machine's scale; the machine's type is not recorded, so it says
+    // what the number is without naming a kind.
+    #expect(account.rule.hasSuffix("On this machine's scale: each load is taken as labelled on the machine, not measured at the handle."))
 
     let fed = try #require(account.sections.first { $0.id == "fed" })
     #expect(fed.lines.map(\.headline) == ["100 kg × 5", "100 kg × 8"])
@@ -434,7 +437,9 @@ struct EstimateWorkingTests {
     #expect(
       account.spoken
         == "Estimated one-rep max, 126.5 kilograms, Moderate confidence, Hammer Strength, Nov 14, 2023. "
-        + "It comes from 100 kilograms for 8 reps. 2 sets counted, 2 left out.")
+        + "It comes from 100 kilograms for 8 reps. 2 sets counted, 2 left out. "
+        + "Seven published formulas give 120 to 127.5 kilograms. "
+        + "That is how far the formulas disagree, not the error of this estimate.")
     let spoken = account.sections.flatMap(\.lines).map(\.spoken)
     for text in spoken + [account.spoken] {
       #expect(!text.contains("×") && !text.contains("÷") && !text.contains("→"))
@@ -452,6 +457,137 @@ struct EstimateWorkingTests {
     #expect(StrengthMath.epleyRepsDivisor == 30)
     #expect(
       StrengthMath.estimatedOneRepMax(weightKg: 90, reps: 6).value == 90 * (1 + 6 / StrengthMath.epleyRepsDivisor))
+  }
+
+  // MARK: - Other formulas, and the machine's scale
+
+  private func working(
+    _ kg: Double, _ reps: Int, machine: MachineID? = nil, loadType: MachineLoadType = .unknown
+  ) throws -> EstimateWorking {
+    let session = SessionID()
+    let key = ProgressionKey(exerciseID: exercise, machineID: machine)
+    return try #require(
+      EstimateWorking.derive(
+        key: key, sessionID: session, samples: [sample(session, kg, reps, minute: 0, machine: machine)],
+        estimatesOneRepMax: true, loadType: loadType, label: label))
+  }
+
+  @Test("An estimated max says how far seven published formulas disagree, and that it is not the error")
+  func otherFormulasLine() throws {
+    let account = try working(100, 5, machine: hammer).account(format: format)
+    let section = try #require(account.sections.first { $0.id == "other-formulas" })
+    #expect(section.heading == "Other formulas")
+    #expect(section.lines.isEmpty)
+    let note = try #require(section.note)
+    // 100 kg for 5 reps: 112.5 to 119.01 kg across the seven, shown to the nearest 0.5 kg.
+    #expect(note.hasPrefix("Seven published formulas give 112.5–119 kg."))
+    #expect(note.contains("disagreement between formulas, not the estimate's error"))
+    #expect(note.contains("Epley, Brzycki, Lander, Lombardi, Mayhew, O'Conner and Wathan"))
+    #expect(account.spoken.contains("Seven published formulas give 112.5 to 119 kilograms."))
+    // It sits after the sections that were always there, so none of them moves.
+    #expect(account.sections.map(\.id) == ["fed", "left", "other-formulas"])
+  }
+
+  @Test("The line is the figure set's own load and reps through StrengthMath.formulaRange")
+  func otherFormulasLineIsComputed() throws {
+    for reps in [3, 5, 8, 10, 12] {
+      let account = try working(100, reps).account(format: format)
+      let range = try #require(StrengthMath.formulaRange(weightKg: 100, reps: reps))
+      let low = LoadText.estimate(range.lowerBound, in: .kilograms, locale: format.locale)
+      let high = LoadText.estimate(range.upperBound, in: .kilograms, locale: format.locale)
+      let note = try #require(account.sections.first { $0.id == "other-formulas" }?.note)
+      #expect(note.hasPrefix("Seven published formulas give \(low)–\(high) kg."), "\(reps) reps")
+    }
+  }
+
+  @Test("In pounds the range is in pounds, rounded as every estimate is")
+  func otherFormulasLineInPounds() throws {
+    let pounds = WorkedFromFormat(
+      unit: .pounds, locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+    let note = try #require(
+      try working(100, 5).account(format: pounds).sections.first { $0.id == "other-formulas" }?.note)
+    // 112.5 kg is 248.0 lb and 119.01 kg is 262.4 lb.
+    #expect(note.hasPrefix("Seven published formulas give 248–262 lb."))
+  }
+
+  @Test("The line is about the set that is the figure, not the set with the most reps")
+  func otherFormulasLineFollowsTheFigureSet() throws {
+    let session = SessionID()
+    let key = ProgressionKey(exerciseID: exercise, machineID: hammer)
+    let working = try #require(
+      derive(
+        key, session,
+        [
+          sample(session, 100, 5, minute: 0, machine: hammer),
+          sample(session, 60, 12, minute: 5, machine: hammer),
+        ]))
+    // 100 x 5 estimates 116.7 kg and 60 x 12 estimates 84 kg, so the five-rep set is the figure.
+    let note = try #require(working.account(format: format).sections.first { $0.id == "other-formulas" }?.note)
+    #expect(note.hasPrefix("Seven published formulas give 112.5–119 kg."))
+  }
+
+  @Test("No line for a measured single, no estimate, or an estimate with nothing to compare")
+  func noOtherFormulasLine() throws {
+    let single = try working(100, 1).account(format: format)
+    #expect(single.sections.contains { $0.id == "other-formulas" } == false)
+    #expect(single.spoken.contains("published formulas") == false)
+
+    let tooLong = try working(60, 15).account(format: format)
+    #expect(tooLong.figure == "No estimate")
+    #expect(tooLong.sections.contains { $0.id == "other-formulas" } == false)
+  }
+
+  @Test("The line does not change the figure or its confidence")
+  func otherFormulasLeavesTheFigureAlone() throws {
+    let account = try working(100, 5, machine: hammer).account(format: format)
+    #expect(account.figure == "116.5 kg")
+    #expect(account.figureCaption.hasPrefix("Moderate confidence"))
+  }
+
+  @Test("A machine's estimate says it is on that machine's scale, in the load type's own words")
+  func machineScaleWording() throws {
+    let types: [(MachineLoadType, String)] = [
+      (.unknown, "On this machine's scale: each load is taken as labelled on the machine, not measured at the handle."),
+      (.selectorized, "On this machine's scale: each load is taken as labelled on the machine's weight stack, not measured at the handle."),
+      (.cable, "On this machine's scale: each load is taken as labelled on the machine's weight stack, not measured at the handle."),
+      (.plateLoaded, "On this machine's scale: each load is taken as the plates you added, not measured at the handle."),
+      (.smith, "On this machine's scale: each load is taken as the plates you added, not measured at the handle."),
+    ]
+    for (type, sentence) in types {
+      let account = try working(100, 5, machine: hammer, loadType: type).account(format: format)
+      #expect(account.rule.hasSuffix(sentence), "\(type)")
+    }
+  }
+
+  @Test("The default load type is unknown, and it still says what the number is")
+  func machineScaleDefaultsToUnknown() throws {
+    let account = try working(100, 5, machine: hammer).account(format: format)
+    #expect(account.rule.contains("labelled on the machine"))
+    #expect(account.rule.contains("not measured at the handle"))
+  }
+
+  @Test("A series with no machine, or imported history, names no machine's scale")
+  func noMachineNoScale() throws {
+    #expect(try working(100, 5).account(format: format).rule.contains("scale") == false)
+    let imported = ProgressionKey(exerciseID: exercise, machineID: nil, isImported: true)
+    let session = SessionID()
+    let history = try #require(
+      EstimateWorking.derive(
+        key: imported, sessionID: session, samples: [sample(session, 100, 5, minute: 0, imported: true)],
+        estimatesOneRepMax: true, loadType: .plateLoaded, label: label))
+    #expect(history.machineLoadType == nil)
+    #expect(history.account(format: format).rule.contains("scale") == false)
+  }
+
+  @Test("The load type changes words only: the figure, certainty and sets are identical for every type")
+  func loadTypeNeverChangesTheArithmetic() throws {
+    let baseline = try working(100, 5, machine: hammer, loadType: .unknown)
+    for type in MachineLoadType.allCases {
+      let other = try working(100, 5, machine: hammer, loadType: type)
+      #expect(other.figureKg == baseline.figureKg)
+      #expect(other.certainty == baseline.certainty)
+      #expect(other.entries.map(\.estimateKg) == baseline.entries.map(\.estimateKg))
+    }
   }
 }
 

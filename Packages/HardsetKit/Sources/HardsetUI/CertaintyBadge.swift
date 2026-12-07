@@ -35,6 +35,11 @@ public struct CertaintyBadge: View {
   private let context: String?
   private let style: Style
   @State private var isShowingDetail = false
+  /// Which form the open disclosure takes, decided once when it is opened and held until it closes.
+  /// Deciding it live from the text size lets a size change under an open popover swap the content's
+  /// presentation modifiers. The likely cause of coverage wave 2's popover drawn as a sheet (`154`,
+  /// `162`): the heading moved during the accessibility audit, which steps Dynamic Type. Not proven.
+  @State private var presentsAsSheet = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// - Parameter context: What the level is about, said before it in a `.language` badge:
@@ -56,7 +61,7 @@ public struct CertaintyBadge: View {
       .popover(isPresented: $isShowingDetail) {
         CertaintyDetail(
           level: level, methodology: methodology, citation: citation,
-          isLargeText: Self.needsSheet(dynamicTypeSize), style: style
+          isLargeText: presentsAsSheet, style: style
         )
       }
   }
@@ -65,7 +70,7 @@ public struct CertaintyBadge: View {
     switch style {
     case .capsule:
       Button {
-        isShowingDetail = true
+        openDetail()
       } label: {
         CertaintyCapsule(level: level, isInteractive: true)
           .frame(
@@ -78,12 +83,20 @@ public struct CertaintyBadge: View {
       .buttonStyle(HardsetPressStyle())
     case .language:
       Button {
-        isShowingDetail = true
+        openDetail()
       } label: {
         CertaintyPhrase(level: level, context: context)
       }
       .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
     }
+  }
+
+  /// Opens the disclosure in the form the current text size calls for, and keeps that form until it
+  /// closes. A second tap while it is open changes nothing.
+  private func openDetail() {
+    guard !isShowingDetail else { return }
+    presentsAsSheet = Self.needsSheet(dynamicTypeSize)
+    isShowingDetail = true
   }
 
   /// Begins with the words the badge shows, so Voice Control can say what it sees; a `.language`
@@ -146,9 +159,12 @@ extension CertaintyLevel {
 /// Drawn on `steel` rather than the system's translucent popover material, so every text role in
 /// it stays on a background whose contrast has been measured.
 ///
-/// At large text sizes the same content is presented as a sheet that scrolls, with a Done button,
-/// because a popover cannot scroll and the disclosure would be cut off for exactly the lifters who
-/// enlarge text. At ordinary sizes it stays the anchored popover.
+/// Every form of it scrolls and every form has a Done button, a named way out that is not a gesture
+/// on empty space. At ordinary sizes it is the anchored popover: the content is as tall as it needs
+/// to be, up to `maximumPopoverScrollHeight`, and scrolls past that, so a long methodology is cut
+/// off by nothing. From Extra Extra Extra Large up it is a sheet that fills its detent and scrolls.
+/// The system can also draw a popover as a sheet (coverage wave 2 captured it, `162` and `154`), and
+/// the same layout holds there: Done and the scroll view are part of the content, not of one form.
 struct CertaintyDetail: View {
   let level: CertaintyLevel
   let methodology: String
@@ -161,6 +177,11 @@ struct CertaintyDetail: View {
   /// Wide enough for a methodology paragraph to read as prose, narrow enough that the popover
   /// stays anchored to its badge rather than becoming a sheet.
   private static let readingWidth: CGFloat = 320
+
+  /// The tallest the popover's scrolling region grows before it scrolls: a bubble this tall fits
+  /// under a status bar and over a tab bar on the smallest supported phone. Where the system offers
+  /// less room it shrinks the popover and the same scroll view takes up the difference.
+  static let maximumPopoverScrollHeight: CGFloat = readingWidth * 1.5
 
   /// Explicit, because the private environment property above would otherwise make the memberwise
   /// initialiser private, and the honesty catalogue draws the detail from another file.
@@ -179,38 +200,99 @@ struct CertaintyDetail: View {
     if isLargeText {
       ScrollView {
         content
-          .frame(maxWidth: .infinity, alignment: .leading)
       }
       .scrollBounceBehavior(.basedOnSize)
       // Only consulted where a regular-width popover asks for the content's own size; a sheet
       // proposes its full size and ignores these.
       .frame(idealWidth: Self.readingWidth * 1.5, idealHeight: Self.readingWidth * 2)
       .background(Tokens.Color.steel)
-      .safeAreaInset(edge: .top, spacing: 0) {
-        HStack {
-          Spacer(minLength: 0)
-          Button("Done") { dismiss() }
-            .buttonStyle(HardsetButtonStyle(.quiet, fullWidth: false))
-        }
-        .padding(.horizontal, Tokens.Spacing.snug)
-        .padding(.top, Tokens.Spacing.snug)
-        .background(Tokens.Color.steel)
-      }
+      .safeAreaInset(edge: .top, spacing: 0) { doneBar }
       .presentationCompactAdaptation(.sheet)
       .presentationDetents([.medium, .large])
       .presentationDragIndicator(.visible)
       .presentationBackground(Tokens.Color.steel)
     } else {
-      content
-        .frame(maxWidth: Self.readingWidth, alignment: .leading)
-        .presentationCompactAdaptation(.popover)
-        .presentationBackground(Tokens.Color.steel)
+      VStack(spacing: 0) {
+        doneBar
+        scrollingContent
+      }
+      .frame(maxWidth: Self.readingWidth, alignment: .leading)
+      .background(Tokens.Color.steel)
+      .presentationCompactAdaptation(.popover)
+      .presentationBackground(Tokens.Color.steel)
     }
   }
 
+  /// The content in a scroll view that is as tall as the content, to a cap, and never taller than
+  /// the room the presentation offers. A scroll view has no height of its own to offer a popover, so a
+  /// hidden copy of the content gives the natural height and the real one is drawn in the scroll view
+  /// (`CappedScrollLayout`). A plain `frame(maxHeight:)` here kept the natural height whatever room the
+  /// popover had, so the content overflowed the bubble and was clipped at both ends, Done with it
+  /// (run 46411100711).
+  private var scrollingContent: some View {
+    CappedScrollLayout(
+      maximumHeight: Self.maximumPopoverScrollHeight, idealWidth: Self.readingWidth
+    ) {
+      content
+        .hidden()
+        .accessibilityHidden(true)
+      ScrollView {
+        content
+      }
+      .scrollBounceBehavior(.basedOnSize)
+    }
+  }
+
+  /// The one named control that closes the disclosure, in every form. `dismiss` is the presented
+  /// content's own, so it closes the disclosure even if the badge that opened it has been rebuilt.
+  private var doneBar: some View {
+    HStack {
+      Spacer(minLength: 0)
+      Button("Done") { dismiss() }
+        .buttonStyle(HardsetButtonStyle(.quiet, fullWidth: false))
+        .accessibilityLabel("Done")
+        .accessibilityHint("Closes how this was calculated")
+        .accessibilityIdentifier(Self.doneIdentifier)
+    }
+    .padding(.horizontal, Tokens.Spacing.snug)
+    .padding(.top, Tokens.Spacing.snug)
+    .background(Tokens.Color.steel)
+  }
+
+  /// What the UI journey finds the Done button by: the receipt's own sheet has a Done too.
+  static let doneIdentifier = "certainty-detail-done"
+
   private var content: some View {
     CertaintyDetailContent(
-      level: level, methodology: methodology, citation: citation, style: style)
+      level: level, methodology: methodology, citation: citation, style: style
+    )
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Sizes a scroll view to its content: the first subview is a copy of the content that is measured and
+/// not shown, the second is the scroll view, which fills the size chosen. The height is the content's,
+/// at most `maximumHeight`, and at most the height the container proposes, so a popover or a sheet
+/// with less room than the content gets a scroll view that scrolls and not content that overflows.
+private struct CappedScrollLayout: Layout {
+  let maximumHeight: CGFloat
+  let idealWidth: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let sizer = subviews.first else { return .zero }
+    let width = proposal.width ?? idealWidth
+    let natural = sizer.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    let room = proposal.height ?? .infinity
+    return CGSize(width: width, height: min(natural.height, maximumHeight, room))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    for subview in subviews {
+      subview.place(
+        at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
   }
 }
 

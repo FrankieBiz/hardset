@@ -108,9 +108,8 @@ public struct WorkoutEditorScreen: View {
       } message: {
         Text("Nothing was removed. Try again.")
       }
-      .confirmationDialog(
-        "Delete this workout?", isPresented: $isConfirmingDelete, titleVisibility: .visible
-      ) {
+      // An alert, not a confirmation dialog: inside a sheet a dialog is drawn as a popover with no Cancel row.
+      .alert("Delete this workout?", isPresented: $isConfirmingDelete) {
         Button("Delete workout", role: .destructive) { delete() }
         Button("Cancel", role: .cancel) {}
       } message: {

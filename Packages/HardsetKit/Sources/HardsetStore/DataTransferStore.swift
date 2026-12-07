@@ -11,8 +11,6 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
   public let skippedWorkouts: Int
   /// Saved workouts a restore from Hardset's own JSON added. Zero for every other import.
   public let restoredSavedWorkouts: Int
-  /// Body mass entries a restore from Hardset's own JSON added. Zero for every other import.
-  public let restoredBodyweightEntries: Int
   /// Workouts in a Hardset export with no finish time, which a restore leaves out.
   public let leftOutUnfinishedWorkouts: Int
   /// Gyms, machines and movements a restore had to create because this phone did not have them.
@@ -22,7 +20,7 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
 
   public init(
     importedWorkouts: Int, importedSets: Int, skippedWorkouts: Int,
-    restoredSavedWorkouts: Int = 0, restoredBodyweightEntries: Int = 0,
+    restoredSavedWorkouts: Int = 0,
     leftOutUnfinishedWorkouts: Int = 0, restoredGyms: Int = 0, restoredMachines: Int = 0,
     restoredMovements: Int = 0
   ) {
@@ -30,7 +28,6 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
     self.importedSets = importedSets
     self.skippedWorkouts = skippedWorkouts
     self.restoredSavedWorkouts = restoredSavedWorkouts
-    self.restoredBodyweightEntries = restoredBodyweightEntries
     self.leftOutUnfinishedWorkouts = leftOutUnfinishedWorkouts
     self.restoredGyms = restoredGyms
     self.restoredMachines = restoredMachines
@@ -41,7 +38,7 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
   /// "nothing new", whatever it held.
   public var addedAnything: Bool {
     importedSets > 0 || importedWorkouts > 0 || restoredSavedWorkouts > 0
-      || restoredBodyweightEntries > 0 || restoredGyms > 0 || restoredMachines > 0
+      || restoredGyms > 0 || restoredMachines > 0
       || restoredMovements > 0
   }
 }
@@ -61,10 +58,12 @@ public nonisolated struct WorkoutImportUndo: Sendable, Equatable, Identifiable {
 }
 
 public nonisolated enum WorkoutImportUndoError: Error, LocalizedError, Equatable {
-  case changed, containsLaterChanges, unidentified
+  case changed, containsLaterChanges, unidentified, addedNoWorkouts
 
   public var errorDescription: String? {
     switch self {
+    case .addedNoWorkouts:
+      "The last import added no workouts, only movements, gyms, machines, body mass or saved workouts. Those stay, as they do after any import, so no training data was removed and no older import was undone."
     case .changed:
       "The last import changed. Review the current session and set counts before undoing."
     case .containsLaterChanges:
@@ -149,10 +148,12 @@ public nonisolated struct DataTransferStore: Sendable {
       """) else { return nil }
     guard let id = UUID(uuidString: batch["id"]), let json: String = batch["undoRows"],
       let rows = try? JSONDecoder().decode(ImportRows.self, from: Data(json.utf8)),
-      !rows.sessions.isEmpty, !rows.sets.isEmpty,
       Set(rows.sessions).count == rows.sessions.count,
       Set(rows.plans).count == rows.plans.count, Set(rows.sets).count == rows.sets.count
     else { throw WorkoutImportUndoError.unidentified }
+    // A restore that added only movements, gyms, machines, body mass or saved workouts is the
+    // latest import. It is refused here rather than undone through an older batch.
+    guard !rows.sessions.isEmpty else { throw WorkoutImportUndoError.addedNoWorkouts }
     let sessionIDs = try jsonIDs(rows.sessions)
     let setIDs = try jsonIDs(rows.sets)
     let planIDs = try jsonIDs(rows.plans)
@@ -208,10 +209,10 @@ public nonisolated struct DataTransferStore: Sendable {
       case .csv:
         "Every finished workout, set by set, with the movements, gyms and machines it used. "
           + "Hardset can read this file back in, and a spreadsheet can open it. It leaves out "
-          + "saved workouts and body mass, and a workout still open when you export."
+          + "saved workouts, and a workout still open when you export."
       case .json:
-        "Everything Hardset can restore: workouts, movements, gyms and machines, saved workouts "
-          + "and body mass. Hardset can read this file back in. A workout still open when you "
+        "Everything Hardset can restore: workouts, movements, gyms and machines, and saved "
+          + "workouts. Hardset can read this file back in. A workout still open when you "
           + "export is not restored."
       case .sqlite:
         "The database itself, for inspecting your data or keeping a full copy. Hardset can't read it back in."
@@ -509,9 +510,16 @@ public nonisolated struct DataTransferStore: Sendable {
   private static func json(in db: Database) throws -> Data {
     let names = HardsetMigrations.syncedTableNames + HardsetMigrations.deferredSyncTableNames
       + HardsetMigrations.deviceLocalTableNames
+    // A workout still open is left out with its sets and plan rows, as the CSV leaves it out.
+    let finished: [String: String] = [
+      "sessions": "WHERE finishedAt IS NOT NULL",
+      "sessionExercises": "WHERE sessionID IN (\(RestoreCSV.finishedSessions))",
+      "loggedSets": "WHERE sessionID IN (\(RestoreCSV.finishedSessions))",
+    ]
     var tables: [String: [[String: Any]]] = [:]
     for name in names {
-      tables[name] = try Row.fetchAll(db, sql: "SELECT * FROM \"\(name)\" ORDER BY id").map { row in
+      let filter = finished[name] ?? ""
+      tables[name] = try Row.fetchAll(db, sql: "SELECT * FROM \"\(name)\" \(filter) ORDER BY id").map { row in
         Dictionary(uniqueKeysWithValues: row.columnNames.map { column -> (String, Any) in
           let value: DatabaseValue = row[column]
           switch value.storage {

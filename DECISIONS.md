@@ -285,3 +285,63 @@ local-only there would lose data from iCloud's point of view.
 The logger is used standing at a machine, phone in one hand. Landscape gained nothing for that and
 rotated the set grid whenever the phone was tilted on a bench, so the iPhone target supports
 portrait only.
+
+## Rulings cited elsewhere
+
+The numbered findings above and the rulings below are two series. Code, tests and design notes cite
+the second as "D15", "D21", "D30" and so on, and the first series already uses 15 and 21 for other
+subjects, so these are headed with the D and are not renumbered. Each entry is written from the
+places that cite it; where the repository holds no other record of a ruling, it says so.
+
+### D15. A formula's estimate is never High
+
+An estimated one-rep max tops out at Moderate. Only a measured single, which estimates nothing, is
+High; a formula's figure is Moderate for 2 to 10 repetitions, Low at 11 and 12, and is not produced
+above 12. `StrengthMath.estimatedOneRepMax` decides it beside the figure and every badge, record
+line and disclosure reads it from there, so there is no second ladder. The reason is that the error
+that matters is between people and between exercises (the standard error of a one-rep max predicted
+from a 5-rep max was 2.98 kg on a chest press and 16.16 kg on a leg press, Reynolds 2006) and no
+choice of formula removes it. The 10-repetition boundary is supported by the validation studies;
+Low at 11 and 12 and nothing above is Hardset's own extrapolation and is not a cited cut. It rules
+out High on any figure a formula produced, on any screen; a confidence stated anywhere but in the
+estimator; and a drawn band, which would imply a calibrated interval nothing supports. How far
+published formulas disagree is shown as a sentence ("Other formulas" in Worked from) and is labelled
+as disagreement between formulas, never as the estimate's error. Cited in `94d7755` and in the
+tests that pin the ladder (`StrengthMathTests`, `KitLogicTests`, `PitchCertaintyTests`).
+
+### D21. The Scale: size is earned by being a measurement, and every large or capped figure is inspectable
+
+A figure the lifter typed or the app counted may be large (`figureXL`, `countdown`, `monument`,
+`monumentAside`); a figure something inferred is an estimate, is never larger than
+`Tokens.Text.estimateCeiling` (28 pt at the default size) and sits beside its certainty. Every
+monument and every capped estimate opens "Worked from", through a derivation in Core that runs the
+figure's own inputs through the figure's own functions, and lists every set it left out. A screen
+has at most one monument. It rules out an estimate drawn above 28 pt, a large figure the lifter
+cannot open, a second derivation that could disagree with the figure it explains, and a monument
+added without being named in `Tools/check_figure_cap.py` and `Tools/check_interaction_rules.py`.
+`DESIGN.md` calls the figure roles D20; this is the same Scale, stated as the rule those roles obey.
+
+### D30. The paid surface is "Muscle history", everywhere, in one pass
+
+The paid unlock is named for what it now does, analysis over time, and not for the weekly grid it
+replaced. The name is used in the sheet title, the Settings row, the In-App Purchase display name,
+the purchase section's sentence, the store description, review notes, privacy policy, support page,
+runbook and snapshot test names. It rules out aliasing the old name for a release and leaving it on
+a surface: the old name describes a grid that no longer exists. Recorded in
+`docs/design/2026-11-23-d24-muscle-history-design.md` (§5.3).
+
+### D31. A set dated in the future counts in lifetime totals and never in timing
+
+A working set dated after the moment a surface was opened is in the lifetime count and in no
+window and no "last trained" date, and the surface says once, in a sentence, that
+some sets are dated in the future. Nothing is clamped, dropped or shown as a negative interval, and
+there is no plausibility cutoff on a lifter's own history: a mistyped import year puts a set in
+2062 and the set stays. It rules out clamping a future date to today and dropping the set. Enforced
+in `MuscleHistory` and its store read.
+
+### D32. No ruling text is recoverable
+
+Planned as part of this series and cited by number in none of the source, tests, design notes, pull
+requests or commit messages in the repository, so there is nothing to record without inventing a
+ruling. A pull request noted this gap for D30 to D35 as a group. The owner's ruling, if one was made,
+belongs here.

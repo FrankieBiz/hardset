@@ -69,6 +69,7 @@ public struct SettingsSheet: View {
           }
           if let gyms { gymsSection(gyms) }
           methodologySection
+          licencesSection
           // The optional purchase comes after everything the lifter already owns.
           LifetimePurchaseSection(access: lifetime)
         }
@@ -105,6 +106,7 @@ public struct SettingsSheet: View {
         MethodologySheet(source: source, certainty: item.certainty)
       }
     case .whatItWontSay: RefusalsSheet()
+    case .licences: LicencesScreen()
     }
   }
 
@@ -271,7 +273,9 @@ public struct SettingsSheet: View {
     }
   }
 
-  private func disclosureRow(_ item: Disclosure) -> some View {
+  private func disclosureRow(
+    _ item: Disclosure, hint: String = "Opens the method and its limits"
+  ) -> some View {
     Button {
       disclosure = item
     } label: {
@@ -296,7 +300,19 @@ public struct SettingsSheet: View {
       }
     }
     .buttonStyle(DisclosureRowButtonStyle())
-    .accessibilityHint("Opens the method and its limits")
+    .accessibilityHint(hint)
+  }
+
+  // MARK: - Licences
+
+  /// The open-source notices. Not a training setting, but Settings is where a lifter looks for how
+  /// the app is built and what it owes, and an app that names its sources should make them easy to
+  /// find rather than hide them behind a web page.
+  private var licencesSection: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      SectionLabel("About")
+      disclosureRow(.licences, hint: "Opens the open-source licences")
+    }
   }
 }
 
@@ -305,7 +321,7 @@ public struct SettingsSheet: View {
 /// Each method row renders an `EvidenceSource` that the arithmetic itself uses, so what is read
 /// here cannot drift from what the app computes. The refusal sheet does the same through
 /// `HonestyCopy`: its four rows are built from the sources behind them, and it discloses no single
-/// source of its own.
+/// source of its own. The licences screen reads the resolved package graph.
 ///
 /// `nonisolated` so its `Identifiable` conformance is an ordinary one: this target defaults to
 /// `MainActor`, and a main-actor `id` cannot satisfy a nonisolated requirement.
@@ -313,6 +329,7 @@ private nonisolated enum Disclosure: Identifiable {
   case setCounting
   case progression
   case whatItWontSay
+  case licences
 
   var id: Disclosure { self }
 
@@ -323,6 +340,7 @@ private nonisolated enum Disclosure: Identifiable {
     case .setCounting: return SetCounting.source.title
     case .progression: return ProgressionAnalyzer.source.title
     case .whatItWontSay: return HonestyCopy.title
+    case .licences: return "Licences"
     }
   }
 
@@ -332,7 +350,7 @@ private nonisolated enum Disclosure: Identifiable {
     switch self {
     case .setCounting: return SetCounting.source
     case .progression: return ProgressionAnalyzer.source
-    case .whatItWontSay: return nil
+    case .whatItWontSay, .licences: return nil
     }
   }
 
@@ -342,7 +360,7 @@ private nonisolated enum Disclosure: Identifiable {
     switch self {
     case .setCounting: return VolumeAnalyzer.bestCertainty
     case .progression: return nil
-    case .whatItWontSay: return nil
+    case .whatItWontSay, .licences: return nil
     }
   }
 
@@ -352,6 +370,7 @@ private nonisolated enum Disclosure: Identifiable {
     case .setCounting: return "How weekly volume credits each muscle"
     case .progression: return "How each machine's load chart is drawn"
     case .whatItWontSay: return "The claims the app refuses to make, and the rule behind each"
+    case .licences: return "The open-source software Hardset is built with"
     }
   }
 }

@@ -25,6 +25,7 @@ public struct ExerciseSectionView: View {
   private let editingSlotID: UUID?
   private let editingField: SetRowField?
   private let editingText: String?
+  private let relocatedSlotID: UUID?
   private let onBeginEditing: ((SetSlot, SetRowField) -> Void)?
   private let onUndoSet: ((SetSlot) -> Void)?
   private let onEditSet: ((SetSlot) -> Void)?
@@ -38,6 +39,7 @@ public struct ExerciseSectionView: View {
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.accessibilityShowButtonShapes) private var showsButtonShapes
+  @State private var rowHeights: [UUID: CGFloat] = [:]
 
   /// Rest durations offered on every card, written the way the rest bar writes time.
   static let restChoices: [Duration] = [.seconds(60), .seconds(90), .seconds(120), .seconds(180)]
@@ -80,6 +82,7 @@ public struct ExerciseSectionView: View {
     editingSlotID: UUID? = nil,
     editingField: SetRowField? = nil,
     editingText: String? = nil,
+    relocatedSlotID: UUID? = nil,
     onBeginEditing: ((SetSlot, SetRowField) -> Void)? = nil,
     onUndoSet: ((SetSlot) -> Void)? = nil,
     onEditSet: ((SetSlot) -> Void)? = nil,
@@ -103,6 +106,7 @@ public struct ExerciseSectionView: View {
     self.editingSlotID = editingSlotID
     self.editingField = editingField
     self.editingText = editingText
+    self.relocatedSlotID = relocatedSlotID
     self.onBeginEditing = onBeginEditing
     self.onUndoSet = onUndoSet
     self.onEditSet = onEditSet
@@ -127,35 +131,31 @@ public struct ExerciseSectionView: View {
 
         ForEach($state.slots) { $slot in
           let isEditingRow = slot.id == editingSlotID
-          SetRowView(
-            draft: $slot.draft,
-            ordinal: ordinal(of: slot),
-            isWarmup: slot.isWarmup,
-            isLogged: slot.isLogged,
-            isNext: slot.id == state.nextUnloggedSlotID,
-            accentOverride: decidesAccent ? slot.id == accentedSlotID : nil,
-            allowsCorrection: allowsCorrection,
-            // A hairline only where two rows meet, never above the first.
-            isSeparated: slot.id != state.slots.first?.id,
-            showsInlineLabels: false,
-            unit: unit,
-            machineIncrementKg: state.machineIncrementKg,
-            // By slot, so a warm-up row is never shown a working set as its "Last time".
-            previous: state.previousSet(forSlotID: slot.id),
-            // The borrowed-history note is shown once in the header, not repeated on every
-            // row — an honest caveat that appears five times reads as noise and gets ignored.
-            priorNote: nil,
-            // Nil for a warm-up, an unlogged row, borrowed history and a set done on another
-            // machine, so a mark is only ever a claim about this machine's last session.
-            comparison: state.comparison(forSlotID: slot.id),
-            editingField: isEditingRow ? editingField : nil,
-            editingText: isEditingRow ? editingText : nil,
-            onLog: { onLogSet(slot) },
-            onBeginEditing: onBeginEditing.map { begin in { field in begin(slot, field) } },
-            onUndo: onUndoSet.map { undo in { undo(slot) } },
-            onEdit: onEditSet.map { edit in { edit(slot) } },
-            onRemove: onRemoveSet.map { remove in { remove(slot) } }
-          )
+          Group {
+            if slot.id == relocatedSlotID {
+              // The real row is in the accessibility logger. Reserve its measured space so
+              // presenting and dismissing it never changes the session's scroll position.
+              Color.clear.frame(height: rowHeights[slot.id] ?? 0)
+                .accessibilityHidden(true)
+            } else {
+              ExerciseSetRow(
+                exercise: state, slot: $slot, unit: unit,
+                accentOverride: decidesAccent ? slot.id == accentedSlotID : nil,
+                allowsCorrection: allowsCorrection,
+                isSeparated: slot.id != state.slots.first?.id,
+                editingField: isEditingRow ? editingField : nil,
+                editingText: isEditingRow ? editingText : nil,
+                onLog: { onLogSet(slot) },
+                onBeginEditing: onBeginEditing.map { begin in { field in begin(slot, field) } },
+                onUndo: onUndoSet.map { undo in { undo(slot) } },
+                onEdit: onEditSet.map { edit in { edit(slot) } },
+                onRemove: onRemoveSet.map { remove in { remove(slot) } }
+              )
+              .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                rowHeights[slot.id] = height
+              }
+            }
+          }
           // Lets the session scroll a row clear of the keypad.
           .id(slot.id)
         }
@@ -608,6 +608,43 @@ public struct ExerciseSectionView: View {
   private func ordinal(of slot: SetSlot) -> Int {
     guard let index = state.slots.firstIndex(of: slot) else { return 0 }
     return state.slots[..<index].count { !$0.isWarmup }
+  }
+}
+
+/// The live row's only composition, shared by the workout and the full-screen AX logger.
+/// Both locations edit the same slot; a logger replaces its session row with an empty spacer.
+struct ExerciseSetRow: View {
+  let exercise: ExerciseLogState
+  @Binding var slot: SetSlot
+  let unit: WeightUnit
+  var accentOverride: Bool? = nil
+  var allowsCorrection = false
+  var isSeparated = false
+  var editingField: SetRowField? = nil
+  var editingText: String? = nil
+  let onLog: () -> Void
+  var onBeginEditing: ((SetRowField) -> Void)? = nil
+  var onUndo: (() -> Void)? = nil
+  var onEdit: (() -> Void)? = nil
+  var onRemove: (() -> Void)? = nil
+
+  var body: some View {
+    let index = exercise.slots.firstIndex { $0.id == slot.id } ?? 0
+    SetRowView(
+      draft: $slot.draft,
+      ordinal: exercise.slots[..<index].count { !$0.isWarmup },
+      isWarmup: slot.isWarmup, isLogged: slot.isLogged,
+      isNext: slot.id == exercise.nextUnloggedSlotID,
+      accentOverride: accentOverride, allowsCorrection: allowsCorrection,
+      isSeparated: isSeparated, showsInlineLabels: false, unit: unit,
+      machineIncrementKg: exercise.machineIncrementKg,
+      previous: exercise.previousSet(forSlotID: slot.id), priorNote: nil,
+      comparison: exercise.comparison(forSlotID: slot.id),
+      editingField: editingField, editingText: editingText,
+      onLog: onLog, onBeginEditing: onBeginEditing,
+      onUndo: onUndo, onEdit: onEdit, onRemove: onRemove
+    )
+    .reachTarget(.logRow, isActive: editingField != nil || slot.id == exercise.nextUnloggedSlotID)
   }
 }
 

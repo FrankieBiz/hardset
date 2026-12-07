@@ -5,6 +5,11 @@ import Observation
 
 /// Persists desired absolute deadlines before changing UI or AlarmKit. One reconciler owns
 /// all OS requests; a late schedule cannot overwrite a newer user action.
+///
+/// Every command and every reconciliation is queued and runs one at a time, in the order it was
+/// asked for. A journal write is awaited off the main actor, and the visible state changes only
+/// after that write has committed. A command therefore never reads a state that a write or an OS
+/// request is still changing.
 @MainActor
 @Observable
 public final class RestTimerController {
@@ -26,17 +31,22 @@ public final class RestTimerController {
   public private(set) var state: RestTimerState = .idle
   public private(set) var metadata: RestMetadata?
   public private(set) var lastError: (any Error)?
+  /// Whether the running rest has no alarm to mark its end, so the screen must mark it. Latched:
+  /// the transition that ends a rest clears `lastError`, and the feedback for that end is drawn from
+  /// the idle state it produces, so the answer must outlive the rest.
+  public private(set) var restEndsSilently = false
   private let operations: RestAlarmOperations
   private var checkpoint = RestCheckpoint()
-  private var save: ((RestCheckpoint) throws -> Void)?
-  private var reconciliation: Task<Void, Never>?
-  /// Set when a reconcile is asked for while one is in flight, so an OS update or a deadline that
-  /// arrives mid-pass gets a pass of its own instead of being dropped.
-  private var reconcileAgain = false
+  private var save: ((RestCheckpoint) async throws -> Void)?
+  /// Commands and reconciliations in the order they were asked for. One runs at a time.
+  private var queue: [@MainActor () async -> Void] = []
+  private var worker: Task<Void, Never>?
+  /// A reconciliation waiting in the queue already reads the newest state, so a second request
+  /// for one is dropped.
+  private var reconcileQueued = false
   private var observation: Task<Void, Never>?
   /// One wake at the running deadline. See `armDeadlineWake()`.
   private var deadlineWake: Task<Void, Never>?
-  private var generation = 0
   private var configured = false
   private var restore: (() throws -> RestCheckpoint)?
   private var pendingTransition: (RestTimerState, RestMetadata?)?
@@ -53,7 +63,7 @@ public final class RestTimerController {
 
   /// Called once after the app opens its live writer. A failed journal read blocks
   /// timer commands until retry, while the saved workouts remain accessible.
-  public func configure(checkpoint: RestCheckpoint, save: @escaping (RestCheckpoint) throws -> Void) {
+  public func configure(checkpoint: RestCheckpoint, save: @escaping (RestCheckpoint) async throws -> Void) {
     guard !configured else { return }
     configured = true
     restore = nil
@@ -76,44 +86,54 @@ public final class RestTimerController {
 
   public func start(duration: Duration, metadata: RestMetadata, now: Date = .now) {
     guard duration.seconds.isFinite, duration > .zero else { return }
-    transition(to: .running(endsAt: now.addingTimeInterval(duration.seconds)),
-      metadata: metadata.withTotalRest(duration))
+    let endsAt = now.addingTimeInterval(duration.seconds)
+    let total = metadata.withTotalRest(duration)
+    enqueue { await self.transition(to: .running(endsAt: endsAt), metadata: total) }
   }
 
   public func adjust(by delta: Duration, now: Date = .now) {
-    guard let before = state.remaining(at: now) else { return }
-    let next = state.adjusted(by: delta, at: now)
-    let after = next.remaining(at: now) ?? .zero
-    // Taking a rest down to nothing ends it. Keeping a deadline of "now" left a rest with no
-    // alarm behind it, drawn as "Resting 0:00" until the lifter found Skip.
-    guard after > .zero else { cancel(); return }
-    let total = metadata?.totalRest.map { $0 + (after - before) }
-    transition(to: next, metadata: metadata?.withTotalRest(total))
+    enqueue {
+      guard let before = self.state.remaining(at: now) else { return }
+      let next = self.state.adjusted(by: delta, at: now)
+      let after = next.remaining(at: now) ?? .zero
+      // Taking a rest down to nothing ends it. Keeping a deadline of "now" left a rest with no
+      // alarm behind it, drawn as "Resting 0:00" until the lifter found Skip.
+      guard after > .zero else { await self.transition(to: .idle, metadata: nil); return }
+      let total = self.metadata?.totalRest.map { $0 + (after - before) }
+      await self.transition(to: next, metadata: self.metadata?.withTotalRest(total))
+    }
   }
 
   public func pause(now: Date = .now) {
-    guard state.isRunning else { return }
-    let next = state.paused(at: now)
-    // A rest that has already run out has nothing left to pause.
-    guard let left = next.remaining(at: now), left > .zero else { cancel(); return }
-    transition(to: next, metadata: metadata)
+    enqueue {
+      guard self.state.isRunning else { return }
+      let next = self.state.paused(at: now)
+      // A rest that has already run out has nothing left to pause.
+      guard let left = next.remaining(at: now), left > .zero else {
+        await self.transition(to: .idle, metadata: nil)
+        return
+      }
+      await self.transition(to: next, metadata: self.metadata)
+    }
   }
 
   public func resume(now: Date = .now) {
-    guard case .paused(let remaining) = state else { return }
-    // Resuming nothing would set a deadline that has already passed.
-    guard remaining > .zero else { cancel(); return }
-    transition(to: state.resumed(at: now), metadata: metadata)
+    enqueue {
+      guard case .paused(let remaining) = self.state else { return }
+      // Resuming nothing would set a deadline that has already passed.
+      guard remaining > .zero else { await self.transition(to: .idle, metadata: nil); return }
+      await self.transition(to: self.state.resumed(at: now), metadata: self.metadata)
+    }
   }
 
-  public func cancel() { transition(to: .idle, metadata: nil) }
+  public func cancel() { enqueue { await self.transition(to: .idle, metadata: nil) } }
 
   /// Re-checks the rest against the clock and the OS. The app calls it on returning to the
   /// foreground, so a rest that ended, or was stopped on the Lock Screen, clears straight away.
   public func refresh() { reconcile() }
 
   public func configureRecoveryFailure(_ error: any Error,
-    restore: @escaping () throws -> RestCheckpoint, save: @escaping (RestCheckpoint) throws -> Void) {
+    restore: @escaping () throws -> RestCheckpoint, save: @escaping (RestCheckpoint) async throws -> Void) {
     guard !configured else { return }
     self.restore = restore
     self.save = save
@@ -127,8 +147,9 @@ public final class RestTimerController {
         guard let save else { return }
         configure(checkpoint: recovered, save: save)
       } catch { lastError = error }
-    } else if let pendingTransition {
-      transition(to: pendingTransition.0, metadata: pendingTransition.1)
+    } else if let pending = pendingTransition {
+      let (target, targetMetadata) = pending
+      enqueue { await self.transition(to: target, metadata: targetMetadata) }
     } else { reconcile() }
   }
 
@@ -143,34 +164,58 @@ public final class RestTimerController {
   public func resetAfterRecoveryFailure() {
     guard !configured, restore != nil, let save else { return }
     let fresh = RestCheckpoint(retiredAlarmIDs: (try? operations.alarmIDs()) ?? [])
-    do {
-      try save(fresh)
-      configure(checkpoint: fresh, save: save)
-    } catch { lastError = error }
+    enqueue {
+      do {
+        try await save(fresh)
+        self.configure(checkpoint: fresh, save: save)
+      } catch { self.lastError = error }
+    }
   }
 
-  public func waitForReconciliation() async { await reconciliation?.value }
+  /// Returns once every queued command and reconciliation has run.
+  public func waitForReconciliation() async {
+    while let task = worker { await task.value }
+  }
 
-  private func transition(to state: RestTimerState, metadata: RestMetadata?) {
+  private func enqueue(_ work: @escaping @MainActor () async -> Void) {
+    queue.append(work)
+    guard worker == nil else { return }
+    worker = Task { @MainActor [weak self] in
+      while let next = self?.queue.first {
+        self?.queue.removeFirst()
+        await next()
+      }
+      self?.worker = nil
+    }
+  }
+
+  /// Writes the desired state, and changes what the lifter sees only once it is durable.
+  private func transition(to state: RestTimerState, metadata: RestMetadata?) async {
     var retired = checkpoint.retiredAlarmIDs
     if let old = checkpoint.alarmID { retired.append(old) }
     let updated = RestCheckpoint(state: state, metadata: metadata,
       alarmID: state.isRunning ? UUID() : nil, retiredAlarmIDs: Array(Set(retired)))
     do {
       guard configured, let save else { throw RestControllerError.journalUnavailable }
-      try save(updated)
+      try await save(updated)
       pendingTransition = nil
       checkpoint = updated
       self.state = state
       self.metadata = metadata
-      generation += 1
-      lastError = nil
+      lastError = Self.carriedError(lastError, into: state)
       armDeadlineWake()
       reconcile()
     } catch {
       if configured { pendingTransition = (state, metadata) }
       lastError = error
     }
+  }
+
+  /// Alarms that are off stay reported while a rest is on screen, so the caveat does not flicker
+  /// off between two rest states. Any other error is cleared by a successful write, as before.
+  private static func carriedError(_ error: (any Error)?, into state: RestTimerState) -> (any Error)? {
+    guard state != .idle, case .authorizationDenied? = error as? RestControllerError else { return nil }
+    return error
   }
 
   /// One wake at the running deadline, not a ticking loop. A live alarm's own updates drive
@@ -188,94 +233,88 @@ public final class RestTimerController {
   }
 
   private func reconcile() {
-    // Do not cancel an in-flight schedule. Wait for its acknowledgement, then reconcile
-    // the newest generation. Its ID was already journalled, so a crash can cancel it.
-    guard configured else { return }
-    guard reconciliation == nil else { reconcileAgain = true; return }
-    reconciliation = Task { [weak self] in
-      guard let self else { return }
-      repeat {
-        self.reconcileAgain = false
-        await self.runReconciliation()
-      } while self.reconcileAgain
-      self.reconciliation = nil
+    guard configured, !reconcileQueued else { return }
+    reconcileQueued = true
+    enqueue {
+      self.reconcileQueued = false
+      await self.runReconciliation()
     }
   }
 
   private func runReconciliation() async {
-    while true {
-      let revision = generation
-      let desired = checkpoint
-      do {
-        // Permission comes before any alarm query, so a query that fails before the lifter has
-        // answered the prompt cannot be what keeps the prompt from ever appearing. Only a rest
-        // that still needs an alarm asks.
-        var authorized = operations.isAuthorized()
-        if !authorized, case .running(let end) = desired.state, end > .now {
-          authorized = try await operations.requestAuthorization()
-          if revision != generation { continue }
-        }
-        var retained: [UUID] = []
-        for id in desired.retiredAlarmIDs {
-          // An absent alarm is already canceled; other cancellation failures remain visible.
-          // Without permission a failure is not fatal: the ID stays recorded and is canceled
-          // once alarms are allowed again.
-          do {
-            if try operations.contains(id) { try operations.cancel(id) }
-          } catch {
+    defer { refreshRestEndsSilently() }
+    let desired = checkpoint
+    do {
+      // Permission comes before any alarm query, so a query that fails before the lifter has
+      // answered the prompt cannot be what keeps the prompt from ever appearing. Only a rest
+      // that still needs an alarm asks.
+      var authorized = operations.isAuthorized()
+      if !authorized, case .running(let end) = desired.state, end > .now {
+        authorized = try await operations.requestAuthorization()
+      }
+      var retained: [UUID] = []
+      for id in desired.retiredAlarmIDs {
+        // The OS may hide a denied app's alarms or refuse to describe them. `RestAlarmLedger` says
+        // what each answer means; a failed cancel is an error only while permission is granted.
+        let found: Bool? = try? operations.contains(id)
+        switch RestAlarmLedger.disposition(authorized: authorized, found: found) {
+        case .drop: break
+        case .keep: retained.append(id)
+        case .cancel:
+          do { try operations.cancel(id) } catch {
             if authorized { throw error }
             retained.append(id)
           }
         }
-        if revision != generation { continue }
-        let cleaned = RestCheckpoint(state: desired.state, metadata: desired.metadata,
-          alarmID: desired.alarmID, scheduledAlarmID: desired.scheduledAlarmID, retiredAlarmIDs: retained)
-        try save?(cleaned)
-        checkpoint = cleaned
-        if case .running(let end) = desired.state {
-          if authorized, let id = desired.alarmID {
-            let exists = try operations.contains(id)
-            // Once an OS acknowledgement is durable, a missing alarm means it was stopped
-            // or removed. Do not resurrect a rest the user dismissed on the Lock Screen.
-            // A deadline that has passed with no alarm left to finish it is over as well:
-            // nothing else would end it, and it would come back after every relaunch.
-            if !exists, desired.scheduledAlarmID == id || end <= .now {
-              transition(to: .idle, metadata: nil)
-              if revision != generation { continue }
-              return
-            }
-            // A ringing alarm (`exists` past the deadline) is left alone; its Stop ends the rest.
-            if end > .now, let metadata = desired.metadata {
-              // Relaunch keeps an existing alarm. A fresh request uses its already-journalled ID.
-              if !exists {
-                try await operations.schedule(id, .seconds(max(0, end.timeIntervalSinceNow)), metadata)
-              }
-              if revision != generation { continue }
-              let acknowledged = RestCheckpoint(state: desired.state, metadata: desired.metadata,
-                alarmID: id, scheduledAlarmID: id, retiredAlarmIDs: [])
-              try save?(acknowledged)
-              checkpoint = acknowledged
-            }
-          } else if end <= .now {
-            // No alarm can end this rest, so the app ends it at its deadline.
-            transition(to: .idle, metadata: nil)
-            if revision != generation { continue }
-            return
-          } else if !authorized {
-            // The durable deadline stays: the countdown still runs in the app, it just cannot
-            // alert. The deadline wake ends it, and an authorization update schedules it.
-            throw RestControllerError.authorizationDenied
-          }
-        }
-        if revision != generation { continue }
-        if pendingTransition == nil { lastError = nil }
-        return
-      } catch {
-        if revision != generation { continue }
-        lastError = error
-        return
       }
+      try await persist(RestCheckpoint(state: desired.state, metadata: desired.metadata,
+        alarmID: desired.alarmID, scheduledAlarmID: desired.scheduledAlarmID, retiredAlarmIDs: retained))
+      if case .running(let end) = desired.state {
+        if authorized, let id = desired.alarmID {
+          let exists = try operations.contains(id)
+          // Past the deadline, an alarm that is still there is ringing and its Stop ends the rest.
+          // One that is gone leaves nothing to end the rest, so the rest is over.
+          if !exists, end <= .now {
+            await transition(to: .idle, metadata: nil)
+            return
+          }
+          // Before the deadline a missing alarm is scheduled again under its journalled ID. It was
+          // never scheduled, or the OS lost it (after a restart, for example), and the rest is still
+          // owed to the lifter. Cancelling it here would end a rest that has time left.
+          if end > .now, let metadata = desired.metadata {
+            if !exists {
+              try await operations.schedule(id, .seconds(max(0, end.timeIntervalSinceNow)), metadata)
+            }
+            try await persist(RestCheckpoint(state: desired.state, metadata: desired.metadata,
+              alarmID: id, scheduledAlarmID: id, retiredAlarmIDs: []))
+          }
+        } else if end <= .now {
+          // No alarm can end this rest, so the app ends it at its deadline.
+          await transition(to: .idle, metadata: nil)
+          return
+        } else if !authorized {
+          // The durable deadline stays: the countdown still runs in the app, it just cannot
+          // alert. The deadline wake ends it, and an authorization update schedules it.
+          throw RestControllerError.authorizationDenied
+        }
+      }
+      if pendingTransition == nil {
+        // Denied alarms are reported for as long as a rest is on screen, paused or running.
+        lastError = (!authorized && checkpoint.state != .idle) ? RestControllerError.authorizationDenied : nil
+      }
+    } catch {
+      lastError = error
     }
+  }
+
+  private func persist(_ value: RestCheckpoint) async throws {
+    try await save?(value)
+    checkpoint = value
+  }
+
+  /// See `restEndsSilently`. Latched while a rest runs; it is not cleared when the rest ends.
+  private func refreshRestEndsSilently() {
+    if checkpoint.state.isRunning { restEndsSilently = issue != nil }
   }
 }
 

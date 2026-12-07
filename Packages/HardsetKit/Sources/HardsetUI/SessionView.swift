@@ -80,6 +80,8 @@ public struct SessionView: View {
   /// The bottom inset the screen already has from the tab bar, measured, so the room reserved for
   /// the keypad is only what the keypad covers beyond it.
   @State private var outerBottomInset: CGFloat = 0
+  /// Keep the covered session's bottom reservation unchanged during the AX logger.
+  @State private var sessionBottomInsetHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
   /// be refused or queued while the keypad is still presented.
   @State private var afterKeypadCloses: (() -> Void)?
@@ -241,9 +243,14 @@ public struct SessionView: View {
         )
         .keypadSheetPresentation(
           isPresented: isKeypadPresented, onDismiss: keypadDidDismiss,
-          inlineHeight: reachTargets == nil ? nil : padHeight
+          inlineHeight: reachTargets == nil ? nil : padHeight,
+          usesFullScreen: dynamicTypeSize.isAccessibilitySize
         ) {
-          keypadSheet
+          if dynamicTypeSize.isAccessibilitySize {
+            accessibilityLogger
+          } else {
+            keypadSheet
+          }
         }
       )
     )
@@ -317,7 +324,15 @@ public struct SessionView: View {
       // trapped underneath it. A guessed 72 pt allowance used to sit on top of this and was wrong as
       // soon as the bar wrapped onto two lines.
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        bottomInset
+        if dynamicTypeSize.isAccessibilitySize && keypad != nil {
+          Color.clear.frame(height: sessionBottomInsetHeight)
+            .accessibilityHidden(true)
+        } else {
+          bottomInset
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+              sessionBottomInsetHeight = height
+            }
+        }
       }
       .onGeometryChange(for: CGFloat.self) { geometry in
         geometry.safeAreaInsets.bottom
@@ -333,6 +348,9 @@ public struct SessionView: View {
         }
       }
     }
+    // A covered row must never be mistaken for the real row in the full-screen logger.
+    .environment(
+      \.reachTargets, dynamicTypeSize.isAccessibilitySize && keypad != nil ? nil : reachTargets)
   }
 
   /// The two dialogs this screen can raise. They are presentation modifiers, so they sit outside the
@@ -347,10 +365,11 @@ public struct SessionView: View {
     onDiscard: (() -> Void)?
   ) -> some View {
     content
-      .confirmationDialog(
+      // Alerts, not confirmation dialogs: a confirmation dialog can be drawn as a popover that drops
+      // its cancel-role button, leaving a tap outside as the only way out.
+      .alert(
         "Remove this movement?",
         isPresented: isConfirmingRemoval,
-        titleVisibility: .visible,
         presenting: removal
       ) { request in
         Button("Remove \(request.name)", role: .destructive) {
@@ -360,10 +379,9 @@ public struct SessionView: View {
       } message: { request in
         Text(Self.removalMessage(for: request))
       }
-      .confirmationDialog(
+      .alert(
         "Discard this workout?",
-        isPresented: isConfirmingDiscard,
-        titleVisibility: .visible
+        isPresented: isConfirmingDiscard
       ) {
         Button("Discard workout", role: .destructive) { onDiscard?() }
         Button("Keep workout", role: .cancel) {}
@@ -667,6 +685,7 @@ public struct SessionView: View {
       editingSlotID: editsThisCard ? keypad?.slotID : nil,
       editingField: editsThisCard ? keypad?.field : nil,
       editingText: editsThisCard ? keypadBuffer.displayText : nil,
+      relocatedSlotID: dynamicTypeSize.isAccessibilitySize && editsThisCard ? keypad?.slotID : nil,
       onBeginEditing: { slot, field in
         beginEditing(exerciseID: id, slotID: slot.id, field: field)
       },
@@ -1493,7 +1512,59 @@ public struct SessionView: View {
     return "\(exercise.exerciseName) · \(set)" + (target.isCorrection ? " · Correcting" : "")
   }
 
-  private var keypadSheet: some View {
+  /// One scrolling surface holds the actual bound row above the same pad. Nothing competes for
+  /// the small viewport left above a sheet, and every key remains reachable at larger text sizes.
+  private var accessibilityLogger: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        if let target = keypad ?? shownKeypad {
+          if let context = keypadContext(for: target) {
+            Text(context)
+              .font(Tokens.Text.sectionHeader)
+              .foregroundStyle(Tokens.Color.chalk)
+              .padding(.horizontal, Tokens.Spacing.loose)
+              .padding(.top, Tokens.Spacing.loose)
+          }
+          loggerRow(for: target)
+            .padding(.horizontal, Tokens.Spacing.loose)
+            .padding(.top, Tokens.Spacing.regular)
+        }
+        keypadContents(showsContext: false)
+      }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .background(Tokens.Color.steel)
+    .hardsetControlSurface(.steel)
+    .accessibilityIdentifier("accessibility-set-logger")
+    .reachTarget(.loggerViewport)
+    // Done is the explicit exit. It uses the same correction commit as the ordinary sheet.
+    .interactiveDismissDisabled()
+    .accessibilityAction(.escape) { dismissKeypad() }
+  }
+
+  @ViewBuilder private func loggerRow(for target: KeypadTarget) -> some View {
+    if let exerciseIndex = exercises.firstIndex(where: { $0.id == target.exerciseID }),
+      let slotIndex = exercises[exerciseIndex].slots.firstIndex(where: { $0.id == target.slotID })
+    {
+      let exercise = exercises[exerciseIndex]
+      let slot = exercise.slots[slotIndex]
+      ExerciseSetRow(
+        exercise: exercise, slot: $exercises[exerciseIndex].slots[slotIndex], unit: unit,
+        accentOverride: false, allowsCorrection: onCorrectSet != nil,
+        editingField: target.field, editingText: keypadBuffer.displayText,
+        onLog: { onLogSet(target.exerciseID, slot) },
+        onBeginEditing: { field in
+          beginEditing(exerciseID: target.exerciseID, slotID: target.slotID, field: field)
+        },
+        onUndo: onUndoSet.map { undo in { _ = undo(target.exerciseID, slot) } },
+        onEdit: onUndoSet == nil ? nil : { editSet(slot, inExercise: target.exerciseID) },
+        onRemove: onRemoveSet.map { remove in { remove(target.exerciseID, slot) } }
+      )
+      .accessibilityIdentifier("logger-set-row")
+    }
+  }
+
+  private func keypadContents(showsContext: Bool) -> some View {
     let target = keypad ?? shownKeypad
     let field = target?.field ?? .weight
     // The weight steps are the machine's real increment where one is recorded, the same number the
@@ -1501,30 +1572,34 @@ public struct SessionView: View {
     let machineIncrementKg = target.flatMap { target in
       exercises.first(where: { $0.id == target.exerciseID })?.machineIncrementKg
     }
-    return ScrollView {
-      VStack(spacing: 0) {
-        // The keypad covers the bottom of the screen where errors are shown, so a set that fails
-        // to log from here says so here.
-        if let errorMessage {
-          HardsetBanner(.error, message: errorMessage)
-            .padding(.horizontal, Tokens.Spacing.regular)
-            .padding(.top, Tokens.Spacing.loose)
-        }
-        NumericPad(
-          buffer: keypadBinding,
-          title: field == .weight ? "Weight" : "Reps",
-          context: target.flatMap { keypadContext(for: $0) },
-          unit: field == .weight ? unit.abbreviation : "reps",
-          restEndsAt: runningRestEnd,
-          onDone: { dismissKeypad() },
-          onNext: field == .weight ? { advanceToReps() } : nil,
-          // A correction has no "Log set": the set is already logged, and Done writes the change.
-          onLog: field == .reps && target?.isCorrection != true ? { logFromKeypad() } : nil,
-          canLog: targetedSlot?.draft.isLoggable ?? false,
-          weightSteps: QuickSteps.weight(machineIncrementKg: machineIncrementKg, unit: unit)
-        )
-        .reachTarget(.keypad)
+    return VStack(spacing: 0) {
+      // The keypad covers the bottom of the screen where errors are shown, so a set that fails
+      // to log from here says so here.
+      if let errorMessage {
+        HardsetBanner(.error, message: errorMessage)
+          .padding(.horizontal, Tokens.Spacing.regular)
+          .padding(.top, Tokens.Spacing.loose)
       }
+      NumericPad(
+        buffer: keypadBinding,
+        title: field == .weight ? "Weight" : "Reps",
+        context: showsContext ? target.flatMap { keypadContext(for: $0) } : nil,
+        unit: field == .weight ? unit.abbreviation : "reps",
+        restEndsAt: runningRestEnd,
+        onDone: { dismissKeypad() },
+        onNext: field == .weight ? { advanceToReps() } : nil,
+        // A correction has no "Log set": the set is already logged, and Done writes the change.
+        onLog: field == .reps && target?.isCorrection != true ? { logFromKeypad() } : nil,
+        canLog: targetedSlot?.draft.isLoggable ?? false,
+        weightSteps: QuickSteps.weight(machineIncrementKg: machineIncrementKg, unit: unit)
+      )
+      .reachTarget(.keypad)
+    }
+  }
+
+  private var keypadSheet: some View {
+    ScrollView {
+      keypadContents(showsContext: true)
       // Measured rather than fixed. A hard-coded 370 pt detent was shorter than the pad's own
       // minimum (380 pt before any larger text), so the bottom row could clip; the scroll view
       // keeps every key reachable when the measured height exceeds what the screen offers.
@@ -1540,7 +1615,7 @@ public struct SessionView: View {
     // would be covered. Retargeting does not scroll: a row tapped while the keypad is up was
     // already in view.
     .onAppear {
-      if let target {
+      if let target = keypad ?? shownKeypad {
         scrollRequest = ScrollRequest(target: .view(target.slotID), anchor: nil)
       }
     }
@@ -1642,20 +1717,35 @@ private struct KeypadSheetPresentation<Sheet: View>: ViewModifier {
   @Binding var isPresented: Bool
   let onDismiss: () -> Void
   let inlineHeight: CGFloat?
+  let usesFullScreen: Bool
   let sheet: () -> Sheet
 
   init(
     isPresented: Binding<Bool>, onDismiss: @escaping () -> Void, inlineHeight: CGFloat?,
+    usesFullScreen: Bool,
     @ViewBuilder sheet: @escaping () -> Sheet
   ) {
     _isPresented = isPresented
     self.onDismiss = onDismiss
     self.inlineHeight = inlineHeight
+    self.usesFullScreen = usesFullScreen
     self.sheet = sheet
   }
 
   func body(content: Content) -> some View {
-    if let inlineHeight {
+    if inlineHeight != nil && usesFullScreen {
+      content
+        .accessibilityHidden(isPresented)
+        .overlay {
+          if isPresented {
+            sheet()
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        }
+        .onChange(of: isPresented) { old, new in
+          if old && !new { onDismiss() }
+        }
+    } else if let inlineHeight {
       content
         .overlay(alignment: .bottom) {
           if isPresented {
@@ -1667,7 +1757,15 @@ private struct KeypadSheetPresentation<Sheet: View>: ViewModifier {
           if old && !new { onDismiss() }
         }
     } else {
-      content.sheet(isPresented: $isPresented, onDismiss: onDismiss, content: sheet)
+      if usesFullScreen {
+        #if os(iOS)
+          content.fullScreenCover(isPresented: $isPresented, onDismiss: onDismiss, content: sheet)
+        #else
+          content.sheet(isPresented: $isPresented, onDismiss: onDismiss, content: sheet)
+        #endif
+      } else {
+        content.sheet(isPresented: $isPresented, onDismiss: onDismiss, content: sheet)
+      }
     }
   }
 }
@@ -1695,11 +1793,13 @@ private struct InlineKeypadSurface<Content: View>: View {
 extension View {
   fileprivate func keypadSheetPresentation<Sheet: View>(
     isPresented: Binding<Bool>, onDismiss: @escaping () -> Void, inlineHeight: CGFloat?,
+    usesFullScreen: Bool,
     @ViewBuilder sheet: @escaping () -> Sheet
   ) -> some View {
     modifier(
       KeypadSheetPresentation(
-        isPresented: isPresented, onDismiss: onDismiss, inlineHeight: inlineHeight, sheet: sheet))
+        isPresented: isPresented, onDismiss: onDismiss, inlineHeight: inlineHeight,
+        usesFullScreen: usesFullScreen, sheet: sheet))
   }
 }
 

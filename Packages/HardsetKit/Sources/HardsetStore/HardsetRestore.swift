@@ -283,7 +283,6 @@ nonisolated struct HardsetRestorePlan: Sendable {
   }
 
   var savedWorkouts: Int { rows("workoutTemplates").count }
-  var bodyweightEntries: Int { rows("bodyweightEntries").count }
 
   /// The workouts the file would add, as the import preview card shows them.
   func previewWorkouts() -> [WorkoutImportPreview.Workout] {
@@ -339,7 +338,7 @@ nonisolated struct HardsetRestorePlan: Sendable {
     return WorkoutImportPreview(
       source: "Hardset", sessions: workouts, interpretation: interpretation, originalCSV: text,
       skipped: [], restore: .init(
-        layout: layout, savedWorkouts: savedWorkouts, bodyweightEntries: bodyweightEntries,
+        layout: layout, savedWorkouts: savedWorkouts,
         unfinishedWorkouts: unfinishedWorkouts, plan: self))
   }
 }

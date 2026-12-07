@@ -91,27 +91,40 @@ public struct WorkoutReceipt: Hashable, Sendable, Identifiable {
     /// record can state the margin it needed. `nil` when the machine has none saved, or there is no
     /// machine, and the detector then assumed one 5 lb plate.
     public let incrementKg: Double?
+    /// How the recorded machine's labelled load is produced, from `machines.loadType`. Read only
+    /// through `machineLoadType`, because a set with no machine has no machine's scale. Wording
+    /// only: nothing is computed from it.
+    public let loadType: MachineLoadType
 
     public init(
       id: SetID, exerciseID: ExerciseID?, exerciseName: String, equipment: Equipment,
       weightKg: Double, reps: Int, isWarmup: Bool, records: [PersonalRecord] = [],
-      isImported: Bool = false, loadAssumption: String? = nil, incrementKg: Double? = nil
+      isImported: Bool = false, loadAssumption: String? = nil, incrementKg: Double? = nil,
+      loadType: MachineLoadType = .unknown
     ) {
       self.id = id; self.exerciseID = exerciseID; self.exerciseName = exerciseName
       self.equipment = equipment; self.weightKg = weightKg; self.reps = reps
       self.isWarmup = isWarmup; self.records = records
       self.loadAssumption = loadAssumption; self.isImported = isImported
       self.incrementKg = incrementKg
+      self.loadType = loadType
     }
 
     /// A line known only by its machine name, as previews build them. With no machine the
     /// equipment is treated as unrecorded, which never claims more than is known.
     public init(id: SetID, exerciseName: String, machineName: String?, weightKg: Double,
-      reps: Int, isWarmup: Bool, records: [PersonalRecord] = [], isImported: Bool = false, loadAssumption: String? = nil) {
+      reps: Int, isWarmup: Bool, records: [PersonalRecord] = [], isImported: Bool = false, loadAssumption: String? = nil,
+      loadType: MachineLoadType = .unknown) {
       self.init(
         id: id, exerciseID: nil, exerciseName: exerciseName,
         equipment: machineName.map(Equipment.machine) ?? .unrecorded, weightKg: weightKg,
-        reps: reps, isWarmup: isWarmup, records: records, isImported: isImported, loadAssumption: loadAssumption)
+        reps: reps, isWarmup: isWarmup, records: records, isImported: isImported, loadAssumption: loadAssumption,
+        loadType: loadType)
+    }
+
+    /// The machine's load type, or `nil` when the set has no machine and so no machine's scale.
+    public var machineLoadType: MachineLoadType? {
+      machineName == nil ? nil : loadType
     }
 
     /// The recorded machine's name, or `nil` when the set has none.

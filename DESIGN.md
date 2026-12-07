@@ -30,8 +30,7 @@ the code does yet, so a reader does not look for a screen that has not moved.
   notice and muscle history's four-week comparison and lifetime figures. The audit there lists every
   figure and says which derivation explains it.
 - Not yet in code, so the bullets below that name these describe where they are going: whatever a
-  screen draws for itself instead of through the kit. That is the scorecard headline's type role and
-  the onboarding surfaces. It also includes three private outlined-card button styles that each draw their own
+  screen draws for itself instead of through the kit. That is the onboarding surfaces. It also includes three private outlined-card button styles that each draw their own
   stroke: the History row, the Settings disclosure row and the receipt's link row, plus the
   methodology citation card. A screen that uses the kit picks up the new look with no change; one that draws its own
   face or stroke keeps the old one until it is migrated.
@@ -164,8 +163,12 @@ confidence", with what it is about before it ("From another machine · Low confi
 info glyph that says it opens. The words carry the level and no hue does; see `CertaintyBadge`.
 
 An estimate derived from a formula is never High: an estimated one-rep max tops out at Moderate,
-because the research behind it finds the formula overestimating from about five reps, and only a
-measured single, which estimates nothing, is High. `StrengthMath.estimatedOneRepMax` decides this
+because the error that matters is between people and between exercises (the standard error of a
+one-rep max predicted from a 5-rep max was 2.98 kg on a chest press and 16.16 kg on a leg press) and no
+choice of formula removes it, and only a measured single, which estimates nothing, is High. The
+10-rep boundary is supported by the validation studies; Low at 11 and 12 reps and nothing above is
+Hardset's own extrapolation from them and not a cited cut. Every reps-to-failure equation also assumes
+the set went to failure, so a set stopped short understates the max. `StrengthMath.estimatedOneRepMax` decides this
 beside the figure, and every badge, record line and disclosure beside an estimate reads it from
 there. This matches the Volume ladder, which never exceeds Moderate either.
 
@@ -436,6 +439,15 @@ Selection rows, the unit switch and pickers stay silent.
     presented again. The last field offers `Log set`, so a changed set is entered and logged without
     a trip back to the row's check. Type a weight, Next, type the reps, Log set: no cursor and no
     second tap on the reps field. A set that is already right is one tap on its check.
+  - **Accessibility sizes use a full-screen logger.** The real `SetRowView`, with the same slot
+    binding, last-time figures, machine steps and correction actions, sits above `NumericPad` in
+    one scroll view. Its whole row is on screen when the logger opens; the keys and footer scroll
+    into reach below it. The session keeps an empty spacer at the row's measured height and retains
+    its bottom reservation, so Done returns to the same scroll position without a duplicate row.
+    Ordinary sizes retain the measured sheet and background interaction. The full-screen logger
+    reuses the existing steel surface, typography, spacing and controls; it adds no motion or tokens.
+    System presentation handles Reduce Motion. `SingleThumbReachTests` strictly measures the AX3
+    row and its log control inside the logger, and the real-app journey verifies hit targets and entry.
   - **The steps are the machine's.** The pad's quick steps are the machine's recorded increment as
     minus two, minus one, plus one and plus two of it, in the unit the pad shows (`QuickSteps`), and
     the row's −/+ use the same number, so the pad never steps to a load the equipment cannot hold. A
@@ -454,7 +466,7 @@ Selection rows, the unit switch and pickers stay silent.
   | The lifter needs | It lives | Reach |
   | --- | --- | --- |
   | Log a set that is right | The check at the trailing edge of its row, 64 pt, in the list | Scrolls into the lower part of the screen; the list is flicked with the same thumb |
-  | Type a weight or reps | The pad, pinned at the bottom; the row's figures open it | Pad top at or below 40% of the screen, every key below that |
+  | Type a weight or reps | Ordinary sizes: pad at the bottom. Accessibility sizes: row and pad in a full-screen logger | Ordinary pad top at or below 40%; AX logger opens on the whole edited row and scrolls to every key |
   | Weight to reps, Log set, Done | The pad's footer: Next, Log set and Done, 56 pt | Bottom of the pad, the bottom of the screen |
   | Step the load | The pad's quick steps, and −/+ under the next row where the machine's step is recorded | Pad; the next row, wherever the list has put it |
   | Rest: −15, +15, pause, skip, next rest | The rest bar, pinned at the bottom; the next-rest row at ordinary sizes only | At or below 60% of the screen |
@@ -542,7 +554,10 @@ Selection rows, the unit switch and pickers stay silent.
   an outline only under Increase Contrast or Button Shapes. Its `.language` style, which the live
   session uses, is the same control as a phrase with an info glyph and no tint, and the disclosure it
   opens restates the level as a chalk heading instead of a capsule; the other screens keep the
-  capsule until they are rebuilt. A message-only banner speaks only its message to
+  capsule until they are rebuilt. The disclosure itself, in every form (the anchored popover, the large-text sheet, and the sheet the
+  system sometimes draws a popover as), has a named Done button above its content and scrolls: the
+  popover grows to its content up to 480 pt and scrolls past that, so no word is cut off and the way
+  out is never only a tap on empty space. It adds no token and no motion. A message-only banner speaks only its message to
   VoiceOver, as it does today; speaking the kind is recorded for the accessibility pass. A
   picker's error banner (gym, machine and exercise pickers) is pinned above the list at ordinary
   sizes and moves into the scrolling content at accessibility sizes, so a tall banner can never
@@ -632,8 +647,10 @@ Selection rows, the unit switch and pickers stay silent.
   as a length and never as a clock face ("2 min", "1 h 44 min", nothing under a minute, so "1:44" is
   never read as an hour and forty-four minutes; History says it the same way), a
   chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb volume"
-  beside the figure, as History says "800 lb volume", and "Weight × reps" under it, so a bare "800 lb"
-  is never read as a lift:
+  beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as labelled on
+  each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines the working sets
+  were on, and say only "Sum of weight × reps" when none was on a machine), so a bare "800 lb"
+  is never read as a lift or as a force measured at a handle:
   the subject of this screen is starting a workout, so the number sits beside the action and does not outrank it)
   over a `StatLedger` of working sets and reps at `figureXL`, and the movements in `label` and
   `chalkDim`. With no volume, as in a bodyweight session, there is no monument and the ledger is
@@ -736,7 +753,8 @@ Selection rows, the unit switch and pickers stay silent.
   row's button. It opens the latest session, the baseline and everything left out (see Inspectable
   figures), and a failed read says so under that row's control. It adds no token and no motion.
 - **Scorecard** (`WorkoutReceiptView`, `ScorecardCopy`): the block at the top of a finished workout's
-  receipt, in `hardsetCard`. The headline, "Beat last time on 5 of 7", is in `readout`; a record line sits
+  receipt, in `hardsetCard`. The headline, "Beat last time on 5 of 7", is a sentence that holds a figure, so it is `title` with
+  tabular digits and not the condensed figure face; a record line sits
   on `plateYellowSurface` with its trophy; "Biggest gain: Chest press, estimated max +6%" names its
   metric, and an estimated gain wears a non-interactive `CertaintyCapsule` on its own line beneath it
   (the share text says the same in words, "· Moderate confidence", because the receipt is rendered into an
@@ -750,9 +768,9 @@ Selection rows, the unit switch and pickers stay silent.
   the biggest gain carries a quiet "Worked from this gain" control beneath its line that opens this
   workout's sets, last time's and what was left out; the shared image never draws it. The receipt's
   own sets, the load and reps the lifter typed, are `figureXL` with the unit and the multiply sign
-  as the quiet words between them, because they are measurements; the scorecard's headline stays
-  `readout` and its estimated gain stays a sentence, so on the receipt too the estimates are the
-  smaller figures. It has no monument. It adds no token and no motion.
+  as the quiet words between them, because they are measurements; the scorecard's headline and its
+  estimated gain are sentences in `title` and `label`, so on the receipt too the estimates are the
+  smaller type. It has no monument. It adds no token and no motion.
 - **Save as workout** (receipt): a `secondary` button under the share actions, offered for a workout with
   sets and not for an imported one, whose movements are kept apart from the catalogue's. It asks for a
   name in `NameEntrySheet`, builds the plan from the workout's movements in their order with the number
@@ -782,13 +800,23 @@ Selection rows, the unit switch and pickers stay silent.
   line as imported history, an imported series has a working of its own and says what its records were
   compared with, and a movement a workout import created is marked as one on the lines that count it. Its
   confidence is whatever the estimator gives, and the account states the ladder from the estimator itself,
-  so a formula's figure never reads higher than Moderate. A correction to a finished set shows in the
+  so a formula's figure never reads higher than Moderate. A machine's estimated max says it is on that machine's
+  scale, and Train's volume says its loads are as labelled on each machine, in words that follow the machine's
+  `loadType` (`MachineLoadType`, wording only; `unknown`, which every machine is today, still says what the
+  number is). An estimated max in the 2 to 12 rep range also carries one "Other formulas" line, "Seven
+  published formulas give 112.5–119 kg", computed by `StrengthMath.formulaRange` from the figure's own load
+  and reps and labelled as disagreement between formulas and not as the estimate's error; it is a sentence
+  and not a band, and it leaves the figure alone. A correction to a finished set shows in the
   working as it shows in the figure: a receipt's records are derived from the receipt as it is read now,
   found again by the set's id, and a chart's from the history as it is read now, so neither explains a
   record or an estimate from the figures before the correction. It adds no token and no motion.
 - **History search and month jump** (`HistorySearch`, `HistorySearchBar`, `HistoryMonthJumpSheet`): under the
   History header, the app's own search field and, beside it, a round calendar header button. The field finds
-  workouts by movement, machine or gym and says so in its prompt; typing waits for a pause before anything is
+  workouts by movement, machine or gym. Its prompt is "Movement, machine or gym", short enough to be read whole
+  on one line beside the calendar button; the full sentence ("Searches movement, machine and gym names.") is the
+  field's accessibility hint at every size, and at accessibility sizes, where no placeholder holds the three on one
+  line, the prompt is "Search" and the sentence is a wrapping `provenance` line in `chalkDim` under the field.
+  Typing waits for a pause before anything is
   read, and the results are the same month-grouped cards, opening the same receipt, with a subtitle that names
   the words ("7 workouts match “bench”, newest first"). A search that finds nothing is a `HardsetEmptyState`
   that names the words, "No workouts match “deadlift”", never a blank screen; one still being read says so in
@@ -821,6 +849,9 @@ Selection rows, the unit switch and pickers stay silent.
   the list they would cover the set being logged. The movement and set are still read aloud, the card's
   rest control still sets the next rest, and "Paused" is kept, since a frozen number is otherwise
   indistinguishable from a running one.
+  Under "Resting" the bar names the movement and, only when a set was logged, which one ("Chest press,
+  set 2 of 4"). A rest started from the card before any set is the movement alone, and is spoken "for"
+  the movement and never "after" a set that does not exist (`RestMetadata.barContext`).
 - **Navigation titles** (`hardsetNavigationTitle`): the one title that may shrink, with
   `minimumScaleFactor(0.8)`, so a long exercise name stays on a single line in a bar. It is a
   documented exception to "adaptive layouts in place of shrinking text".
@@ -1129,6 +1160,10 @@ components rather than native spinners.
 - The machine picker’s load-step editor uses the existing numeric pad and an explicit
   Save action. Blank means unknown. Changing a saved step preserves all current draft
   values; logger VoiceOver actions expose the same one-step adjustments as the buttons.
+- The denied-alarms caveat above every tab is one control at every size, "Rest alerts are off" with its
+  symbol, opening the full words and Open Settings in a sheet; the message and button drawn in full
+  pinned about a quarter of the live session and clipped the movement header. The failures a retry
+  can fix keep their words and button in view at ordinary sizes.
 - Rest recovery failure appears above every tab and prevents new timer commands until
   recovery succeeds. It does not block the workout database, personal history or export.
 

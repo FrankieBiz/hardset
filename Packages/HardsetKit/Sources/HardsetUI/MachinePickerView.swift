@@ -169,11 +169,11 @@ public struct MachinePickerView: View {
     }
     .background(Tokens.Color.canvas)
     .pickerCancelAction(onCancel)
-    // Asked once, because nothing in the app brings a removed machine back to the list.
-    .confirmationDialog(
+    // Asked once, because nothing in the app brings a removed machine back to the list. An alert, not a
+    // confirmation dialog: inside a sheet a dialog is drawn as a popover with no Cancel row.
+    .alert(
       archiveTitle,
       isPresented: isConfirmingArchive,
-      titleVisibility: .visible,
       presenting: archiveCandidate
     ) { option in
       Button("Remove", role: .destructive) { onArchive?(option.id) }

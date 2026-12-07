@@ -78,7 +78,8 @@ public nonisolated struct ReceiptStore: Sendable {
             : WorkoutReceipt.Equipment(machineName: machineName, modality: modalities[set.exerciseID] ?? nil),
           weightKg: set.weightKg, reps: set.reps, isWarmup: set.isWarmup, records: records, isImported: imported,
           loadAssumption: (modalities[set.exerciseID] ?? nil) == nil ? ExerciseModality.unknownLoadAssumption : nil,
-          incrementKg: machine?.stackIncrementKg))
+          incrementKg: machine?.stackIncrementKg,
+          loadType: machine.map { MachineLoadType(storedValue: $0.loadType) } ?? .unknown))
         if !set.isWarmup {
           history[key, default: []].append(.init(weightKg: set.weightKg, reps: set.reps, completedAt: set.completedAt))
         }

@@ -198,4 +198,68 @@ struct MonumentWorkingTests {
     #expect(account.rule.contains("no confidence rating"))
     #expect(account.spoken.hasPrefix("Volume, 1,800 kg"))
   }
+
+  // MARK: - What a labelled load is
+
+  @Test("With machines of unknown type the rule says each load is as labelled, and cautions about the handle")
+  func volumeRuleSaysWhatTheLoadIs() {
+    let account = SessionVolumeWorking.derive(lines: lines).account(title: "Pull day", format: format)
+    #expect(account.rule.contains("Each load is taken as labelled on the machine."))
+    #expect(account.rule.contains("A pulley or lever can make a labelled kilogram heavier or lighter at the handle."))
+    // The sum and its other words are the ones that were always there.
+    #expect(account.rule.contains("no confidence rating"))
+    #expect(account.figure == "1,800 kg")
+  }
+
+  @Test("The rule is worded from the machines' load type, and a plate-loaded one is plates added")
+  func volumeRuleFollowsTheLoadType() {
+    let plates = [
+      WorkoutReceipt.Line(
+        id: SetID(), exerciseName: "Leg press", machineName: "Hammer", weightKg: 100, reps: 10,
+        isWarmup: false, loadType: .plateLoaded)
+    ]
+    let account = SessionVolumeWorking.derive(lines: plates).account(title: "Legs", format: format)
+    #expect(account.rule.contains("Each load is taken as the plates you added."))
+    #expect(account.rule.contains("A sled, lever or rail can make the plates you added heavier or lighter at the handle."))
+    #expect(!account.rule.contains("pulley"))
+  }
+
+  @Test("A mix of load types is worded as unknown, which is true of all of them")
+  func mixedLoadTypes() {
+    let mixed = [
+      WorkoutReceipt.Line(
+        id: SetID(), exerciseName: "Leg press", machineName: "Hammer", weightKg: 100, reps: 10,
+        isWarmup: false, loadType: .plateLoaded),
+      WorkoutReceipt.Line(
+        id: SetID(), exerciseName: "Row", machineName: "Cybex", weightKg: 50, reps: 10,
+        isWarmup: false, loadType: .cable),
+    ]
+    let account = SessionVolumeWorking.derive(lines: mixed).account(title: "Mixed", format: format)
+    #expect(account.rule.contains("Each load is taken as labelled on the machine."))
+  }
+
+  @Test("A workout with no machine says nothing about labels, and a warm-up's machine does not count")
+  func noMachineNoLabelCaution() {
+    let freeOnly = [line("Pull-up", 10, 8, machine: nil)]
+    let free = SessionVolumeWorking.derive(lines: freeOnly).account(title: "Pull day", format: format)
+    #expect(!free.rule.contains("labelled"))
+    #expect(!free.rule.contains("handle"))
+
+    // The machine set was a warm-up, which is left out of volume, so the volume has no machine in it.
+    let warmupOnMachine = [line("Leg press", 60, 12, warmup: true), line("Pull-up", 10, 8, machine: nil)]
+    let account = SessionVolumeWorking.derive(lines: warmupOnMachine).account(title: "Mixed", format: format)
+    #expect(!account.rule.contains("labelled"))
+  }
+
+  @Test("The load type changes no figure: volume is the same sum whatever it is")
+  func volumeIgnoresTheLoadType() {
+    for type in MachineLoadType.allCases {
+      let typed = [
+        WorkoutReceipt.Line(
+          id: SetID(), exerciseName: "Leg press", machineName: "Hammer", weightKg: 100, reps: 10,
+          isWarmup: false, loadType: type)
+      ]
+      #expect(SessionVolumeWorking.derive(lines: typed).volume.volumeKg == 1000, "\(type)")
+    }
+  }
 }

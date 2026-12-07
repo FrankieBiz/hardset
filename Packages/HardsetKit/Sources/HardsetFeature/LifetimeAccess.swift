@@ -1,4 +1,5 @@
 import Foundation
+import HardsetCore
 import Observation
 import StoreKit
 
@@ -11,37 +12,69 @@ import StoreKit
 /// be locked away from the person who built it. There the surface is included, StoreKit is not
 /// asked, and `developmentNote` is shown beside it so the build never implies a purchase was made.
 /// App Store and TestFlight builds keep the paid gate unchanged.
+///
+/// The decisions about what the answers mean live in `LifetimeEntitlement` (HardsetCore), where they
+/// are tested on any host. This class makes the StoreKit calls and states what they found.
 @MainActor
 @Observable
-final class LifetimeAccess {
+public final class LifetimeAccess {
   /// The one instance the app uses, so a purchase or restore made in Settings is the same state the
   /// Volume tab's sheet reads, and an owner never sees the offer while a second instance loads.
-  static let shared = LifetimeAccess()
+  public static let shared = LifetimeAccess()
 
   /// Shown wherever a development build presents the surface as included.
   static let developmentNote =
     "Development build: muscle history is included. Nothing was purchased."
+  static let pendingMessage = "Purchase is pending approval."
+  static let activeMessage = "Lifetime access is active."
+  static let unverifiedMessage =
+    "Your purchase could not be verified right now. Check your connection, then try again or restore purchases."
+  static let loadFailedMessage = "Could not load the lifetime purchase. Check your connection and try again."
+  static let unavailableMessage =
+    "The lifetime purchase isn't available right now. Logging, history and exports stay free."
 
   private(set) var product: Product?
-  private(set) var isUnlocked: Bool
+  /// What StoreKit has said about the product, and whether the first read has finished.
+  private(set) var entitlement = LifetimeEntitlement()
   /// Included because of how this build was signed, not because anything was bought.
   let isDevelopmentBuild: Bool
   private(set) var isWorking = false
-  /// The first entitlement check has finished, so `isUnlocked == false` is an answer rather than
-  /// "not known yet". A screen gating on the entitlement waits for this instead of flashing the
-  /// offer at an owner. Always true for a development build, which never asks StoreKit.
-  private(set) var hasLoaded: Bool
   /// The last attempt to load the product failed, as opposed to succeeding with no product.
   private(set) var loadFailed = false
+  /// The storefront read has finished at least once, successfully or not. Until it has, a lifter
+  /// who might still need to buy is shown the checking state rather than nothing.
+  private(set) var hasReadProduct = false
   private(set) var message: String?
   let productID = "com.hardset.app.lifetime"
   @ObservationIgnored private var updates: Task<Void, Never>?
+  /// Overlapping loads, from the launch, the Settings section, the Volume sheet and a return to
+  /// the foreground, share one entitlement and storefront read instead of racing each other.
+  @ObservationIgnored private let reads = ReadCoalescer<PurchaseRead>()
 
   init(isDevelopmentBuild: Bool = LifetimeAccess.detectDevelopmentBuild()) {
     self.isDevelopmentBuild = isDevelopmentBuild
-    self.isUnlocked = isDevelopmentBuild
-    self.hasLoaded = isDevelopmentBuild
   }
+
+  /// Owned, or included because this build is a development build.
+  var isUnlocked: Bool { isDevelopmentBuild || entitlement.isOwned }
+
+  /// The first entitlement check has finished, so `isUnlocked == false` is an answer rather than
+  /// "not known yet". Always true for a development build, which never asks StoreKit.
+  var hasLoaded: Bool { isDevelopmentBuild || entitlement.hasLoaded }
+
+  /// A transaction exists for the product but StoreKit cannot verify it. Not owned, and not "not
+  /// bought": the surface says so and offers to try again, and the purchase button is withheld.
+  var hasUnverifiedEntitlement: Bool { !isDevelopmentBuild && entitlement.hasUnverified }
+
+  /// A purchase is waiting for approval (Ask to Buy or authentication). Its message stays, and the
+  /// Unlock control is withheld, until the purchase is approved, declined or cancelled.
+  var isPendingApproval: Bool { !isDevelopmentBuild && entitlement.isPendingApproval }
+
+  /// Whether the Unlock control may be drawn: the product is loaded and nothing else is pending.
+  var offersUnlock: Bool { !isDevelopmentBuild && entitlement.offersUnlock(productLoaded: product != nil) }
+
+  /// Settings says it is checking rather than showing nothing while either read is unfinished.
+  var isChecking: Bool { !isDevelopmentBuild && entitlement.isChecking(productRead: hasReadProduct) }
 
   /// The simulator, or an install with `embedded.mobileprovision`: development, ad hoc and
   /// personal-team builds carry one; App Store and TestFlight installs do not.
@@ -53,25 +86,27 @@ final class LifetimeAccess {
     #endif
   }
 
-  func load() async {
+  /// Reads the entitlements and loads the product, and starts the transaction listener. Safe to
+  /// call more than once and while a purchase is running: an entitlement read always finishes the
+  /// check, so no caller can be left waiting on a read that was skipped.
+  public func load() async {
     guard !isDevelopmentBuild else { return }
-    guard !isWorking else { return }
     observeTransactions()
-    isWorking = true
-    defer { isWorking = false }
-    await refreshEntitlements()
-    hasLoaded = true
-    do {
-      product = try await Product.products(for: [productID]).first { $0.type == .nonConsumable }
-      loadFailed = false
-      // The build or the App Store account may simply not offer it; which, StoreKit does not say,
-      // so neither does this line.
-      message = product == nil && !isUnlocked
-        ? "The lifetime purchase isn't available right now. Logging, history and exports stay free."
-        : nil
-    } catch {
-      loadFailed = true
-      message = "Could not load the lifetime purchase. Check your connection and try again."
+    await reads.run(.load) { @MainActor in
+      await self.refreshEntitlements()
+      await self.loadProduct()
+    }
+  }
+
+  /// Called when the app returns to the foreground. Reads the entitlements again, so an approval
+  /// or a decline made while the app was away shows without a relaunch, and retries the product
+  /// when it failed earlier, such as when the phone was offline at launch.
+  public func returnedToForeground() async {
+    guard !isDevelopmentBuild else { return }
+    observeTransactions()
+    await reads.run(.foreground) { @MainActor in
+      await self.refreshEntitlements(returningToForeground: true)
+      if self.product == nil { await self.loadProduct() }
     }
   }
 
@@ -89,6 +124,7 @@ final class LifetimeAccess {
     updates = Task { [weak self] in
       for await result in Transaction.updates {
         guard !Task.isCancelled else { return }
+        // An unverified update is not ours to finish; the next read reports it as unverified.
         guard case .verified(let transaction) = result, transaction.productID == productID else { continue }
         await self?.refreshEntitlements()
         await transaction.finish()
@@ -103,15 +139,28 @@ final class LifetimeAccess {
     do {
       switch try await product.purchase() {
       case .success(.verified(let transaction)):
+        entitlement.purchaseSettled()
         await refreshEntitlements()
         await transaction.finish()
-        message = isUnlocked ? "Lifetime access is active." : "The purchase could not be verified as an active entitlement."
-      case .success(.unverified): message = "The purchase could not be verified. Restore purchases or try again."
-      case .pending: message = "Purchase is pending approval."
-      case .userCancelled: message = nil
-      @unknown default: message = "Purchase status is unavailable. Restore purchases to check again."
+        message = isUnlocked ? Self.activeMessage : "The purchase could not be verified as an active entitlement."
+      case .success(.unverified):
+        entitlement.purchaseSettled()
+        await refreshEntitlements()
+        message = isUnlocked ? Self.activeMessage : Self.unverifiedMessage
+      case .pending:
+        entitlement.purchaseIsPending()
+        message = Self.pendingMessage
+      case .userCancelled:
+        entitlement.purchaseSettled()
+        message = nil
+      @unknown default:
+        entitlement.purchaseSettled()
+        message = "Purchase status is unavailable. Restore purchases to check again."
       }
-    } catch { message = "The purchase did not complete. Try again or restore purchases." }
+    } catch {
+      entitlement.purchaseSettled()
+      message = "The purchase did not complete. Try again or restore purchases."
+    }
   }
 
   func restore() async {
@@ -121,21 +170,95 @@ final class LifetimeAccess {
     do {
       try await AppStore.sync()
       await refreshEntitlements()
-      message = isUnlocked ? "Lifetime access restored." : "No lifetime purchase was found for this Apple Account."
+      if isUnlocked {
+        message = "Lifetime access restored."
+      } else if hasUnverifiedEntitlement {
+        message = Self.unverifiedMessage
+      } else {
+        message = "No lifetime purchase was found for this Apple Account."
+      }
     } catch StoreKitError.userCancelled {
-      // Dismissing the Apple Account prompt is a choice, not a failure.
-      message = nil
+      // Dismissing the Apple Account prompt is a choice, not a failure, and a purchase still
+      // waiting for approval keeps its line.
+      message = Self.message(for: entitlement.noticeAfterCancelledRestore)
     } catch { message = "Could not restore purchases. Try again." }
   }
 
-  private func refreshEntitlements() async {
-    var unlocked = false
+  /// Reads the device's entitlements for the product and records what they say. A verified
+  /// transaction owns it; a transaction that cannot be verified is reported as its own answer.
+  private func refreshEntitlements(returningToForeground: Bool = false) async {
+    var ownership: LifetimeEntitlement.Ownership = .notOwned
     for await result in Transaction.currentEntitlements {
-      if case .verified(let transaction) = result,
-        transaction.productID == productID, transaction.revocationDate == nil,
-        transaction.expirationDate == nil { unlocked = true }
+      let transaction: Transaction
+      let isVerified: Bool
+      switch result {
+      case .verified(let verified):
+        transaction = verified
+        isVerified = true
+      case .unverified(let unverified, _):
+        transaction = unverified
+        isVerified = false
+      }
+      guard transaction.productID == productID, transaction.revocationDate == nil,
+        transaction.expirationDate == nil
+      else { continue }
+      if isVerified {
+        ownership = .owned
+      } else if ownership != .owned {
+        ownership = .unverified
+      }
     }
-    isUnlocked = unlocked
+    let wasPending = entitlement.isPendingApproval
+    if returningToForeground {
+      entitlement.returnedToForeground(ownership)
+    } else {
+      entitlement.record(ownership)
+    }
+    // An approval settles a pending purchase in the words of an active one, and a pending
+    // message is taken down once the pending state ends, so the two never draw together.
+    if wasPending && !entitlement.isPendingApproval {
+      if entitlement.isOwned {
+        message = Self.activeMessage
+      } else if message == Self.pendingMessage {
+        // The line for the state the read found: an unverified purchase says so, and otherwise
+        // nothing is owed here.
+        message = loadMessage()
+      }
+    }
+  }
+
+  /// Loads the storefront product. A failure is an error only for a lifter who still needs to buy:
+  /// an owner's entitlement is already known on this device and needs no storefront, so an offline
+  /// launch shows them nothing to fix.
+  private func loadProduct() async {
+    do {
+      product = try await Product.products(for: [productID]).first { $0.type == .nonConsumable }
+      loadFailed = false
+    } catch {
+      product = nil
+      loadFailed = true
+    }
+    hasReadProduct = true
+    message = loadMessage()
+  }
+
+  /// The line for the current state. The decision is `LifetimeEntitlement.productNotice`, so a
+  /// waiting purchase keeps its pending line through any load, and a failed storefront read never
+  /// replaces it with a load error.
+  private func loadMessage() -> String? {
+    Self.message(for: entitlement.productNotice(productLoaded: product != nil, loadFailed: loadFailed))
+  }
+
+  private static func message(for notice: LifetimeEntitlement.Notice) -> String? {
+    switch notice {
+    case .none: nil
+    case .pendingApproval: pendingMessage
+    case .unverified: unverifiedMessage
+    case .loadFailed: loadFailedMessage
+    // The build or the App Store account may simply not offer it; which, StoreKit does not say,
+    // so neither does this line.
+    case .unavailable: unavailableMessage
+    }
   }
 }
 

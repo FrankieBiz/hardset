@@ -389,6 +389,16 @@ public nonisolated enum HardsetMigrations {
     // These columns were added by editing v1 in 33c1038. A database already
     // marked v1 never reran that migration. Repair both original and partially
     // repaired databases without rebuilding tables or inferring old plan IDs.
+    //
+    // Known limit, not repaired here: a movement that existed before `curatedName`
+    // was added has curatedName ''. Nothing recorded the name the catalogue last
+    // shipped, so this migration cannot tell a shipped name from a user's rename,
+    // and it does not guess. The seeder keeps the current name, and on the next
+    // seed it writes curatedName to the catalogue name, so from then on the row
+    // looks renamed and a later catalogue correction to that name never lands.
+    // Only a row whose name already equals the catalogue name is unaffected. A safe
+    // correction needs the shipped-name history, which no build has kept, so it is
+    // documented rather than attempted by a migration.
     migrator.registerMigration("v5_legacyV1Columns") { db in
       let exerciseColumns = try db.columns(in: "exercises")
       if !exerciseColumns.contains(where: { $0.name == "curatedName" }) {

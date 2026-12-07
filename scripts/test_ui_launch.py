@@ -7,6 +7,7 @@ real simulator stops refusing the launch is only shown by a macOS run.
 """
 
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -427,6 +428,27 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("in reverse of their normal order", self.workflow)
         self.assertIn("timeout-minutes: 180", self.workflow)
         self.assertNotIn("XCTExpectFailure", self.workflow)
+
+    def test_the_reverse_pass_skips_exactly_the_two_capture_sweeps(self):
+        # A scope decision, recorded: the two capture sweeps run in the dark pass on every build and
+        # are not repeated in reverse. Every other journey in the file stays in the reverse loop, so
+        # a new journey is an order test by default and a skip needs an edit to this list.
+        match = re.search(r'REVERSE_SKIPPED="([^"]*)"', self.workflow)
+        self.assertIsNotNone(match, "the reverse loop must name what it skips")
+        self.assertEqual(
+            sorted(match.group(1).split()),
+            ["testCoverageWaveOneScreensDark", "testCoverageWaveTwoScreensDark"],
+        )
+        source = (Path(__file__).resolve().parents[1] / "HardsetUITests" / "AppScreensUITests.swift").read_text()
+        journeys = set(re.findall(r"func (test[A-Za-z0-9_]+)", source))
+        self.assertTrue(set(match.group(1).split()) <= journeys, "a skipped name must be a real journey")
+        for kept in (
+            "testStartAndTabsDark", "testWorkoutJourneyDark", "testCorrectionsAndDiscardDark",
+            "testGymPickerDark", "testSessionSheetsDark", "testScreensInLightMode",
+            "testOnboardingJourneyDark",
+        ):
+            self.assertIn(kept, journeys)
+            self.assertNotIn(kept, match.group(1))
 
 
 class FinalGateTests(unittest.TestCase):

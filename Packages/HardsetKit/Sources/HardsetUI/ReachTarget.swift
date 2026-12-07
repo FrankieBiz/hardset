@@ -9,6 +9,10 @@ import SwiftUI
 public enum ReachTarget: Hashable, Sendable {
   /// The keypad.
   case keypad
+  /// The full-screen accessibility logger's scroll viewport.
+  case loggerViewport
+  /// The real set row, including its figures and log control.
+  case logRow
   /// The rest bar.
   case restBar
   /// The record notice above the rest bar, whichever form it is in. Tagged so the pinned stack's

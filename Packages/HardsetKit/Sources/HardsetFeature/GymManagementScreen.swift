@@ -72,10 +72,10 @@ struct GymManagementScreen: View {
       }
       .hardsetSheet()
     }
-    .confirmationDialog(
+    // An alert, not a confirmation dialog: a dialog can be drawn as a popover with no Cancel row.
+    .alert(
       archiving?.title ?? "",
       isPresented: Binding(get: { archiving != nil }, set: { if !$0 { archiving = nil } }),
-      titleVisibility: .visible,
       presenting: archiving
     ) { request in
       Button("Remove", role: .destructive) { archive(request) }

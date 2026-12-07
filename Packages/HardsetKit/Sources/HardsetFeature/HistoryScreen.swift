@@ -137,7 +137,9 @@ public struct HistoryScreen: View {
             // nothing to jump to before a workout has been finished.
             onJumpToMonth: !isSearching && (listing.totalCount > 0 || anchor != nil)
               ? { isChoosingMonth = true } : nil,
-            onBackToLatest: !isSearching && anchor != nil ? { jump(to: nil) } : nil),
+            onBackToLatest: !isSearching && anchor != nil ? { jump(to: nil) } : nil,
+            // Re-keys the search task, which re-reads the same query at once.
+            onRetry: { reloadToken &+= 1 }),
           onSelect: receipts == nil ? nil : { selectedSession = ReceiptSelection(id: $0.id) },
           onShowOlder: shown.showOlder,
           isLoadingOlder: shown.isLoadingOlder,
@@ -192,10 +194,10 @@ public struct HistoryScreen: View {
         .hardsetSheet()
       }
     }
-    .confirmationDialog(
+    // An alert, not a confirmation dialog: a dialog can be drawn as a popover with no Cancel row.
+    .alert(
       "Delete this workout?",
       isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
-      titleVisibility: .visible,
       presenting: pendingDeletion
     ) { row in
       Button("Delete workout", role: .destructive) { Task { await delete(row) } }
@@ -216,7 +218,9 @@ public struct HistoryScreen: View {
   private var header: some View {
     ScreenHeader(Self.title) {
       if let onShowSettings {
-        HeaderIconButton(systemImage: "gearshape", accessibilityLabel: "Settings", action: onShowSettings)
+        HeaderIconButton(
+          systemImage: "gearshape", accessibilityLabel: "Settings", style: .bare,
+          action: onShowSettings)
       }
     }
   }

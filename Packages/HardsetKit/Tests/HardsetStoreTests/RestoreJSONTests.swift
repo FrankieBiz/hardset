@@ -48,19 +48,19 @@ struct RestoreJSONTests {
     let restore = try #require(preview.restore)
     #expect(restore.layout == .json)
     #expect(restore.savedWorkouts == 1)
-    #expect(restore.bodyweightEntries == 1)
-    #expect(restore.unfinishedWorkouts == 1)
+    // The open workout is left out of the export, so the file names no unfinished workout.
+    #expect(restore.unfinishedWorkouts == 0)
     #expect(preview.sessions.count == 3)
 
     let result = try await DataTransferStore(database: destination).commit(preview)
     #expect(result.importedWorkouts == 3)
     #expect(result.importedSets == 9)
     #expect(result.restoredSavedWorkouts == 1)
-    #expect(result.restoredBodyweightEntries == 1)
     #expect(result.restoredGyms == 3)
     #expect(result.restoredMachines == 3)
     #expect(result.restoredMovements == 2)
-    #expect(result.leftOutUnfinishedWorkouts == 1)
+    // Nothing is left out as unfinished: the export does not carry an open workout at all.
+    #expect(result.leftOutUnfinishedWorkouts == 0)
     #expect(result.addedAnything)
 
     for (table, sql) in Self.carried {
@@ -174,7 +174,6 @@ struct RestoreJSONTests {
     let result = try await restore(text, into: destination)
     #expect(result.importedWorkouts == 1)
     #expect(result.importedSets == 3)
-    #expect(result.restoredBodyweightEntries == 1)
     #expect(result.skippedWorkouts == 2)
     for (table, sql) in Self.carried {
       #expect(try await snapshot(destination, "SELECT * FROM \(table) ORDER BY id") == (try await snapshot(source, sql)), "\(table)")
@@ -196,6 +195,33 @@ struct RestoreJSONTests {
     // What the restore created beside the workouts stays, as it does after any import.
     #expect(try await RestoreFixture.count(destination, "workoutTemplates") == 1)
     #expect(try await RestoreFixture.count(destination, "gyms") == 3)
+  }
+
+  @Test("A restore that adds no workout is its own batch, so undo refuses it and never reaches an older import")
+  func restoreWithoutWorkoutsIsRecordedNotSkipped() async throws {
+    let (source, _) = try await RestoreFixture.populated()
+    let destination = try RestoreFixture.freshInstall()
+    let text = try await RestoreFixture.exportJSON(source)
+    _ = try await restore(text, into: destination)
+    #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 1)
+    // Take away only the saved workout and body mass, then restore the same file: every workout is
+    // already here, so this restore adds no session and no set.
+    try await destination.write { db in
+      try db.execute(sql: "DELETE FROM bodyweightEntries")
+      try db.execute(sql: "DELETE FROM templateExercises")
+      try db.execute(sql: "DELETE FROM workoutTemplates")
+    }
+    let result = try await restore(text, into: destination)
+    #expect(result.importedWorkouts == 0)
+    #expect(result.restoredSavedWorkouts == 1)
+    #expect(try await RestoreFixture.count(destination, "bodyweightEntries") == 1)
+    // The restore is its own batch now, so the latest batch is this restore.
+    #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 2)
+    let store = DataTransferStore(database: destination)
+    await #expect(throws: WorkoutImportUndoError.addedNoWorkouts) { try await store.lastImportUndo() }
+    // Refusing it removed nothing: the first import's three workouts are still here.
+    #expect(try await RestoreFixture.count(destination, "sessions") == 3)
+    #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 2)
   }
 
   @Test("A failure part-way rolls the whole restore back, and a retry succeeds")
@@ -284,8 +310,8 @@ struct RestoreJSONTests {
     #expect(try await ["sessions", "loggedSets", "gyms", "workoutTemplates"].asyncMap { try await RestoreFixture.count(destination, $0) } == before)
   }
 
-  @Test("A file holding only a workout that was still open is refused with the reason, not an empty import")
-  func onlyAnOpenWorkoutIsRefused() async throws {
+  @Test("A workout still open when you export leaves an export with nothing to restore, which is refused as empty")
+  func onlyAnOpenWorkoutIsNotExported() async throws {
     let source = try RestoreFixture.freshInstall()
     let bench = try #require(ExerciseCatalog.v1[0].uuid)
     try await source.write { db in
@@ -299,12 +325,43 @@ struct RestoreJSONTests {
     for text in [try await RestoreFixture.exportCSV(source), try await RestoreFixture.exportJSON(source)] {
       do {
         _ = try WorkoutCSVImport.preview(text, strongUnit: .kilograms)
-        Issue.record("an open workout alone should not preview")
+        Issue.record("an export with no finished workout should not preview")
       } catch let error as WorkoutImportError {
-        let message = try #require(error.errorDescription)
-        #expect(message.contains("unfinished"), Comment(rawValue: message))
-        #expect(!message.contains(".."), Comment(rawValue: message))
+        #expect(error == .empty)
       }
+    }
+  }
+
+  @Test("A file that still carries a workout left open is refused with the reason, not an empty import")
+  func fileWithAnOpenWorkoutIsRefused() async throws {
+    // A file from an earlier build, which exported the open workout with its sets. Its finish is
+    // written as null here, as that build wrote an open workout.
+    let source = try RestoreFixture.freshInstall()
+    let bench = try #require(ExerciseCatalog.v1[0].uuid)
+    let workout = UUID()
+    try await source.write { db in
+      try Session.insert { Session.Draft(id: workout, title: "Still going", startedAt: Date(timeIntervalSince1970: 1_730_000_000), finishedAt: Date(timeIntervalSince1970: 1_730_003_600)) }.execute(db)
+      try LoggedSet.insert {
+        LoggedSet.Draft(id: UUID(), sessionID: workout, exerciseID: bench, weightKg: 50, reps: 10,
+          completedAt: Date(timeIntervalSince1970: 1_730_000_100))
+      }.execute(db)
+    }
+    var root = try #require(try JSONSerialization.jsonObject(with: Data(try await RestoreFixture.exportJSON(source).utf8)) as? [String: Any])
+    var tables = try #require(root["tables"] as? [String: Any])
+    tables["sessions"] = try #require(tables["sessions"] as? [[String: Any]]).map { row -> [String: Any] in
+      var row = row
+      if row["id"] as? String == workout.uuidString.lowercased() { row["finishedAt"] = NSNull() }
+      return row
+    }
+    root["tables"] = tables
+    let older = String(decoding: try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]), as: UTF8.self)
+    do {
+      _ = try WorkoutCSVImport.preview(older, strongUnit: .kilograms)
+      Issue.record("a file whose only workout is open should not preview")
+    } catch let error as WorkoutImportError {
+      let message = try #require(error.errorDescription)
+      #expect(message.contains("unfinished"), Comment(rawValue: message))
+      #expect(!message.contains(".."), Comment(rawValue: message))
     }
   }
 

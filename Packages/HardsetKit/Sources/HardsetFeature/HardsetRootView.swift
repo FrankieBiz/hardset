@@ -127,8 +127,8 @@ public struct HardsetRootView: View {
   /// start screen shows nothing in its place rather than a placeholder that implies a history.
   @State private var lastWorkoutSnapshot = SnapshotLoader<[SessionSummary]>()
   /// The saved workouts and how the up-next one went last time, for the start screen's cards.
-  /// Nothing is drawn before the first read lands, and a failed read draws nothing either: the
-  /// empty start below works without them, and an empty list would claim there are none.
+  /// Nothing is drawn before the first read lands. A failed read draws a notice with a retry, never
+  /// an empty list, which would claim there are none; the empty start below works without them.
   @State private var savedWorkouts = SnapshotLoader<SavedWorkouts>()
   /// The workout editor, open on a saved workout or on a new one.
   @State private var workoutEditor: WorkoutEditorTarget?
@@ -162,10 +162,15 @@ public struct HardsetRootView: View {
   /// Bumped when Settings changed saved data, such as an import, so History and Volume re-read
   /// even when Settings was opened over their own tab and nothing else would prompt them.
   @State private var dataRevision = 0
+  /// Set when a finished workout should be considered for the one-per-version review prompt, and
+  /// consumed once no session or sheet is in front of the lifter.
+  @State private var reviewCheckPending = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let environment: HardsetEnvironment
+  /// The review prompt's system side. The decision it asks is `ReviewPromptPolicy` in Core.
+  private let reviewPrompt = ReviewPromptRequester()
   /// Overrides the stored preference. Exists for previews and tests; the app passes `nil` so the
   /// user's own choice wins.
   private let unitOverride: WeightUnit?
@@ -244,6 +249,11 @@ public struct HardsetRootView: View {
           .hardsetSheet()
       }
       .task { await prepare() }
+      .onChange(of: isPresentingSheet) { _, isPresenting in
+        // A receipt opens on a finish. The review prompt waits until it, or any other sheet, has
+        // gone, so it never lands on top of something the lifter is reading.
+        if !isPresenting { requestReviewIfPossible() }
+      }
       .onChange(of: scenePhase) { _, phase in
         guard phase == .active, !Calendar.current.isDate(today, inSameDayAs: .now) else { return }
         today = .now
@@ -254,7 +264,13 @@ public struct HardsetRootView: View {
     TabView(selection: $selectedTab) {
       Tab("Train", systemImage: "figure.strengthtraining.traditional", value: RootTab.train) {
         NavigationStack {
+          // On the stack rather than the start screen, so the Library opens from the live session
+          // too. Progress and Volume send a lifter here mid-workout, and a destination that exists
+          // only while the start screen is shown made that tap do nothing.
           trainTab
+            .navigationDestination(isPresented: $isShowingLibrary) {
+              LibraryScreen(catalog: environment.catalog, onChanged: { dataRevision &+= 1 })
+            }
         }
         // On the stack, which outlives the start screen and the live session, so a receipt opened
         // when a workout finishes stays up as the screen under it changes. It is not on the start
@@ -347,6 +363,46 @@ public struct HardsetRootView: View {
     coordinator != nil && selectedTab != .train
   }
 
+  /// Whether a sheet is over the tabs. The review prompt waits for every one of these to close, so
+  /// it can never cover a scorecard, Settings, a picker or a saved-workout editor.
+  private var isPresentingSheet: Bool {
+    isShowingSettings || receiptSelection != nil || workoutEditor != nil || isShowingLibrary
+      || isChoosingGym || isAddingGym || volumeWorking != nil
+  }
+
+  /// Counts the finished workouts and asks for a rating when the policy allows it. The count is read
+  /// after the receipt closes, so a history read cannot delay the scorecard the lifter just opened.
+  private func requestReviewIfPossible() {
+    guard reviewCheckPending, !isPresentingSheet, coordinator == nil else { return }
+    reviewCheckPending = false
+    Task {
+      let finishedWorkoutCount: Int
+      do {
+        finishedWorkoutCount = try await environment.history.loadHistory(limit: 1).totalCount
+      } catch {
+        return
+      }
+      // A sheet or a new session can arrive while the count is read. Keep the check pending and
+      // let its dismissal, or the next finish, try again.
+      guard !isPresentingSheet, coordinator == nil else {
+        reviewCheckPending = true
+        return
+      }
+      switch reviewPrompt.requestIfAppropriate(
+        finishedWorkoutCount: finishedWorkoutCount,
+        isSessionActive: false,
+        isPresentingSheet: false
+      ) {
+      case .deferredByPresentation:
+        // A screen below the root opened its own sheet after the guard above. Nothing was asked,
+        // so keep the check for the next finish rather than losing it.
+        reviewCheckPending = true
+      case .asked, .declined:
+        break
+      }
+    }
+  }
+
   /// Loads the root, then what the start screen shows from it. Shared by the first appearance and
   /// "Try again", so a load that succeeds only on retry fills in everything a first load does.
   private func prepare() async {
@@ -378,10 +434,19 @@ public struct HardsetRootView: View {
           // A finished workout opens its receipt, with the scorecard at the top: how it went against
           // last time is the thing the lifter came to see. Not for a discarded one, which has no
           // receipt, nor for one finished with no sets logged.
-          let finished = coordinator.isFinished && coordinator.hasLoggedSets
+          let didFinish = coordinator.isFinished
+          let finished = didFinish && coordinator.hasLoggedSets
             ? coordinator.sessionID : nil
           model.clearFinishedWorkout()
-          if let finished { receiptSelection = LastWorkoutReceipt(id: finished) }
+          if let finished {
+            receiptSelection = LastWorkoutReceipt(id: finished)
+            // The prompt waits for the receipt to close, so the scorecard is read first.
+            reviewCheckPending = true
+          } else if didFinish {
+            // A finished workout with no sets has no receipt and nothing to cover the prompt.
+            reviewCheckPending = true
+            requestReviewIfPossible()
+          }
           // A finished workout changes what Progress, History and Volume read, which none of them
           // can see from here.
           dataRevision &+= 1
@@ -546,10 +611,6 @@ public struct HardsetRootView: View {
     .background(Tokens.Color.canvas)
     // A failure belongs to the visit it happened in; reopening the picker starts clean.
     .sheet(isPresented: $isChoosingGym, onDismiss: { gymError = nil }) { gymSheet.hardsetSheet() }
-    .navigationDestination(isPresented: $isShowingLibrary) {
-      // A body part or equipment given in the Library changes what Progress and Volume read.
-      LibraryScreen(catalog: environment.catalog, onChanged: { dataRevision &+= 1 })
-    }
   }
 
   // MARK: - Saved workouts
@@ -566,9 +627,21 @@ public struct HardsetRootView: View {
   }
 
   /// Drawn only when there are cards: with none the view would be an empty stack that still takes
-  /// its share of the column's spacing.
+  /// its share of the column's spacing. A failed read says so with a retry, because an absent list
+  /// reads as saved workouts having been deleted.
   @ViewBuilder private var savedWorkoutCards: some View {
-    if let saved = savedWorkouts.value, !saved.templates.isEmpty {
+    if savedWorkouts.loadFailed, savedWorkouts.value == nil {
+      HardsetEmptyState(
+        title: "Could not read your saved workouts",
+        detail:
+          "An empty workout still starts. Your saved workouts will show here once they can be read.",
+        systemImage: "exclamationmark.triangle",
+        actionTitle: "Try again",
+        actionSystemImage: "arrow.clockwise",
+        style: .quiet,
+        action: { Task { await refreshSavedWorkouts() } }
+      )
+    } else if let saved = savedWorkouts.value, !saved.templates.isEmpty {
       WorkoutCardsView(
         cards: WorkoutCard.cards(
           templates: saved.templates, now: today, lastResult: saved.lastResult),
@@ -755,7 +828,7 @@ public struct HardsetRootView: View {
         // The monument is a number the lifter cannot be asked to take on trust, so it opens the sets
         // it was summed from. Its own control beneath the block's button, never inside it, so a tap
         // here explains the figure and a tap anywhere above opens the receipt.
-        if ledgerItems(lastWorkout.volume).volume != nil {
+        if ledgerItems(lastWorkout).volume != nil {
           WorkedFromButton("Worked from", style: .inline) { showVolumeWorking(for: lastWorkout) }
             .accessibilityLabel("Worked from, volume")
             .accessibilityHint("Shows the sets this volume was summed from")
@@ -869,7 +942,7 @@ public struct HardsetRootView: View {
         // outranked the Start button would make it harder to use. The counts sit under it at 44 pt.
         // With no volume, as in a bodyweight session, there is nothing honest to lead with and the
         // counts are the ledger.
-        let ledger = ledgerItems(summary.volume)
+        let ledger = ledgerItems(summary)
         StatLedger(ledger.counts, monument: ledger.volume, monumentKind: .aside)
       }
 
@@ -897,8 +970,9 @@ public struct HardsetRootView: View {
   /// Volume is left out when it rounds to zero rather than shown as "0 kg": bodyweight work has
   /// real sets and reps and no added load, and a zero there reads as a session that did nothing.
   private func ledgerItems(
-    _ volume: SessionVolume
+    _ summary: SessionSummary
   ) -> (counts: [StatLedger.Item], volume: StatLedger.Item?) {
+    let volume = summary.volume
     let counts: [StatLedger.Item] = [
       StatLedger.Item(
         label: volume.workingSets == 1 ? "Working set" : "Working sets",
@@ -908,7 +982,7 @@ public struct HardsetRootView: View {
     ]
     let displayed = unit.fromKilograms(volume.volumeKg).rounded()
     guard displayed > 0 else { return (counts, nil) }
-    return (counts, StatLedger.Item.volume(displayed, unit: unit))
+    return (counts, StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes))
   }
 
   /// "Thursday 5 November", with the year added only when it is not this year, so an old session

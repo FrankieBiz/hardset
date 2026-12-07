@@ -101,6 +101,27 @@ public struct ExercisePickerView: View {
     // A swipe down closes the sheet without passing through Cancel, and the search used to survive
     // it, so the next "Add movement" opened on a stale filter. Cleared on every way out.
     .onDisappear { query = "" }
+    // Keyed on what is shown, so a new query or a new filter, or a read that changes the rows,
+    // restarts the wait and only the settled answer is spoken.
+    .task(id: PickerResultsKey(query: trimmedQuery, ids: displayedEntries.map(\.id))) {
+      await announceResults()
+    }
+  }
+
+  /// Says how many movements the search found. The rows change beneath the field, away from where
+  /// VoiceOver's focus is, so nothing else tells a blind lifter the search has answered. Waits for
+  /// the rows to settle, so a word typed quickly is announced once, for what it found.
+  private func announceResults() async {
+    let name = trimmedQuery
+    guard !name.isEmpty else { return }
+    try? await Task.sleep(for: .milliseconds(350))
+    guard !Task.isCancelled else { return }
+    let count = displayedEntries.count
+    let message =
+      count == 0
+      ? "No movements match “\(name)”."
+      : "\(count) \(count == 1 ? "movement matches" : "movements match") “\(name)”."
+    AccessibilityNotification.Announcement(message).post()
   }
 
   // MARK: - Anatomical filter rail
@@ -682,3 +703,9 @@ public struct ExercisePickerView: View {
       .dynamicTypeSize(.accessibility3)
   }
 #endif
+
+/// What the picker's results announcement waits on: the search and the movements it found.
+private struct PickerResultsKey: Hashable {
+  let query: String
+  let ids: [ExerciseID]
+}

@@ -61,7 +61,7 @@ struct ExportFormatPurposeTests {
   func jsonCopySaysWhatItRestores() {
     let purpose = DataTransferStore.Format.json.purpose
     #expect(purpose.contains("saved workouts"))
-    #expect(purpose.contains("body mass"))
+    #expect(!purpose.contains("body mass"))
     #expect(purpose.contains("still open"))
     #expect(purpose.contains("not restored"))
   }
@@ -70,7 +70,7 @@ struct ExportFormatPurposeTests {
   func csvCopySaysWhatItLeavesOut() {
     let purpose = DataTransferStore.Format.csv.purpose
     #expect(purpose.contains("saved workouts"))
-    #expect(purpose.contains("body mass"))
+    #expect(!purpose.contains("body mass"))
     #expect(purpose.contains("still open"))
   }
 }
