@@ -15,6 +15,10 @@ struct LifetimePurchaseSection: View {
       } else if access.isUnlocked {
         Label("Lifetime access active", systemImage: "checkmark.seal")
           .font(Tokens.Text.headline).foregroundStyle(Tokens.Color.plateGreen)
+      } else if access.hasUnverifiedEntitlement {
+        // A purchase may already exist that cannot be verified yet. Offering to buy it again would
+        // be the wrong control, so the message, Try again and Restore below are the way forward.
+        EmptyView()
       } else if let product = access.product {
         Button("Unlock Lifetime · \(product.displayPrice)") { Task { await access.purchase() } }
           .buttonStyle(HardsetButtonStyle()).disabled(access.isWorking)
@@ -30,7 +34,8 @@ struct LifetimePurchaseSection: View {
         // Keep this user-initiated action available during a product outage or delisting.
         Button("Restore purchases") { Task { await access.restore() } }
           .buttonStyle(HardsetButtonStyle(.secondary)).disabled(access.isWorking)
-        if access.product == nil && access.hasLoaded && !access.isWorking {
+        // The one control for a failed storefront read or an unverified purchase: read again.
+        if access.hasLoaded && !access.isWorking && (access.product == nil || access.hasUnverifiedEntitlement) {
           Button("Try again") { Task { await access.load() } }
             .buttonStyle(HardsetButtonStyle(.quiet))
         }
