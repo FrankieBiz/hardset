@@ -72,3 +72,28 @@ baseline make check owned the lock; it was run successfully after that check com
 - Follow-up `make check`: exit 0; `/tmp/hardset-fullscreen-followup-check.log`.
   Project regeneration and diff checks passed. Next: push this tested follow-up and observe the
   unchanged complete native lane, inspect the new AX logger screenshots, then report green evidence.
+
+## Second native lane and visible hit-region correction — 2026-12-07 02:00 UTC
+
+- Run `47720765304` on `0dfa423`: all builds, package/app tests and renders passed again.
+  The ordinary workout journey now passed both dark and reverse orders. AX3 failed in both orders
+  before presentation because the saved-row coordinate was off screen after Add set.
+- Exact source evidence from `app-screens/app-stderr.txt`, reverse PID 87229 at 01:53:14:
+  saved Set 1 frame `(x: 16, y: -202, width: 370, height: 326)`; its bottom is visible through
+  y124, so `isHittable` is true, but normalized `(0.25, 0.30)` lands at `(108.5, -104.2)`.
+  The fixed whole-frame fraction never touched the visible part of the row.
+- Native test now records the row, viewport and intersection, captures the session before
+  correction, presses once inside the measured visible intersection and chooses the row's existing
+  `Edit set` action. No session scroll or action retry is added for correction entry. The pending
+  row's weight tap is also checked against the actual viewport and the real Weight display is
+  asserted. All strict logger row/check, saved-value and scroll-position assertions remain.
+- The suite-only Undo-log failure at line 358 recurred; it passed in isolation. Latest coordinator
+  instruction from session d27874bf-fd7e-4bad-8750-5faf0aa8b9f0 explicitly says not to chase it, so
+  that path remains untouched. No app code or layout changed in this candidate.
+- `make check`: exit 0, `/tmp/hardset-pr68-visible-hit-check.log`; generator and diff checks passed.
+- Artifacts: `/tmp/hardset-pr68-run47720765304.zip`; extracted
+  `/tmp/hardset-pr68-followup-evidence`; AX event excerpt
+  `/tmp/hardset-pr68-ax3-tap-events.log`. The direct monitor successfully woke this worker on
+  completion after the original coordinator stopped; no helper agent was launched.
+- Next: push this verified native-test correction, report the new full lane ID and inspect its
+  completed result. Keep PR #68 open and do not merge or push main.

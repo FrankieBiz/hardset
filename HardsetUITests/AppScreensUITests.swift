@@ -58,7 +58,22 @@ final class AppScreensUITests: XCTestCase {
       return
     }
     let originalFrame = saved.frame
-    saved.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
+    let viewport = app.scrollViews.firstMatch.frame.intersection(app.frame)
+    let visibleSaved = originalFrame.intersection(viewport)
+    XCTAssertFalse(visibleSaved.isEmpty, "The saved row must have a visible interaction region.")
+    recordFrameReadings(
+      ["saved row: \(originalFrame)", "session viewport: \(viewport)",
+       "visible part used for the context menu: \(visibleSaved)"], for: "AX3 correction entry")
+    capture(app, "179-session-before-correction-ax3")
+    // After adding Set 2 the saved row can be partly above the screen: isHittable means some
+    // of it is visible, not that a fixed fraction of its whole frame is. Use the visible part
+    // to open the row's existing named action, without moving the session or retrying a tap.
+    saved.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: visibleSaved.midX - originalFrame.minX, dy: visibleSaved.midY - originalFrame.minY)
+    ).press(forDuration: 1.2)
+    let edit = app.buttons["Edit set"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 5), "The real saved row must offer its correction action.")
+    edit.tap()
 
     let logger = app.scrollViews["accessibility-set-logger"]
     XCTAssertTrue(logger.waitForExistence(timeout: 5), "AX3 must use the full-screen logger.")
@@ -103,8 +118,20 @@ final class AppScreensUITests: XCTestCase {
       XCTFail("The next real set must remain reachable after correction.")
       return
     }
-    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
+    let pendingFrame = pending.frame
+    let weightPoint = CGPoint(
+      x: pendingFrame.minX + pendingFrame.width * 0.25,
+      y: pendingFrame.minY + pendingFrame.height * 0.45)
+    XCTAssertTrue(
+      app.scrollViews.firstMatch.frame.intersection(app.frame).contains(weightPoint),
+      "The pending row's weight must be in the visible session before it is tapped.")
+    recordFrameReadings(
+      ["pending row: \(pendingFrame)", "weight tap: \(weightPoint)"], for: "AX3 logging entry")
+    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45)).tap()
     XCTAssertTrue(logger.waitForExistence(timeout: 5))
+    XCTAssertTrue(logger.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Weight,'")
+    ).firstMatch.waitForExistence(timeout: 3), "The real weight field must open the pad on weight.")
     XCTAssertTrue(loggerRow.waitForExistence(timeout: 5))
     XCTAssertTrue(app.frame.contains(loggerRow.frame))
     XCTAssertTrue(logger.frame.contains(loggerRow.frame))
