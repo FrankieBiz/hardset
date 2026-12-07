@@ -1,10 +1,29 @@
 import Foundation
 
-/// The two reads a purchase surface makes: the ordinary load, and the read when the app returns to
-/// the foreground, which also decides whether a waiting purchase was declined.
+/// The two passive reads a purchase surface makes: an ordinary load and a foreground refresh.
 public enum PurchaseRead: Hashable, Sendable {
   case load
   case foreground
+}
+
+/// Lets overlapping reads finish independently while applying results in start order.
+/// The caller issues a token before suspending and accepts it on the same actor as the state write.
+public struct ReadSequence: Sendable {
+  private var started: UInt64 = 0
+  private var applied: UInt64 = 0
+
+  public init() {}
+
+  public mutating func begin() -> UInt64 {
+    started += 1
+    return started
+  }
+
+  public mutating func accept(_ token: UInt64) -> Bool {
+    guard token > applied else { return false }
+    applied = token
+    return true
+  }
 }
 
 /// Runs one read at a time per kind, and joins a caller to a read of the same kind that is already
