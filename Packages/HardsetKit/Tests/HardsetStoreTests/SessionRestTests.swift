@@ -223,6 +223,237 @@ struct SessionRestTests {
     #expect(live.restMetadata == nil)
   }
 
+  // MARK: - Taking a set back
+
+  /// A workout of two movements, each with a remembered rest, for the tests where a rest started by
+  /// one movement's set meets a command on the other.
+  private func twoMovementWorkout(
+    spy: TimerSpy, database: DatabaseQueue
+  ) throws -> SessionCoordinator {
+    let press = try seedExercise(database)
+    let curl = try seedExercise(database, name: "Curl")
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    rest.remember(.seconds(60), for: curl)
+    let fixedStart = start
+    return try SessionCoordinator.start(
+      store: LoggerStore(database: database),
+      plan: [
+        PlannedExercise(exerciseID: press, exerciseName: "Chest Press", plannedSets: 2),
+        PlannedExercise(exerciseID: curl, exerciseName: "Curl", plannedSets: 2),
+      ],
+      now: { fixedStart },
+      onStartRest: { spy.starts.append(($0, $1)) },
+      restPreferences: rest, onCancelRest: { spy.cancels += 1 })
+  }
+
+  private func undo(_ live: SessionCoordinator, slot: Int = 0, exercise: Int = 0) -> Bool {
+    let state = live.exercises[exercise]
+    return live.undoSet(slotID: state.slots[slot].id, inExercise: state.id)
+  }
+
+  @Test("Taking back the set that started the rest ends the rest, so no alarm rings for a set that is gone")
+  func undoingTheStartingSetEndsTheRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live))
+    #expect(spy.starts.count == 1)
+    #expect(spy.cancels == 0)
+
+    #expect(undo(live))
+
+    #expect(spy.cancels == 1)
+    #expect(live.restMetadata == nil)
+    #expect(live.restExerciseID == nil)
+  }
+
+  @Test("Taking back an earlier set leaves the rest a later set started running")
+  func undoingAnEarlierSetLeavesALaterRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live, slot: 0))
+    #expect(log(live, slot: 1))
+    #expect(spy.starts.count == 2)
+
+    #expect(undo(live, slot: 0))
+
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata?.setOrdinal == 2)
+    #expect(live.restExerciseID == live.exercises[0].id)
+
+    // The set that did start it is still the one that ends it.
+    #expect(undo(live, slot: 1))
+    #expect(spy.cancels == 1)
+    #expect(live.restMetadata == nil)
+  }
+
+  @Test("A rest the lifter started from the card is not ended by taking a set back")
+  func undoLeavesACardStartedRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live, slot: 0))
+    // The lifter picks a rest on the card: that rest is theirs, whatever set came before it.
+    live.startRest(.seconds(120), afterExercise: live.exercises[0].id)
+    #expect(spy.starts.count == 2)
+
+    #expect(undo(live, slot: 0))
+
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata != nil)
+    #expect(live.restExerciseID == live.exercises[0].id)
+  }
+
+  @Test("Taking back a warm-up leaves a running rest alone")
+  func undoingAWarmUpLeavesTheRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    live.addSet(inExercise: live.exercises[0].id, isWarmup: true)
+    let warmUp = try #require(live.exercises[0].slots.firstIndex { $0.isWarmup })
+    let working = try #require(live.exercises[0].slots.firstIndex { !$0.isWarmup })
+    #expect(log(live, slot: working))
+    #expect(log(live, slot: warmUp, kg: 20, reps: 10))
+    #expect(spy.starts.count == 1)
+
+    #expect(undo(live, slot: warmUp))
+
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata != nil)
+  }
+
+  @Test("A rest the lifter skipped is not ended a second time when its set is taken back")
+  func undoAfterSkipDoesNotCancelAgain() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live))
+    live.endRest()
+    #expect(spy.cancels == 1)
+
+    #expect(undo(live))
+
+    #expect(spy.cancels == 1)
+  }
+
+  @Test("Logging the same row again after an undo is a new rest, and taking that set back ends it too")
+  func undoThenLogAgainTracksTheNewRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live))
+    #expect(undo(live))
+    #expect(spy.cancels == 1)
+
+    #expect(log(live))
+    #expect(spy.starts.count == 2)
+    #expect(live.restMetadata != nil)
+    #expect(undo(live))
+
+    #expect(spy.cancels == 2)
+    #expect(live.restMetadata == nil)
+  }
+
+  @Test("An undo the store refuses leaves the set saved and the rest running")
+  func refusedUndoKeepsTheRest() throws {
+    let database = try migratedDatabase()
+    let press = try seedExercise(database)
+    let rest = scratchRest()
+    rest.remember(.seconds(75), for: press)
+    let spy = TimerSpy()
+    let live = try liveWorkout(restPreferences: rest, spy: spy, database: database, exercise: press)
+    #expect(log(live))
+    try database.write { db in
+      try db.execute(sql: """
+        CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON loggedSets BEGIN
+          SELECT RAISE(ABORT, 'injected set delete failure');
+        END
+        """)
+    }
+
+    #expect(!undo(live))
+
+    #expect(live.exercises[0].slots[0].isLogged)
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata != nil)
+  }
+
+  @Test("Removing the movement whose set started the rest ends the rest")
+  func removingTheStartingMovementEndsTheRest() throws {
+    let database = try migratedDatabase()
+    let spy = TimerSpy()
+    let live = try twoMovementWorkout(spy: spy, database: database)
+    #expect(log(live, exercise: 0))
+    #expect(spy.starts.count == 1)
+
+    #expect(live.removeExercise(live.exercises[0].id))
+
+    #expect(spy.cancels == 1)
+    #expect(live.restMetadata == nil)
+    #expect(live.restExerciseID == nil)
+  }
+
+  @Test("Removing another movement leaves the rest running, and so does one a later set replaced")
+  func removingAnotherMovementLeavesTheRest() throws {
+    let database = try migratedDatabase()
+    let spy = TimerSpy()
+    let live = try twoMovementWorkout(spy: spy, database: database)
+    let pressID = live.exercises[0].id
+    let curlID = live.exercises[1].id
+    #expect(log(live, exercise: 0))
+
+    // Nothing of the curl's is saved, and it did not start the rest.
+    #expect(live.removeExercise(curlID))
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata != nil)
+
+    // A later set on a re-added curl takes over the rest; removing the press no longer ends it.
+    #expect(live.addExercise(exerciseID: live.exercises[0].exerciseID, exerciseName: "Chest Press"))
+    let second = live.exercises[1].id
+    #expect(log(live, exercise: 1))
+    #expect(spy.starts.count == 2)
+    #expect(live.removeExercise(pressID))
+    #expect(spy.cancels == 0)
+    #expect(live.restExerciseID == second)
+
+    #expect(live.removeExercise(second))
+    #expect(spy.cancels == 1)
+  }
+
+  @Test("A movement removed with a card-started rest running leaves that rest to the lifter")
+  func removingACardRestMovementLeavesTheRest() throws {
+    let database = try migratedDatabase()
+    let spy = TimerSpy()
+    let live = try twoMovementWorkout(spy: spy, database: database)
+    #expect(log(live, exercise: 0))
+    live.startRest(.seconds(120), afterExercise: live.exercises[1].id)
+
+    #expect(live.removeExercise(live.exercises[0].id))
+
+    #expect(spy.cancels == 0)
+    #expect(live.restMetadata != nil)
+  }
+
   // MARK: - Re-logging
 
   @Test("Logging a row that is already saved changes nothing: no new rest, the record card stays")

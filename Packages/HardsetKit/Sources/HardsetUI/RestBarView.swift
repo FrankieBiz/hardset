@@ -358,16 +358,20 @@ public struct RestBarView: View {
     .accessibilityInputLabels(inputLabels.isEmpty ? [accessibilityLabel] : inputLabels)
   }
 
-  /// Speaks what a rest control did: the new time after +15 or −15, the pause or resume, or the skip.
-  /// The countdown is a system timer that VoiceOver does not announce as it moves, so without this a
+  /// Speaks what a rest control did: the new time after +15 or −15, and the pause or resume. The
+  /// countdown is a system timer that VoiceOver does not announce as it moves, so without this a
   /// lifter who pressed +15 hears nothing to confirm it.
+  ///
+  /// A control that ends the rest, Skip or a −15 that reaches zero, is not spoken here. The screen
+  /// removes this bar in the same update that makes the state idle, so this observer never runs for
+  /// it; the screen that hosts the bar speaks it instead (`RestSpeechCopy`).
   private func announceControlChange(to new: RestTimerState) {
     guard announcesControlChange else { return }
     announcesControlChange = false
     let message: String
     switch new {
     case .idle:
-      message = "Rest skipped"
+      return
     case .running(let endsAt):
       let left = Duration.seconds(max(0, endsAt.timeIntervalSinceNow))
       message = "Resting, \(ExerciseSectionView.spoken(left)) remaining"
