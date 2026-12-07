@@ -26,6 +26,8 @@ public struct NumericPad: View {
   private let onNext: (() -> Void)?
   private let onLog: (() -> Void)?
   private let canLog: Bool
+  private let canLogBuffer: ((NumericEntryBuffer) -> Bool)?
+  private let onEntry: (() -> Void)?
   private let weightSteps: [Double]
 
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -49,6 +51,12 @@ public struct NumericPad: View {
   ///   is entered and logged without a separate trip back to the row's check.
   /// - Parameter canLog: Whether the set is complete. The same `SetEntryDraft.isLoggable` the
   ///   row's check uses; the pad never decides that on its own.
+  /// - Parameter canLogBuffer: Decides `canLog` from the digits the pad holds, for a host that keeps
+  ///   typed digits here and writes them to the set only when the field is left. It is called from
+  ///   the pad's own body, so what it reads is tracked by the pad and not by the screen around it.
+  ///   When given it replaces `canLog`.
+  /// - Parameter onEntry: Called when the lifter presses a digit, the decimal point, delete or a quick
+  ///   step, so a host can tell a confirmed value from a prefill nobody touched.
   /// - Parameter weightSteps: The four quick steps a decimal field offers, in the pad's unit: the
   ///   machine's real increment where one is recorded (`QuickSteps.weight`), so a step never lands
   ///   on a load the equipment cannot hold. Integer fields offer reps' own steps whatever is passed.
@@ -64,6 +72,8 @@ public struct NumericPad: View {
     onNext: (() -> Void)? = nil,
     onLog: (() -> Void)? = nil,
     canLog: Bool = false,
+    canLogBuffer: ((NumericEntryBuffer) -> Bool)? = nil,
+    onEntry: (() -> Void)? = nil,
     weightSteps: [Double] = QuickSteps.weight(machineIncrementKg: nil, unit: .kilograms)
   ) {
     self._buffer = buffer
@@ -77,8 +87,14 @@ public struct NumericPad: View {
     self.onNext = onNext
     self.onLog = onLog
     self.canLog = canLog
+    self.canLogBuffer = canLogBuffer
+    self.onEntry = onEntry
     self.weightSteps = weightSteps
   }
+
+  /// Whether "Log set" can log now: the host's answer for the digits held here when it gave one,
+  /// otherwise the plain flag.
+  private var logIsEnabled: Bool { canLogBuffer?(buffer) ?? canLog }
 
   private var quickAdjusters: [Double] {
     buffer.allowsDecimal ? weightSteps : QuickSteps.reps
@@ -172,6 +188,9 @@ public struct NumericPad: View {
     var after = buffer
     change(&after)
     buffer = after
+    // Every key and step is the lifter acting on this figure, so a host that holds back a quick
+    // "Log set" after Next can tell that this one is no longer a double tap.
+    onEntry?()
     announceChange(from: before, to: after)
   }
 
@@ -349,7 +368,7 @@ public struct NumericPad: View {
             .minimumScaleFactor(0.7)
         }
         .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
-        .disabled(!canLog)
+        .disabled(!logIsEnabled)
         .accessibilityLabel("Log set")
         .accessibilityIdentifier("numeric-pad-log-set")
       }
