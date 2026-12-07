@@ -134,15 +134,18 @@ nonisolated extension DataTransferStore {
         }
       }
     }
-    // Any workout a restore adds is recorded, even one with no sets. Otherwise the batch is missing
-    // and "Undo last import" reaches an older batch that this restore never touched.
-    if !undo.sessions.isEmpty {
+    // Any restore that adds anything is recorded, even one that adds no workout. Otherwise the batch
+    // is missing and "Undo last import" reaches an older batch that this restore never touched. A
+    // batch with no workouts is recorded empty: undo refuses it by name rather than removing an
+    // older import.
+    let addedAnything = addedSessions.count + addedTemplates.count + addedBodyweight + addedGyms
+      + addedMachines + addedMovements + importedSets > 0
+    if addedAnything {
       try Self.recordImport(digest: digest, byteCount: byteCount, undo: undo, in: db)
     }
     return WorkoutImportResult(
       importedWorkouts: addedSessions.count, importedSets: importedSets,
       skippedWorkouts: skippedWorkouts, restoredSavedWorkouts: addedTemplates.count,
-      restoredBodyweightEntries: addedBodyweight,
       leftOutUnfinishedWorkouts: plan.unfinishedWorkouts, restoredGyms: addedGyms,
       restoredMachines: addedMachines, restoredMovements: addedMovements)
   }
