@@ -157,26 +157,38 @@ public nonisolated enum WorkoutCSVImport {
         throw WorkoutImportError.row(line, "Workout end date is outside the supported calendar range")
       }
       let exercise = value(row, hevy ? "exercise_title" : "exercise name").trimmingCharacters(in: .whitespacesAndNewlines)
-      let rawWeight = value(row, "weight_kg", "weight_lbs", "weight")
+      // Hevy names its load in one of two columns, by the unit it was logged in, and a row fills
+      // only the column it used. The unit comes from the column that holds the load.
+      let loadColumns = [("weight_kg", WeightUnit.kilograms), ("weight_lbs", .pounds)]
+        .filter { headers.contains($0.0) }
+      let filledLoads = loadColumns.filter {
+        !value(row, $0.0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }
+      guard filledLoads.count <= 1 else {
+        throw WorkoutImportError.row(line, "Both weight_kg and weight_lbs are filled, so the unit is unclear")
+      }
+      let loadColumn = filledLoads.first
+      let rawWeight = (loadColumn.map { value(row, $0.0) } ?? value(row, "weight"))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      let rawReps = value(row, "reps").trimmingCharacters(in: .whitespacesAndNewlines)
       if skippingUnsupportedRows {
         // Recognised non-strength or unloaded rows. Neither a load nor a rep count is invented
         // for them; anything else malformed still falls through to the error below.
-        let rawReps = value(row, "reps").trimmingCharacters(in: .whitespaces)
         if rawReps.isEmpty || Int(rawReps) == 0 {
           skipped.append(.init(line: line, reason: .noReps))
           continue
         }
-        if rawWeight.trimmingCharacters(in: .whitespaces).isEmpty {
+        if rawWeight.isEmpty {
           skipped.append(.init(line: line, reason: .noLoad))
           continue
         }
       }
       guard !exercise.isEmpty, let weight = number(rawWeight), weight.isFinite, weight >= 0,
-        let reps = Int(value(row, "reps")), (1...999).contains(reps), weight <= 10000
+        let reps = Int(rawReps), (1...999).contains(reps), weight <= 10000
       else { throw WorkoutImportError.row(line, "Supported sets need an explicit load from 0 to 10,000 and 1 to 999 reps") }
       let unit: WeightUnit
-      if headers.contains("weight_kg") { unit = .kilograms }
-      else if headers.contains("weight_lbs") { unit = .pounds }
+      if let loadColumn { unit = loadColumn.1 }
+      else if !loadColumns.isEmpty { unit = .kilograms }
       else {
         let recorded = value(row, "weight unit").lowercased()
         switch recorded {
@@ -186,7 +198,7 @@ public nonisolated enum WorkoutCSVImport {
         default: throw WorkoutImportError.row(line, "Unrecognized weight unit")
         }
       }
-      let rpeText = value(row, "rpe")
+      let rpeText = value(row, "rpe").trimmingCharacters(in: .whitespacesAndNewlines)
       let rpe = number(rpeText)
       guard rpeText.isEmpty || (rpe.map { $0.isFinite && (0...10).contains($0) } == true) else {
         throw WorkoutImportError.row(line, "Invalid RPE")
