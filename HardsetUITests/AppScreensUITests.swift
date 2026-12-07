@@ -59,18 +59,19 @@ final class AppScreensUITests: XCTestCase {
     }
     let originalFrame = saved.frame
     let viewport = app.scrollViews.firstMatch.frame.intersection(app.frame)
-    let visibleSaved = originalFrame.intersection(viewport)
-    XCTAssertFalse(visibleSaved.isEmpty, "The saved row must have a visible interaction region.")
+    let savedSeal = saved.buttons["Logged"]
+    XCTAssertTrue(savedSeal.exists, "The saved row must contain its real logged control.")
+    let sealFrame = savedSeal.frame
+    XCTAssertTrue(viewport.contains(sealFrame), "The logged control must be visible before the press.")
     recordFrameReadings(
       ["saved row: \(originalFrame)", "session viewport: \(viewport)",
-       "visible part used for the context menu: \(visibleSaved)"], for: "AX3 correction entry")
+       "logged control used for the context menu: \(sealFrame)"], for: "AX3 correction entry")
     capture(app, "179-session-before-correction-ax3")
     // After adding Set 2 the saved row can be partly above the screen: isHittable means some
-    // of it is visible, not that a fixed fraction of its whole frame is. Use the visible part
-    // to open the row's existing named action, without moving the session or retrying a tap.
-    saved.coordinate(withNormalizedOffset: .zero).withOffset(
-      CGVector(dx: visibleSaved.midX - originalFrame.minX, dy: visibleSaved.midY - originalFrame.minY)
-    ).press(forDuration: 1.2)
+    // of it is visible, not that a fixed fraction of its whole frame is. The scroll view's AX
+    // frame also includes the status bar. Press the real logged control's measured center,
+    // where the parent row offers its context menu, without moving the session or retrying.
+    savedSeal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
     let edit = app.buttons["Edit set"]
     XCTAssertTrue(edit.waitForExistence(timeout: 5), "The real saved row must offer its correction action.")
     edit.tap()

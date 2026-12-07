@@ -118,3 +118,22 @@ baseline make check owned the lock; it was run successfully after that check com
 - `make check`, project regeneration and diff checks passed with exit 0.
 - Next: push this precise selector correction and inspect the next
   unchanged complete lane. No helper agents, merges, production pushes or worker_done yet.
+
+## Fourth native lane and status-bar exclusion — 2026-12-07 07:16 UTC
+
+- Run `47756477991` on `9061d02`: all builds, renders, dark and light suites passed, including
+  the complete AX3 correction-to-log journey in 104.734 s. The real footer was unique, enabled,
+  visible/hittable at `(205, 770.33, 185, 57.67)` and saved Set 2 at 102.5 lb × 8.
+  Inspected `182-fullscreen-logger-log-set-ax3.png`; footer and keys are visibly reachable.
+- Only the reverse AX3 setup failed: the context-menu press used the midpoint of row/app-scroll
+  intersection. Native scroll AX frame is `(0,0,402,874)`, including the status bar; saved row
+  y−206.33 through 119.67 gave a press at y59.83, inside that bar. Forward order's slightly
+  different offset put its press below the bar, explaining the different results.
+- Replace that geometric midpoint with the actual saved row's `Logged` child control frame.
+  Assert its full frame is inside the viewport, record it, and press its center once for the
+  parent row's existing context menu. No scrolling, menu retry, timeout or assertion weakening.
+- `make check`: exit 0, `/tmp/hardset-pr68-seal-hit-check.log`; generator/diff checks passed.
+- Evidence: `/tmp/hardset-pr68-run47756477991.zip`, extracted
+  `/tmp/hardset-pr68-fourth-evidence`; reverse frame report and the forward footer report are
+  in their native test logs. The full task remains owned until a complete green lane.
+- Next: push the measured-control selector correction, report its run ID, and inspect the full lane.
