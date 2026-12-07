@@ -79,6 +79,12 @@ public final class SessionCoordinator {
   /// rest. `nil` when this coordinator has not started the rest that is running, as after a
   /// relaunch; see `restExerciseID(matching:)`.
   public private(set) var restExerciseID: UUID?
+  /// The saved set whose log started the rest that is running, so taking that set back can end the
+  /// rest it started. `nil` when the rest running was not started by a log: one chosen from the
+  /// card, one restored after a relaunch, or none at all. Set only by `logSet`, and cleared with the
+  /// rest it describes, by `startRest` and `endRest`, so a later or different rest is never ended on
+  /// behalf of a set that did not start it.
+  private var restStartedBySetID: SetID?
   /// What this coordinator last asked the timer to run. The screen shows it when the timer reports
   /// none of its own, as in previews and the tour's demo timer.
   public private(set) var restMetadata: RestMetadata?
@@ -517,7 +523,8 @@ public final class SessionCoordinator {
       {
         beginRest(
           duration, inExercise: exerciseStateID,
-          setOrdinal: exercises[exerciseIndex].workingOrdinal(ofSlotID: slotID) ?? 1)
+          setOrdinal: exercises[exerciseIndex].workingOrdinal(ofSlotID: slotID) ?? 1,
+          startedBy: saved.setID)
       }
       return true
     } catch {
@@ -529,8 +536,10 @@ public final class SessionCoordinator {
   /// and reps kept as the draft. Editing a saved set is undo, then log again.
   ///
   /// Persist first, as `logSet` does: a failed delete leaves the row ticked, because it is still
-  /// saved. The row keeps its id and place; a later log writes a new record. A running rest timer
-  /// is left alone; that is the caller's decision. The celebration is cleared when it belonged
+  /// saved. The row keeps its id and place; a later log writes a new record. A rest that this
+  /// set's log started ends with it, and its alarm with it: the set it was resting from no longer
+  /// exists. Any other rest is left alone: one a later set started, one the lifter chose on the
+  /// card, and one this coordinator did not start. The celebration is cleared when it belonged
   /// to this set. Undoing a row that is not saved is a no-op that succeeds.
   @discardableResult
   public func undoSet(slotID: UUID, inExercise exerciseStateID: UUID) -> Bool {
@@ -545,6 +554,7 @@ public final class SessionCoordinator {
       try store.deleteLoggedSet(setID, in: sessionID)
       exercises[exerciseIndex].unmarkLogged(slotID: slotID)
       forgetRecords(earnedByAnyOf: [setID])
+      endRest(startedByAnyOf: [setID])
       refreshSavedSummary()
       clearError()
       return true
@@ -639,6 +649,7 @@ public final class SessionCoordinator {
       exercises.remove(at: index)
       planRowIDs[exerciseStateID] = nil
       forgetRecords(earnedByAnyOf: savedSetIDs)
+      endRest(startedByAnyOf: savedSetIDs)
       refreshSavedSummary()
       clearError()
       return true
@@ -809,6 +820,15 @@ public final class SessionCoordinator {
     onCancelRest()
     restMetadata = nil
     restExerciseID = nil
+    restStartedBySetID = nil
+  }
+
+  /// Ends the running rest when one of these saved sets is the set whose log started it, because the
+  /// set is gone and so is the rest that followed it. A rest that no set of these started is left
+  /// running, and so is every rest when none was started by a log.
+  private func endRest(startedByAnyOf setIDs: [SetID]) {
+    guard let starter = restStartedBySetID, setIDs.contains(starter) else { return }
+    endRest()
   }
 
   /// Re-reads what the lifter last chose for each movement, for a caller that has just changed the
@@ -850,7 +870,12 @@ public final class SessionCoordinator {
     rememberedRest[exerciseID] = duration
   }
 
-  private func beginRest(_ duration: Duration, inExercise exerciseStateID: UUID, setOrdinal: Int) {
+  /// - Parameter startedBy: The saved set whose log started this rest, or `nil` for a rest the lifter
+  ///   chose from the card. It replaces whatever started the rest before.
+  private func beginRest(
+    _ duration: Duration, inExercise exerciseStateID: UUID, setOrdinal: Int,
+    startedBy setID: SetID? = nil
+  ) {
     guard let exercise = exercises.first(where: { $0.id == exerciseStateID }) else { return }
     let metadata = RestMetadata(
       exerciseName: exercise.exerciseName,
@@ -860,6 +885,7 @@ public final class SessionCoordinator {
     )
     restMetadata = metadata
     restExerciseID = exerciseStateID
+    restStartedBySetID = setID
     onStartRest(duration, metadata)
   }
 
