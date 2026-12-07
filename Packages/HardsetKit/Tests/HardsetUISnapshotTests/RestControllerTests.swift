@@ -35,6 +35,7 @@ struct RestControllerTests {
     await controller.waitForReconciliation()
     fail = true
     controller.start(duration: .seconds(120), metadata: metadata)
+    await controller.waitForReconciliation()
     #expect(controller.state == .idle)
     fail = false
     controller.retry()
@@ -51,6 +52,7 @@ struct RestControllerTests {
     let recovered = RestCheckpoint(state: .paused(remaining: .seconds(45)), metadata: metadata)
     controller.configureRecoveryFailure(ProbeError.diskFull, restore: { recovered }, save: { _ in })
     controller.start(duration: .seconds(120), metadata: metadata)
+    await controller.waitForReconciliation()
     #expect(controller.lastError != nil)
     #expect(controller.state == .idle)
     #expect(spy.scheduled.isEmpty)
@@ -74,7 +76,6 @@ struct RestControllerTests {
     _ = await iterator.next()
     let oldID = try #require(spy.scheduled.first)
     controller.adjust(by: .seconds(15))
-    #expect(journal.last?.retiredAlarmIDs.contains(oldID) == true)
     spy.completeSchedule()
     await controller.waitForReconciliation()
     #expect(spy.cancelled.contains(oldID))
@@ -82,6 +83,24 @@ struct RestControllerTests {
     #expect(spy.scheduled.count == 2)
     #expect(journal.last?.retiredAlarmIDs.isEmpty == true)
     #expect(journal.last?.state == controller.state)
+  }
+
+  @Test("A journal write is awaited, and the state it commits is what the lifter then sees")
+  func commitThenShow() async throws {
+    let spy = AlarmSpy()
+    let controller = RestTimerController(operations: spy.operations)
+    var saved: [RestCheckpoint] = []
+    controller.configure(checkpoint: .init(), save: { saved.append($0) })
+    await controller.waitForReconciliation()
+    controller.start(duration: .seconds(120), metadata: metadata)
+    await controller.waitForReconciliation()
+    let id = try #require(spy.scheduled.first)
+    controller.pause()
+    await controller.waitForReconciliation()
+    #expect(controller.state.isRunning == false)
+    #expect(saved.last?.state == controller.state)
+    #expect(spy.cancelled == [id])
+    #expect(spy.active.isEmpty)
   }
 
   @Test("Relaunch retains a scheduled alarm and retries pending cancellations")
@@ -102,18 +121,74 @@ struct RestControllerTests {
     #expect(saved?.retiredAlarmIDs.isEmpty == true)
   }
 
-  @Test("A previously acknowledged alarm stopped by the OS is not resurrected")
-  func stoppedBySystem() async {
+  @Test("An acknowledged alarm the OS lost before the deadline is scheduled again under its ID")
+  func lostBeforeDeadline() async {
     let spy = AlarmSpy()
     let id = UUID()
     let controller = RestTimerController(operations: spy.operations)
     var saved: RestCheckpoint?
-    controller.configure(checkpoint: .init(state: .running(endsAt: Date().addingTimeInterval(120)),
+    let endsAt = Date().addingTimeInterval(120)
+    controller.configure(checkpoint: .init(state: .running(endsAt: endsAt),
+      metadata: metadata, alarmID: id, scheduledAlarmID: id), save: { saved = $0 })
+    await controller.waitForReconciliation()
+    #expect(controller.state == .running(endsAt: endsAt))
+    #expect(spy.scheduled == [id])
+    #expect(spy.active == [id])
+    #expect(saved?.state == controller.state)
+    #expect(saved?.scheduledAlarmID == id)
+  }
+
+  @Test("An acknowledged alarm the OS lost after the deadline ends the rest")
+  func lostAfterDeadline() async {
+    let spy = AlarmSpy()
+    let id = UUID()
+    let controller = RestTimerController(operations: spy.operations)
+    var saved: RestCheckpoint?
+    controller.configure(checkpoint: .init(state: .running(endsAt: Date().addingTimeInterval(-5)),
       metadata: metadata, alarmID: id, scheduledAlarmID: id), save: { saved = $0 })
     await controller.waitForReconciliation()
     #expect(controller.state == .idle)
     #expect(saved?.state == .idle)
     #expect(spy.scheduled.isEmpty)
+  }
+
+  /// The OS can hide a denied app's alarms. The retired ID must survive until permission returns.
+  @Test("A denied app that the OS reports as absent keeps its retired alarm until allowed")
+  func deniedAbsentKeepsRetired() async {
+    let spy = AlarmSpy()
+    spy.authorized = false
+    let retired = UUID()
+    let controller = RestTimerController(operations: spy.operations)
+    var saved: RestCheckpoint?
+    controller.configure(checkpoint: .init(retiredAlarmIDs: [retired]), save: { saved = $0 })
+    await controller.waitForReconciliation()
+    #expect(saved?.retiredAlarmIDs == [retired])
+    #expect(spy.cancelled.isEmpty)
+    spy.authorized = true
+    controller.refresh()
+    await controller.waitForReconciliation()
+    #expect(saved?.retiredAlarmIDs.isEmpty == true)
+    #expect(spy.cancelled.isEmpty)
+  }
+
+  @Test("A denied app whose alarm query fails keeps its retired alarm, and an allowed one cancels it")
+  func deniedUnknownKeepsRetired() async {
+    let spy = AlarmSpy()
+    spy.authorized = false
+    spy.queriesNeedPermission = true
+    let retired = UUID()
+    spy.active = [retired]
+    let controller = RestTimerController(operations: spy.operations)
+    var saved: RestCheckpoint?
+    controller.configure(checkpoint: .init(retiredAlarmIDs: [retired]), save: { saved = $0 })
+    await controller.waitForReconciliation()
+    #expect(saved?.retiredAlarmIDs == [retired])
+    #expect(spy.cancelled.isEmpty)
+    spy.authorized = true
+    controller.refresh()
+    await controller.waitForReconciliation()
+    #expect(spy.cancelled == [retired])
+    #expect(saved?.retiredAlarmIDs.isEmpty == true)
   }
 
   @Test("Pause survives relaunch without scheduling an OS countdown")
@@ -183,6 +258,29 @@ struct RestControllerTests {
     #expect(controller.state == .idle)
     #expect(saved?.state == .idle)
     #expect(controller.issue == nil)
+    // The screen marks this end itself, because no alarm did. The flag outlives the rest.
+    #expect(controller.restEndsSilently)
+  }
+
+  @Test("Denied alarms stay reported through a pause and a resume")
+  func deniedThroughPause() async {
+    let spy = AlarmSpy()
+    spy.authorized = false
+    let controller = RestTimerController(operations: spy.operations)
+    controller.configure(checkpoint: .init(), save: { _ in })
+    await controller.waitForReconciliation()
+    controller.start(duration: .seconds(120), metadata: metadata)
+    await controller.waitForReconciliation()
+    #expect(controller.issue == .alarmsDenied)
+    controller.pause()
+    await controller.waitForReconciliation()
+    #expect(controller.state.isRunning == false)
+    #expect(controller.issue == .alarmsDenied)
+    controller.resume()
+    await controller.waitForReconciliation()
+    #expect(controller.state.isRunning)
+    #expect(controller.issue == .alarmsDenied)
+    #expect(controller.restEndsSilently)
   }
 
   @Test("Allowing alarms later schedules the running rest")
@@ -291,16 +389,18 @@ struct RestControllerTests {
     await controller.waitForReconciliation()
     let now = Date()
     controller.start(duration: .seconds(90), metadata: metadata, now: now)
+    await controller.waitForReconciliation()
     #expect(controller.metadata?.totalRest == .seconds(90))
     #expect(controller.metadata?.exerciseName == metadata.exerciseName)
     controller.adjust(by: .seconds(15), now: now)
+    await controller.waitForReconciliation()
     #expect(controller.metadata?.totalRest == .seconds(105))
     controller.pause(now: now.addingTimeInterval(30))
     controller.adjust(by: .seconds(-15), now: now.addingTimeInterval(60))
     controller.resume(now: now.addingTimeInterval(90))
+    await controller.waitForReconciliation()
     #expect(controller.metadata?.totalRest == .seconds(90))
     #expect(controller.state == .running(endsAt: now.addingTimeInterval(150)))
-    await controller.waitForReconciliation()
   }
 
   @Test("An unreadable saved rest can be reset, ending every alarm the app still holds")

@@ -18,9 +18,11 @@ public nonisolated struct RestJournal: Sendable {
     }
   }
 
-  public func save(_ checkpoint: RestCheckpoint) throws {
+  /// Awaited, so the commit runs on the database's writer queue and not on the caller's thread.
+  /// The controller still changes its visible state only after this returns.
+  public func save(_ checkpoint: RestCheckpoint) async throws {
     let text = String(decoding: try JSONEncoder().encode(checkpoint), as: UTF8.self)
-    try database.write { db in
+    try await database.write { db in
       try db.execute(sql: "INSERT INTO deviceRestJournal(id, checkpointJSON) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET checkpointJSON = excluded.checkpointJSON", arguments: [text])
     }
   }

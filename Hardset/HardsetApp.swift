@@ -213,6 +213,7 @@ private struct RootView: View {
         state: { restTimer.state },
         metadata: { restTimer.metadata },
         issue: { restTimer.issue.map { RestTimerIssue($0) } },
+        restEndsSilently: { restTimer.restEndsSilently },
         retry: { restTimer.retry() },
         resetRestTimer: { restTimer.resetAfterRecoveryFailure() },
         start: { duration, metadata in
