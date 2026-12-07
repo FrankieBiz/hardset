@@ -27,7 +27,7 @@ and the code that ships must agree, and one of them currently needs a release de
 | Copyright | `© 2026 Frankie Bisignano` | App Store Connect "Copyright" field. |
 | Operator | Frankie Bisignano, `frankabisignano@gmail.com` | Public support and privacy contact. |
 | Price | Free download | The one-time Lifetime In-App Purchase is the only paid item. |
-| Availability | All territories where the app is sold | Do not submit to the EU store before the trader declaration in `RELEASE-RUNBOOK.md` §11. |
+| Availability | All territories except the EU | 1.0 does not distribute in the EU. Apple still requires the account-level trader-status declaration even when no apps are distributed in the EU. See `RELEASE-RUNBOOK.md` §11. |
 | Pre-order | No | The app is submitted when the membership and the build are ready. |
 | What's New (1.0) | `First release.` | App Store Connect shows this only for an update; harmless to fill. |
 | Demo account | Not required | There is no account or login. |
@@ -225,9 +225,10 @@ Do not edit the comments in this kit.
 
 ## 7. App Review information
 
-**Contact:** Frankie Bisignano · `frankabisignano@gmail.com`. **Demo account: not
-required; there is no account or login.** **Privacy Choices URL: not applicable** (no
-tracking, no data sale, no account).
+**Contact:** Frankie Bisignano · `frankabisignano@gmail.com`. **Review phone:** on file
+with the owner; enter it in App Store Connect at submission. It is not stored in this
+repository. **Demo account: not required; there is no account or login.** **Privacy
+Choices URL: not applicable** (no tracking, no data sale, no account).
 
 **Review notes (paste):**
 
@@ -439,11 +440,13 @@ is expected, because it is a brand asset rather than a screen.
 - [ ] App Privacy "Data Not Collected" selected; §9.3 is ruled (Purchases: Not collected).
 - [ ] Pages source set to GitHub Actions; the workflow has deployed and the three URLs resolve.
 - [ ] Review notes pasted; review contact email confirmed.
+- [ ] App Review phone entered in App Store Connect from the owner's file; the number is not
+      stored in the repository.
 - [ ] Export compliance answered.
 - [ ] Content rights answered.
 - [ ] Icon: the interim asset is the deliberate 1.0 choice; no replacement in this kit.
 - [ ] Screenshots uploaded from `docs/release/screenshots/` (see its README).
 - [ ] In-App Purchase created and attached (see `RELEASE-RUNBOOK.md`).
-- [ ] EU trader status answered (see `RELEASE-RUNBOOK.md`).
+- [ ] EU storefronts deselected; 1.0 does not distribute in the EU. Account-level trader-status declaration completed as Apple requires even when no apps are distributed in the EU (see `RELEASE-RUNBOOK.md` §11).
 - [ ] §9.1's Health evidence re-checked on the archived tree.
 - [ ] The bundle ID / product ID trap in §9.4 closed.
