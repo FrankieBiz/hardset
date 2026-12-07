@@ -160,7 +160,7 @@ public struct LiveSessionScreen: View {
       errorMessage: errorMessage,
       errorEvent: failedCommands,
       // Without a working alarm nothing else marks the end of a rest, so the screen does.
-      restEndsSilently: hooks.issue() != nil,
+      restEndsSilently: hooks.restEndsSilently(),
       records: recordsAreDismissed ? [] : coordinator.lastRecords,
       recordsExerciseName: coordinator.lastRecordsExerciseName,
       lastRest: coordinator.lastRestByCard,
