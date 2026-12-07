@@ -101,7 +101,9 @@ public struct NameEntrySheet: View {
         AccessibilityNotification.Announcement(message).post()
       }
     }
-    .presentationDetents([.medium])
+    // Full height, not half: with the keyboard up, a half sheet left too little room for the field
+    // and the confirm button, which is what the lifter is looking at.
+    .presentationDetents([.large])
     // A brushed swipe must not throw away a typed name. Cancel stays the explicit way out, and an
     // empty field can still be swiped away, because there is nothing to lose.
     .interactiveDismissDisabled(!trimmed.isEmpty)

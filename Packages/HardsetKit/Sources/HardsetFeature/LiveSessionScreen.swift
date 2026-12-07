@@ -182,10 +182,16 @@ public struct LiveSessionScreen: View {
       onAddExercise: catalog == nil ? nil : { presented = .addMovement },
       // Offered only when there is a gym to attach equipment to. Machines belong to a gym, so
       // without one there is nothing honest to put in the list.
-      onSelectMachine: canPickMachines ? { presented = .machine($0) } : nil,
+      // Read before the sheet opens: the picker's lists are filled by the read, so opening it
+      // first drew "No machines to show for this gym." for a frame, before the `.task` below ran.
+      onSelectMachine: canPickMachines
+        ? { target in
+          refreshMachines(forExercise: target)
+          presented = .machine(target)
+        } : nil,
       onShowHistory: progression == nil ? nil : { presented = .history($0) },
       onShowSettings: onShowSettings,
-      onChangeGym: gyms == nil ? nil : { presented = .gym },
+      onChangeGym: gyms == nil ? nil : { refreshGyms(); presented = .gym },
       onUndoSet: { exerciseStateID, slot in
         begin(.undoSet)
         return noteOutcome(coordinator.undoSet(slotID: slot.id, inExercise: exerciseStateID))

@@ -137,7 +137,9 @@ public struct HistoryScreen: View {
             // nothing to jump to before a workout has been finished.
             onJumpToMonth: !isSearching && (listing.totalCount > 0 || anchor != nil)
               ? { isChoosingMonth = true } : nil,
-            onBackToLatest: !isSearching && anchor != nil ? { jump(to: nil) } : nil),
+            onBackToLatest: !isSearching && anchor != nil ? { jump(to: nil) } : nil,
+            // Re-keys the search task, which re-reads the same query at once.
+            onRetry: { reloadToken &+= 1 }),
           onSelect: receipts == nil ? nil : { selectedSession = ReceiptSelection(id: $0.id) },
           onShowOlder: shown.showOlder,
           isLoadingOlder: shown.isLoadingOlder,

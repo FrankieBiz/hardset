@@ -125,8 +125,25 @@ private struct WelcomePage: View {
   let unit: WeightUnit
   @State private var hasLoaded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+  /// At accessibility sizes the wordmark, the line and the bar are taller than the page, and the
+  /// bar's spacer has nothing to give, so the page scrolls. The page keeps its full height when it
+  /// fits, so the spacer still sets the bar low and the plates keep their drag at ordinary sizes.
   var body: some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      GeometryReader { proxy in
+        ScrollView {
+          page.frame(minHeight: proxy.size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+      }
+    } else {
+      page
+    }
+  }
+
+  private var page: some View {
     VStack(spacing: Tokens.Spacing.block) {
       VStack(spacing: Tokens.Spacing.snug) {
         Text("Hardset")
