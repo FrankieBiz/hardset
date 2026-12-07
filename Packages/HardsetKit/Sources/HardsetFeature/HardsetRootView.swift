@@ -153,10 +153,15 @@ public struct HardsetRootView: View {
   /// Bumped when Settings changed saved data, such as an import, so History and Volume re-read
   /// even when Settings was opened over their own tab and nothing else would prompt them.
   @State private var dataRevision = 0
+  /// Set when a finished workout should be considered for the one-per-version review prompt, and
+  /// consumed once no session or sheet is in front of the lifter.
+  @State private var reviewCheckPending = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let environment: HardsetEnvironment
+  /// The review prompt's system side. The decision it asks is `ReviewPromptPolicy` in Core.
+  private let reviewPrompt = ReviewPromptRequester()
   /// Overrides the stored preference. Exists for previews and tests; the app passes `nil` so the
   /// user's own choice wins.
   private let unitOverride: WeightUnit?
@@ -235,6 +240,11 @@ public struct HardsetRootView: View {
           .hardsetSheet()
       }
       .task { await prepare() }
+      .onChange(of: isPresentingSheet) { _, isPresenting in
+        // A receipt opens on a finish. The review prompt waits until it, or any other sheet, has
+        // gone, so it never lands on top of something the lifter is reading.
+        if !isPresenting { requestReviewIfPossible() }
+      }
       .onChange(of: scenePhase) { _, phase in
         guard phase == .active, !Calendar.current.isDate(today, inSameDayAs: .now) else { return }
         today = .now
@@ -344,6 +354,46 @@ public struct HardsetRootView: View {
     coordinator != nil && selectedTab != .train
   }
 
+  /// Whether a sheet is over the tabs. The review prompt waits for every one of these to close, so
+  /// it can never cover a scorecard, Settings, a picker or a saved-workout editor.
+  private var isPresentingSheet: Bool {
+    isShowingSettings || receiptSelection != nil || workoutEditor != nil || isShowingLibrary
+      || isChoosingGym || isAddingGym || volumeWorking != nil
+  }
+
+  /// Counts the finished workouts and asks for a rating when the policy allows it. The count is read
+  /// after the receipt closes, so a history read cannot delay the scorecard the lifter just opened.
+  private func requestReviewIfPossible() {
+    guard reviewCheckPending, !isPresentingSheet, coordinator == nil else { return }
+    reviewCheckPending = false
+    Task {
+      let finishedWorkoutCount: Int
+      do {
+        finishedWorkoutCount = try await environment.history.loadHistory(limit: 1).totalCount
+      } catch {
+        return
+      }
+      // A sheet or a new session can arrive while the count is read. Keep the check pending and
+      // let its dismissal, or the next finish, try again.
+      guard !isPresentingSheet, coordinator == nil else {
+        reviewCheckPending = true
+        return
+      }
+      switch reviewPrompt.requestIfAppropriate(
+        finishedWorkoutCount: finishedWorkoutCount,
+        isSessionActive: false,
+        isPresentingSheet: false
+      ) {
+      case .deferredByPresentation:
+        // A screen below the root opened its own sheet after the guard above. Nothing was asked,
+        // so keep the check for the next finish rather than losing it.
+        reviewCheckPending = true
+      case .asked, .declined:
+        break
+      }
+    }
+  }
+
   /// Loads the root, then what the start screen shows from it. Shared by the first appearance and
   /// "Try again", so a load that succeeds only on retry fills in everything a first load does.
   private func prepare() async {
@@ -375,10 +425,19 @@ public struct HardsetRootView: View {
           // A finished workout opens its receipt, with the scorecard at the top: how it went against
           // last time is the thing the lifter came to see. Not for a discarded one, which has no
           // receipt, nor for one finished with no sets logged.
-          let finished = coordinator.isFinished && coordinator.hasLoggedSets
+          let didFinish = coordinator.isFinished
+          let finished = didFinish && coordinator.hasLoggedSets
             ? coordinator.sessionID : nil
           model.clearFinishedWorkout()
-          if let finished { receiptSelection = LastWorkoutReceipt(id: finished) }
+          if let finished {
+            receiptSelection = LastWorkoutReceipt(id: finished)
+            // The prompt waits for the receipt to close, so the scorecard is read first.
+            reviewCheckPending = true
+          } else if didFinish {
+            // A finished workout with no sets has no receipt and nothing to cover the prompt.
+            reviewCheckPending = true
+            requestReviewIfPossible()
+          }
           // A finished workout changes what Progress, History and Volume read, which none of them
           // can see from here.
           dataRevision &+= 1

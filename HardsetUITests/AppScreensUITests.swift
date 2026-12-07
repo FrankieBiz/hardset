@@ -2993,6 +2993,9 @@ final class AppScreensUITests: XCTestCase {
   ) {
     // Keeps the app's stderr, so a runtime trap's message survives for CI to collect.
     app.launchEnvironment["HARDSET_CAPTURE_STDERR"] = "1"
+    // No App Store review prompt in a driven journey: it would cover the screen being audited and
+    // make the run depend on StoreKit's own throttling.
+    app.launchEnvironment["HARDSET_DISABLE_REVIEW_PROMPT"] = "1"
     // Every journey but the onboarding one starts past the first-launch sequence; that one starts
     // as a fresh install would.
     app.launchEnvironment["HARDSET_ONBOARDING"] = showsOnboarding ? "reset" : "skip"
