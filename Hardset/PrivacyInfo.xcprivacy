@@ -27,7 +27,7 @@
 			<!-- UserDefaults, for this app's own preferences only.
 			     CA92.1 is the correct reason: access limited to information written by the app
 			     itself. The app-group reason 1C8F.1 is NOT declared because nothing here reads
-			     UserDefaults(suiteName:) -- the widget receives its data through AlarmKit's
+			     UserDefaults(suiteName:); the widget receives its data through AlarmKit's
 			     AlarmAttributes, not through a shared defaults suite. If that ever changes, ADD
 			     1C8F.1 alongside CA92.1 (do not replace it) and give the widget extension its
 			     own PrivacyInfo.xcprivacy, since extensions are scanned separately. -->
@@ -58,7 +58,7 @@
 	       NSPrivacyAccessedAPITypes, calls no timestamp APIs (only fileExists and removeItem),
 	       and links libsqlite3 dynamically, so SQLite's internal stat/fstat never enter our
 	       binary. This flips only if SQLite is ever statically linked (SQLCipher or a vendored
-	       amalgamation) -- verify before upload with:
+	       amalgamation); verify before upload with:
 	         nm -u Hardset.app/Hardset | grep -E 'getattrlist|_stat|_fstat|statfs'
 	       FileTimestamp IS declared above for our own export-folder sweep.
 	     * SystemBootTime, ActiveKeyboards: nothing in this stack calls them.

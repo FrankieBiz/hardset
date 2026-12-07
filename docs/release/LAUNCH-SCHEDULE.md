@@ -82,14 +82,20 @@ iPhone, and shows muscle history locked with no development note.
 
 1. Set the team, bundle ID and version in Xcode. The version is `1.0`; the build is `1` for the
    first upload (`RELEASE-RUNBOOK.md` §7).
-2. Archive for **Any iOS Device (arm64)**, validate, and inspect the archive. There must be no
-   `embedded.mobileprovision`, no iCloud entitlement, and no HealthKit entitlement. The product ID
-   must be present in the binary (`RELEASE-RUNBOOK.md` §7).
+2. Archive for **Any iOS Device (arm64)**, run Organizer **Validate App**, and inspect the
+   archive's entitlements (`RELEASE-RUNBOOK.md` §7): confirm **no** `com.apple.developer.icloud-*`
+   and **no** `com.apple.developer.healthkit`. A local `.xcarchive` can carry a development or a
+   distribution profile before App Store distribution re-signing; that is not a failure and does
+   not stop the upload. The product ID must be present in the binary (`RELEASE-RUNBOOK.md` §7).
 3. Upload to App Store Connect, wait for processing, add the owner as an internal tester, and
    install the TestFlight build on the physical iPhone (`RELEASE-RUNBOOK.md` §8).
-4. Open the app. Muscle history must start locked, and the development note must not appear. If it
-   says "Development build: muscle history is included", the archive is not an App Store build;
-   stop and re-export.
+4. Open the TestFlight install. This is the paywall check, and the archive is not: TestFlight and
+   App Store installs are App Store distribution-signed and have no `embedded.mobileprovision`, so
+   `LifetimeAccess.detectDevelopmentBuild()` returns `false`. Muscle history must start locked, and
+   the development note must not appear. If it says "Development build: muscle history is included.
+   Nothing was purchased.", the install on the phone is a local development or ad-hoc build and not
+   the TestFlight one; delete it, install from TestFlight and repeat. If the TestFlight install
+   itself shows the note, stop: that is a real finding.
 5. Record the build number, upload time and processing time in §0.
 
 ## T0+2: purchase tests 1-5 and 9, device checklist first pass
@@ -122,9 +128,13 @@ T0+2 is fixed and rechecked.
   recheck on T0+4; record how long it took.
 - Test 7, offline launch with a cached entitlement: after a successful purchase, enable Airplane
   Mode, force-quit and relaunch. The paid feature must stay unlocked.
-- Test 8, product unavailable: use a test build whose product ID does not exist, or block the
-  network on a fresh install. The app must say "The lifetime purchase isn't available right now.
-  Logging, history and exports stay free." Do not ship the wrong-ID build.
+- Test 8, storefront fetch failed vs. product unavailable: on a fresh/unpurchased install, (a) block
+  the network so the storefront read fails (StoreKit may answer from a cache; if the product still
+  loads, this path was not exercised) and confirm the app says "Could not load the lifetime
+  purchase. Check your connection and try again." (with `Restore purchases` and `Try again`
+  offered), and (b) use a test build whose product ID does not exist in the account and confirm it
+  says "The lifetime purchase isn't available right now. Logging, history and exports stay free."
+  Do not ship the wrong-ID build.
 - Test 10, development-build sanity: install a development build and confirm it includes muscle
   history and says "Development build: muscle history is included. Nothing was purchased." This
   build must not be used to judge the App Store paywall.
@@ -152,9 +162,9 @@ path.
    content rights.
 5. Enter the **App Review phone** in App Store Connect from the owner's file. Do not write the
    number in this repository; it is public. In **Pricing and Availability**, deselect every EU
-   storefront. 1.0 does not distribute in the EU. Apple still requires the account-level
-   trader-status declaration even when no apps are distributed in the EU; complete it in App
-   Store Connect (`RELEASE-RUNBOOK.md` §11).
+   storefront so 1.0 does not distribute in the EU. Open and answer the account-level Digital
+   Services Act section in App Store Connect, without storing personal trader contact details in
+   this repository (`RELEASE-RUNBOOK.md` §11).
 6. Run the preflight list below.
 7. Freeze the code. After this gate, only a review rejection justifies a change.
 
@@ -166,8 +176,8 @@ path.
       app, so the macOS result is the one that counts for the archive.
 - [ ] `git diff --check` is clean.
 - [ ] `LifetimeAccess.productID` and the App Store Connect product ID are identical.
-- [ ] The archive has no embedded development profile, no iCloud entitlement and no HealthKit
-      entitlement.
+- [ ] The archive has no iCloud entitlement and no HealthKit entitlement, and the installed
+      TestFlight build starts with muscle history locked and no development note.
 - [ ] The marketing, support and privacy URLs load: `https://frankiebiz.github.io/hardset/`,
       `https://frankiebiz.github.io/hardset/support.html`,
       `https://frankiebiz.github.io/hardset/privacy.html`.
@@ -176,9 +186,10 @@ path.
 - [ ] The review notes say where Hardset Lifetime is and how to test it.
 - [ ] The price in the listing, the IAP and any launch post agree.
 - [ ] The App Review phone is entered in App Store Connect and the number is not in the
-      repository. Every EU storefront is deselected; 1.0 does not distribute in the EU. The
-      account-level trader-status declaration is completed as Apple requires even when no apps
-      are distributed in the EU.
+      repository. Every EU storefront is deselected (1.0 does not distribute in the EU), the
+      account-level Digital Services Act section in App Store Connect is answered as
+      `RELEASE-RUNBOOK.md` §11 describes, and no personal trader contact details are stored in
+      the repository.
 
 ## T0+5: submit
 
@@ -236,7 +247,7 @@ clock and the store are not paused for the weekend.
 
 | Day | Action | Done when |
 | --- | --- | --- |
-| R+1 | Answer every comment. Send the five day-7 questions to testers whose week has ended. Ask testers who chose (a) or (b) whether they would leave an honest review; accept a no. Check for purchase failures. | All comments answered; questions sent; no unresolved purchase failure |
+| R+1 | Answer every comment. Send the five day-7 questions to testers whose week has ended. If inviting App Store reviews, send the same neutral, optional note equally to all testers who finished the week (never filtered by their answers, matching `ReviewPromptPolicy`); accept any honest review or a no. Check for purchase failures. | All comments answered; questions sent; no unresolved purchase failure |
 | R+2 | Post 2 in a general fitness self-promotion thread if the current rules allow it. One post, one place. | Post live; replies monitored |
 | R+3 | Send one press follow-up to non-responders. No more than one. | Follow-up sent; no mass mail |
 | R+4 | Post 3 in a forum or Discord about training logs if the rules allow it. Publish the honest tester notes if they are ready. | Post live; notes published or scheduled |
@@ -253,11 +264,13 @@ Move the later gates, not just the failed one, when any of these is true:
 
 - The membership is not active or the Paid Applications Agreement is not Active on T0.
 - The product ID in the account does not match `LifetimeAccess.productID`.
-- The archive contains a development profile, an iCloud entitlement or a HealthKit entitlement.
+- The archive carries an iCloud entitlement or a HealthKit entitlement, or the installed
+  TestFlight build shows the development note.
 - Any of the ten purchase tests fails, including a refund that does not revoke the entitlement.
 - The device checklist has an open crash, lost write, or paywall that unlocks without a purchase.
 - The metadata, screenshots, review notes or App Review phone is not ready, an EU storefront
-  is still selected, or the account-level trader-status declaration is incomplete.
+  is still selected, or the account-level Digital Services Act section in App Store Connect is
+  unanswered.
 - App Review rejects the build. R moves to the approval day; it is never invented.
 
 If T0 is a Friday, the working-day path looks like this:

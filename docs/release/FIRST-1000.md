@@ -51,7 +51,7 @@ that gate.
 | 1 | App Store search and listing | The metadata and screenshots already in `APP-STORE-METADATA.md`; no new claims | Set at launch, then one 30-minute review a week for four weeks; change one variable at a time | Impressions, product-page views, installs, view-to-install rate; campaign `aso` | After 30 days and 1,000 impressions, if view-to-install is under 10% and search terms show no relevant queries, stop weekly tuning; keep the listing as the landing page |
 | 2 | Evidence-based community replies | Answers to existing threads about logs, volume counting and machine changes; the comment frameworks in `LAUNCH-PLAN.md` §4; disclose when linking | Three replies a week, one community post a week at most; read the current rules first | Eight replies in 30 days that get a human answer; 10 installs via `community`; zero moderator removals | One removal or ban, or four weeks with fewer than three replies, stops that place; do not repost |
 | 3 | Launch posts and the demo clip | `LAUNCH-KIT.md` Post 1, Post 2 and Post 3; the 30-second clip from §3 | One post a week for three weeks, on different days; reply for 48 hours; reuse the clip, do not refilm | Each post gets at least five substantive replies and 10 installs via its own campaign link; the clip post gets more replies than the same post without it | A post with fewer than two replies and fewer than five installs after 72 hours is not reposted or rewritten; move on |
-| 4 | TestFlight cohort and review engine | The invitation and five questions in `LAUNCH-KIT.md` §4; an honest review ask to testers who choose (a) or (b) | Recruit in week 1; questions on day 7; review ask in launch week; no incentives | 15 testers install; eight return all five answers; four choose (a) or (b); five honest reviews | Fewer than eight answers means recruitment, not the app: stop promotion and recruit. A question-3 mismatch stops everything until it is fixed |
+| 4 | TestFlight cohort and review engine | The invitation and five questions in `LAUNCH-KIT.md` §4; an optional, neutral App Store review note sent equally to all testers who finish the cohort (never filtered by their answers) | Recruit in week 1; questions on day 7; optional neutral review note in launch week; no incentives | 15 testers install; eight return all five answers; four choose (a) or (b); five honest reviews | Fewer than eight answers means recruitment, not the app: stop promotion and recruit. A question-3 mismatch stops everything until it is fixed |
 | 5 | Earned media and creators | One tailored email per person from `PRESS-CONTACTS.md`, using the facts in `PRESS-ONE-PAGER.md`; live link; demo clip on request | Five first-wave emails on R; one follow-up on R+3; second five on R+7 only if the first wave shows a signal | 10 pitches, at least one reply, at least one mention or piece, installs via `press` | Ten pitches and one follow-up each with no reply stops the channel; no paid coverage, no mass mail, no second wave without a signal |
 
 ### 1. App Store search and listing
@@ -154,9 +154,12 @@ product's whole claim is that it does not buy its numbers.
 
 Recruit 20-30 testers in the first week. The target is 15 installs, eight complete answers, and
 four people who choose (a) or (b) on question 5 ("I would use this as my main log next month" or
-"I would use it alongside something else"). At launch, ask those four whether they would leave an
-honest review; accept a no. Five honest reviews is the target. A five-star review from someone who
-did not use the app is worse than no review.
+"I would use it alongside something else") as an internal product signal. At launch, do not filter
+review asks by question 5 or by sentiment: if you invite App Store reviews, send the same neutral,
+optional note equally to all testers who finished the seven-day cohort, matching the in-app
+`ReviewPromptPolicy` (which asks neutrally after three finished workouts without sentiment
+gating). Accept any honest review or a no. Five honest reviews is the target. A five-star review
+from someone who did not use the app is worse than no review.
 
 The five questions measure four things the install count cannot: whether the app gets in the way
 (1 and 2), whether its numbers match the tester's own arithmetic (3), whether the machine split
@@ -193,7 +196,7 @@ to review the copy; offer to check technical facts.
 | Period | Focus | Actions | What to read |
 | --- | --- | --- | --- |
 | Days 0-7 | Launch and learn | TestFlight recruit; launch post 1 and the clip; first-wave press; three community replies; answer every comment | Installs by channel, replies, tester questions, purchase errors |
-| Days 8-14 | First evidence | Day-7 tester questions; launch post 2; one press follow-up; three replies; start the review asks | Tester answers, first reviews, installs by channel |
+| Days 8-14 | First evidence | Day-7 tester questions; launch post 2; one press follow-up; three replies; optional neutral review note to all cohort testers | Tester answers, first reviews, installs by channel |
 | Days 15-21 | Second post | Launch post 3; tester notes; three replies; read the App Store search terms | Replies per post, installs per post, question-3 matches |
 | Days 22-30 | First checkpoint | Tally the month; change one listing variable; decide which two channels get the next month | 30-day total and cost per install in hours |
 | Days 31-60 | Concentrate | Three replies a week; one post or one pitch a week; Friday ledger; second press wave only if the first worked | 60-day total, conversion to paid, review quality |
@@ -246,7 +249,8 @@ to have real numbers.
 - **Press.** Count pitches, replies, mentions and installs through `press`. A mention without a
   link cannot be attributed; record it anyway and note that it is unattributed.
 - **Reviews.** Count honest reviews and read them. Do not run a review campaign, do not ask for
-  five stars, and do not offer anything for a review.
+  five stars, do not gate or filter review requests by positive sentiment, and do not offer
+  anything for a review.
 - **Paid unlocks.** App Store Connect's Sales and Trends reports units and proceeds by product, so
   the owner can count Lifetime units. It cannot show which install produced a unit without a
   server. Use the unit count for the total and label any channel attribution an estimate.

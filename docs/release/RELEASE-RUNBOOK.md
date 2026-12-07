@@ -33,7 +33,7 @@ Health removal is already in the tree (§3).
 | Standing price after launch | decision D17 | **$29.99** |
 | Marketing, Support and Privacy URLs | `docs/release/APP-STORE-METADATA.md` §8 | The three URLs are in §8; that table is the source. |
 | Review contact phone | owner; not stored in this repository | App Review phone: on file with the owner, entered in App Store Connect at submission |
-| EU trader status | 1.0 does not distribute in the EU | EU storefronts are deselected. Apple requires a trader-status declaration even when no apps are distributed in the EU; complete it at the account level in App Store Connect. |
+| EU trader status | 1.0 does not distribute in the EU | EU storefronts are deselected. Open and answer the account-level Digital Services Act section in App Store Connect (Business → Agreements → Compliance) as §11 describes. Record only the declared status here; never put personal addresses or phone numbers in this repository. |
 
 The site is published by `.github/workflows/pages.yml`; the owner-facing publish procedure
 is in `site/README.md`. That file is the only place the procedure is written down.
@@ -83,10 +83,9 @@ An In-App Purchase cannot be tested or sold until this is done.
    Apple will not pay out until these are approved.
 4. Wait for the status to show **Active** for the Paid Applications Agreement.
 
-This is also where the **EU trader** declaration lives. 1.0 does not distribute in the EU,
-so the EU storefronts are deselected. Apple still requires the trader-status declaration even
-when no apps are distributed in the EU; complete it at the account level in App Store
-Connect. See §11.
+This is also where the account-level **Digital Services Act** (trader status) section lives, under
+**Compliance** on the **Agreements** tab. 1.0 does not distribute in the EU, so the EU storefronts
+are deselected; open that section and answer it as §11 describes.
 
 ---
 
@@ -225,20 +224,31 @@ free.", and the paid feature can never be bought.
 5. **Product → Archive**. Do not archive a simulator build.
 6. In the Organizer, select the archive → **Validate App**. Fix anything it reports
    before uploading.
-7. Inspect the archive's entitlements and embedded profile before upload:
+7. Inspect the archive's entitlements and signing profile before upload:
 
    ```bash
    APP=$(find ~/Library/Developer/Xcode/Archives -name 'Hardset.app' -path '*.xcarchive/*' | tail -1)
    codesign -d --entitlements :- "$APP"
-   ls "$APP/embedded.mobileprovision" 2>/dev/null && echo "DEVELOPMENT PROFILE PRESENT — DO NOT UPLOAD"
+   if [ -f "$APP/embedded.mobileprovision" ]; then
+     security cms -D -i "$APP/embedded.mobileprovision" | rg -n "ProvisionedDevices|ProvisionsAllDevices|get-task-allow" || true
+   fi
    ```
 
-   - The entitlements must contain only what §4 approves. In particular, there must be
-     **no** `com.apple.developer.icloud-*` and **no** `com.apple.developer.healthkit` (§3).
-   - An App Store archive must not contain `embedded.mobileprovision`. If it does, the
-     build is a development/ad-hoc build: `LifetimeAccess.detectDevelopmentBuild()` would
-     include muscle history and show the development note, so the paywall would not
-     be tested. Re-export for **App Store Connect**.
+   - The entitlements must contain only what §4 approves: **no**
+     `com.apple.developer.icloud-*` and **no** `com.apple.developer.healthkit` (§3). That is
+     the pass or fail of this step.
+   - The signing profile is information, not a gate. A local `.xcarchive` is signed before
+     distribution, so it can carry a development profile (it lists `ProvisionedDevices` and
+     has `get-task-allow` true) or a distribution profile, depending on the signing settings.
+     Do not stop an upload because `embedded.mobileprovision` is present in the archive:
+     Organizer's **Distribute App** to App Store Connect re-signs for App Store distribution,
+     and the app that TestFlight and the App Store install has no `embedded.mobileprovision`.
+   - What the profile does decide is how the app behaves on a phone.
+     `LifetimeAccess.detectDevelopmentBuild()` returns `true` on the simulator and on any
+     install that has `embedded.mobileprovision`, which unlocks muscle history and shows the
+     development note. So a local Xcode, development or ad-hoc install of this archive says
+     nothing about the paywall. Validate the paywall only on the installed **TestFlight**
+     build (§8, §9), which is the first install that is App Store distribution-signed.
 8. Confirm the product ID inside the signed build one more time:
    `strings "$APP/Hardset" | grep 'com.hardset.app.lifetime'` should print the ID. (The
    Swift string is in the binary; this is a smoke check, not a substitute for §6.)
@@ -255,8 +265,12 @@ free.", and the paid feature can never be bought.
 3. Wait for processing in App Store Connect → **TestFlight**. Processing can take from
    minutes to an hour.
 4. Add the owner as an internal tester, install the TestFlight build on a physical
-   iPhone, and run §9. TestFlight builds are App Store-signed, so muscle history
-   starts locked and the development note must not appear.
+   iPhone, and run §9. This is where the paywall is checked. TestFlight installs are App Store
+   distribution-signed and have no `embedded.mobileprovision`, so
+   `LifetimeAccess.detectDevelopmentBuild()` returns `false`, muscle history starts locked, and
+   the development note must not appear. If the note appears, the phone is running a local
+   development or ad-hoc build; install from TestFlight and repeat. If it appears on the
+   TestFlight install itself, stop and treat it as a finding.
 5. If the build is missing an entitlement or crashes at launch, fix it and upload a new
    build; do not reuse the build number.
 
@@ -273,14 +287,14 @@ failed.
 
 | # | Test | Steps | Expected result |
 | --- | --- | --- | --- |
-| 1 | Fresh purchase | Settings → Hardset Lifetime → Unlock Lifetime · price → confirm with Face ID/password | "Lifetime access is active." Muscle history opens. Relaunch: still unlocked. The transaction is finished, so it is not re-offered. |
+| 1 | Fresh purchase | Settings → Hardset Lifetime → Unlock Lifetime · price → confirm with Face ID/password | "Lifetime access is active." Muscle history opens; Settings shows "Lifetime access active" and hides Unlock and Restore purchases. Relaunch: still unlocked. The transaction is finished, so it is not re-offered. |
 | 2 | Cancel the payment sheet | Tap Unlock, then cancel at Apple's sheet | No purchase, no error message, muscle history stays locked, the offer is still available. |
 | 3 | Pending / Ask to Buy | Use an account with Ask to Buy, or a purchase that Apple marks pending | "Purchase is pending approval." No unlock yet. After approval, the transaction listener unlocks muscle history without a reinstall; if it does not, relaunch and confirm. |
-| 4 | Restore after reinstall | Delete the app, reinstall from TestFlight, Settings → Restore purchases | "Lifetime access restored." Muscle history unlocked. No charge. |
-| 5 | Restore with no purchase | Use a sandbox account that never bought it → Restore purchases | "No lifetime purchase was found for this Apple Account." Muscle history stays locked. No crash. |
+| 4 | Restore after reinstall | Delete the app, reinstall from TestFlight with the buying sandbox Apple Account, and open Settings → Hardset Lifetime (and Muscle history) | Launch reads `Transaction.currentEntitlements` and normally auto-restores: muscle history is unlocked, Settings shows "Lifetime access active", and `Restore purchases` is hidden while verified. If it starts locked (for example before StoreKit's local cache syncs), tap `Restore purchases` to run `AppStore.sync()`: "Lifetime access restored." appears, muscle history unlocks, and no charge occurs. |
+| 5 | Restore with no purchase | Use a sandbox account that never bought it → Settings → Hardset Lifetime → Restore purchases | "No lifetime purchase was found for this Apple Account." Muscle history stays locked. No crash. |
 | 6 | Refund / revocation | Request a refund through Apple for the sandbox purchase; wait for Apple to revoke it, then relaunch the app | `Transaction.currentEntitlements` no longer contains a valid transaction; muscle history locks again. No crash. If the change has not propagated, relaunch and recheck; record how long it took. |
-| 7 | Offline launch with a cached entitlement | After a successful purchase, enable Airplane Mode, force-quit, relaunch | The entitlement is read from the device; muscle history stays unlocked. The product may not load, but the paid feature must not disappear. |
-| 8 | Product unavailable | Use a build whose product ID does not exist in the account, or block the network on a fresh install | "The lifetime purchase isn't available right now. Logging, history and exports stay free." No crash. Restore purchases is still offered. Free logging, history, import and export work. |
+| 7 | Offline launch with a cached entitlement | After a successful purchase, enable Airplane Mode, force-quit, relaunch | The entitlement is read from the device; muscle history stays unlocked, Settings shows "Lifetime access active", and no storefront load error is shown. |
+| 8 | Storefront fetch failed vs. product unavailable | On a fresh/unpurchased install: (a) block the network so the storefront read fails (`Product.products(for:)` throws; StoreKit may answer from a cache, and if the product still loads, the failure path was not exercised); (b) test a build whose product ID does not exist in the account (storefront responds empty). | (a) Offline/failed fetch shows `"Could not load the lifetime purchase. Check your connection and try again."` (b) Missing/unavailable product shows `"The lifetime purchase isn't available right now. Logging, history and exports stay free."` In both cases: no crash, `Restore purchases` and `Try again` stay offered, and free logging, history, import, and export work. |
 | 9 | Free path | On a fresh account with no purchase, log a set, finish, read History, export JSON/CSV, import the JSON | All free features work. Muscle history is the only gated feature. |
 | 10 | Development-build sanity | Install a development build with an embedded provisioning profile | Muscle history is included and the app says "Development build: muscle history is included. Nothing was purchased." This is expected and must not be used to judge the App Store paywall. |
 
@@ -309,10 +323,9 @@ Notes:
 4. Attach the TestFlight build that passed §9.
 5. Attach the In-App Purchase from §6. Confirm it shows **Ready to Submit** and is
    included with this version.
-6. Set the price: free app, $19.99 IAP. Set availability: deselect every EU storefront;
-   1.0 does not distribute in the EU. Apple still requires the trader-status declaration
-   even when no apps are distributed in the EU; complete it in App Store Connect. Limit any
-   other territory now, not after approval.
+6. Set the price: free app, $19.99 IAP. Set availability: deselect every EU storefront so
+   1.0 does not distribute in the EU. Open and answer the account-level Digital Services
+   Act section (§11). Limit any other territory now, not after approval.
 7. Answer **Export compliance** and **Content rights**.
 8. **Add for Review** → **Submit to App Review**.
 9. Record the submission ID and date in §0.
@@ -332,28 +345,48 @@ After approval:
 
 **Decision for 1.0: do not distribute in the EU.** In App Store Connect → **Pricing and
 Availability**, deselect every EU country and region before submission. The app is not
-offered there in 1.0.
+offered in EU storefronts in 1.0, so no EU App Store product page is published.
 
-**The declaration is still required.** Apple requires a trader-status declaration even when
-no apps are distributed in the EU. Complete it at the account level in App Store Connect →
-**Business** → **Compliance** / **Trader Status** before submission:
+**What Apple's guidance says, and where it is unclear.** As read on 2026-12-07, Apple's page
+"Manage European Union Digital Services Act trader requirements" says two things that it does not
+reconcile:
 
-1. App Store Connect → **Business** → **Compliance** / **Trader Status** (account holders
-   and admins only).
-2. Declare whether the owner is a **trader** under the EU DSA. Distributing an app with a
-   paid In-App Purchase is commercial activity; the conservative reading is **trader**.
-   Do not select non-trader merely to avoid publishing contact details.
-3. A trader declaration requires a legal name, a postal address, a phone number, and an
-   email address. Apple verifies them; they may be displayed on an EU App Store product
-   page if the app is offered there. For an individual, that may be a home address; decide
-   before declaring. A business address or a registered agent may be appropriate.
-4. If the owner is a non-trader, Apple may still require a declaration. For a later version
-   that adds EU storefronts, do not add them with an unanswered declaration.
-5. Record the declared status and the exact contact details in §0, and keep the
-   confirmation email.
+- Its introduction says that even a developer who does not distribute apps in the EU still needs
+  to declare a trader status.
+- Its self-assessment section says that a developer who does not distribute on the App Store in
+  the EU (its examples include distributing only outside the EU, or only through TestFlight) is
+  not acting as a trader on the App Store.
 
-If a later version adds EU availability, review the declaration before that version is
-submitted. This is not legal advice. If the owner is unsure, they should ask a qualified
+Apple also says it cannot decide for the owner: the owner assesses whether they are a trader for
+EU law purposes. Nothing on that page says that selling an In-App Purchase makes someone a trader
+by itself. So this runbook does not assume either answer. Open the section below before
+submission, answer what App Store Connect asks, and treat a prompt you cannot answer as a reason
+to ask Apple or an adviser, not as a reason to guess. Re-read Apple's page on the day, because it
+may have changed.
+
+1. Account level: App Store Connect → **Business** → **Agreements** tab → **Compliance** →
+   **Digital Services Act** → **Complete Compliance Requirements**. Only the Account Holder or
+   an Admin can do this. Apple also keeps a per-app setting under the app's **App Compliance**
+   page, and says an unconfirmed status is asked for again at the next app submission.
+2. Answer from the owner's actual circumstances. The DSA's test is whether the person acts for
+   purposes relating to their trade, business, craft or profession. Do not select
+   **non-trader** only to avoid giving contact details if the honest answer is trader.
+3. What each answer means once an app is offered in the EU:
+   - **Trader:** Apple collects and verifies a postal address (an individual may give an
+     address or P.O. Box), a phone number and an email address, asks for supporting documents,
+     and publishes the contact details on the product page in the EU storefronts. An
+     individual should decide before declaring whether a business address or a P.O. Box is
+     preferable to a home address.
+   - **Non-trader:** EU consumers are told that consumer rights under consumer protection law
+     do not apply to contracts with the developer.
+4. With every EU storefront deselected, 1.0 publishes no EU product page, so nothing is
+   displayed in the EU. If a later version adds EU storefronts, confirm the declaration is
+   complete and verified before that version is submitted.
+5. Record only the declared status and the date in §0. Keep the confirmation email and any
+   personal address or phone number in the owner's private records. **Never** write them in
+   this repository, which is public.
+
+This is not legal advice. If the owner is unsure how the DSA applies to them, ask a qualified
 adviser before declaring.
 
 ---
@@ -362,8 +395,10 @@ adviser before declaring.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| "The lifetime purchase isn't available right now." | Product ID mismatch, product not cleared for sale, or the Paid Applications Agreement is not active. | Close §6; check the product's status and the agreement. |
-| Purchase succeeds but the map stays locked. | The build is a development build, or `currentEntitlements` has not refreshed. | Confirm the archive has no embedded profile; relaunch; check `Transaction.currentEntitlements`. |
+| "The lifetime purchase isn't available right now." | The storefront answered but had no such product: product ID mismatch, product not cleared for sale, or the Paid Applications Agreement is not active. | Close §6; check the product's status and the agreement. |
+| "Could not load the lifetime purchase. Check your connection and try again." | The storefront read itself failed, for example offline or a StoreKit outage. This is a different message from the one above and is not a product-setup fault. | Check the connection and tap `Try again`. `Restore purchases` stays available meanwhile. |
+| Purchase succeeds but muscle history stays locked. | `Transaction.currentEntitlements` has not refreshed yet, the transaction is `.unverified` or `.pending`, or a different sandbox Apple Account is active. | Check the status message in Settings → Hardset Lifetime; background and foreground the app (`returnedToForeground()`) or relaunch; tap `Restore purchases` if visible. |
+| Muscle history opens without buying and shows the development note. | The installed app is a local development or ad-hoc build carrying `embedded.mobileprovision`, so `LifetimeAccess.detectDevelopmentBuild()` returned `true`. | Delete it and install from **TestFlight** (§8): that build is App Store distribution-signed and has no `embedded.mobileprovision`. If the TestFlight install shows the note, stop and treat it as a finding. |
 | Restore finds nothing. | Wrong Apple Account, or the product was never bought on that account. | Use the buying account; Apple's purchase history is authoritative. |
 | App Review cannot find the paid feature. | Review notes do not say where the map is, or the IAP is not attached to the version. | Update the notes; attach the IAP. |
 | App Review asks about Health access. | The archived build is not the 1.0 tree. | Check §3's evidence on the tree you archived; 1.0 has no HealthKit and no Health prompt to explain. |
@@ -382,6 +417,7 @@ adviser before declaring.
 6. Archive an App Store build, validate it, upload it, test it on a physical iPhone.
 7. Run all ten purchase tests.
 8. Paste the metadata, upload the native screenshots, attach the IAP, submit.
-9. Deselect every EU storefront; complete the account-level trader-status declaration Apple
-   requires even when no apps are distributed in the EU.
+9. Deselect every EU storefront so 1.0 does not distribute in the EU; open and answer the
+   account-level Digital Services Act section (§11), keeping personal contact details
+   outside this repository.
 10. Release the Lifetime at $19.99; move it to $29.99 after the launch period.
