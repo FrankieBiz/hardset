@@ -67,7 +67,8 @@ struct RestoreCSVTests {
     let preview = try WorkoutCSVImport.preview(text, strongUnit: .kilograms)
     let restore = try #require(preview.restore)
     #expect(restore.layout == .csv)
-    #expect(restore.unfinishedWorkouts == 1)
+    // The open workout is left out of the export, so the file names no unfinished workout.
+    #expect(restore.unfinishedWorkouts == 0)
     #expect(preview.sessions.count == 3)
     #expect(preview.setCount == 9)
 
@@ -75,7 +76,8 @@ struct RestoreCSVTests {
     #expect(result.importedWorkouts == 3)
     #expect(result.importedSets == 9)
     #expect(result.skippedWorkouts == 0)
-    #expect(result.leftOutUnfinishedWorkouts == 1)
+    // Nothing is left out as unfinished: the export does not carry an open workout at all.
+    #expect(result.leftOutUnfinishedWorkouts == 0)
 
     for (table, sql) in Self.carried {
       let expected = try await snapshot(source, sql)
@@ -118,6 +120,27 @@ struct RestoreCSVTests {
     #expect(absent.isEmpty)
     #expect(try await count(destination, "sessionExercises") == 5)
     #expect(try await LoggerStore(database: destination).openSession() == nil)
+  }
+
+  @Test("A workout still open when you export is in neither the CSV nor the JSON")
+  func openWorkoutIsLeftOutOfBothExports() async throws {
+    let (source, fixture) = try await populated()
+    let open = fixture.openSession.uuidString.lowercased()
+    let csv = try await exportCSV(source)
+    #expect(!csv.contains(open))
+    let csvRestore = try #require(try WorkoutCSVImport.preview(csv, strongUnit: .kilograms).restore)
+    #expect(csvRestore.unfinishedWorkouts == 0)
+
+    let json = try await RestoreFixture.exportJSON(source)
+    #expect(!json.contains(open))
+    let rows = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    let tables = try #require(rows?["tables"] as? [String: [[String: Any]]])
+    for table in ["sessions", "sessionExercises", "loggedSets"] {
+      let ids = (tables[table] ?? []).compactMap { $0["id"] as? String }
+      let sessionIDs = (tables[table] ?? []).compactMap { ($0["sessionID"] ?? $0["id"]) as? String }
+      #expect(!ids.isEmpty, "\(table) should carry the finished workouts")
+      #expect(!sessionIDs.contains(open), "\(table) names the open workout")
+    }
   }
 
   // MARK: - A second import, and a populated phone
@@ -375,6 +398,43 @@ struct RestoreCSVTests {
     #expect(try await snapshot(destination, "SELECT machineID FROM sessionExercises") == [["machineID": second.databaseValue]])
     let sets = try await snapshot(destination, "SELECT machineID FROM loggedSets ORDER BY setOrdinal")
     #expect(sets == [["machineID": first.databaseValue], ["machineID": second.databaseValue]])
+  }
+
+  /// Earlier-export rows for one block (one plan row) in one workout, with the machine and time given.
+  private static func earlierBlockRow(
+    _ machine: String, plan: String, session: String, ordinal: Int, minute: Int
+  ) -> String {
+    let bench = ExerciseCatalog.v1[0].uuid!.uuidString.lowercased()
+    return "\(UUID().uuidString.lowercased()),\(session),\(bench),\(machine),\(plan),\(ordinal),50.0,10,,0,2026-10-01 09:\(10 + minute):00.000,Bench Press,Push,2026-10-01 09:00:00.000,2026-10-01 10:00:00.000,,Press \(ordinal),,Home"
+  }
+
+  @Test("An earlier export whose block's later set has an empty machine cell keeps the machine an earlier set named",
+    arguments: ["", "   "])
+  func earlierExportEmptyMachineCellKeepsTheMachine(blankMachine: String) async throws {
+    let first = UUID().uuidString.lowercased()
+    let session = UUID().uuidString.lowercased(), plan = UUID().uuidString.lowercased()
+    let text = [Self.earlierHeader,
+      Self.earlierBlockRow(first, plan: plan, session: session, ordinal: 0, minute: 0),
+      Self.earlierBlockRow(blankMachine, plan: plan, session: session, ordinal: 1, minute: 5),
+    ].joined(separator: "\r\n") + "\r\n"
+    let destination = try freshInstall()
+    let result = try await restore(text, into: destination)
+    #expect(result.importedSets == 2)
+    #expect(try await snapshot(destination, "SELECT machineID FROM sessionExercises") == [["machineID": first.databaseValue]])
+  }
+
+  @Test("An earlier export's block takes its machine from the latest set, whatever order the rows are in")
+  func earlierExportMachineIgnoresRowOrder() async throws {
+    let first = UUID().uuidString.lowercased(), second = UUID().uuidString.lowercased()
+    let session = UUID().uuidString.lowercased(), plan = UUID().uuidString.lowercased()
+    // The later set comes first in the file, so a reader that keeps the last row would pick `first`.
+    let text = [Self.earlierHeader,
+      Self.earlierBlockRow(second, plan: plan, session: session, ordinal: 1, minute: 5),
+      Self.earlierBlockRow(first, plan: plan, session: session, ordinal: 0, minute: 0),
+    ].joined(separator: "\r\n") + "\r\n"
+    let destination = try freshInstall()
+    _ = try await restore(text, into: destination)
+    #expect(try await snapshot(destination, "SELECT machineID FROM sessionExercises") == [["machineID": second.databaseValue]])
   }
 
   @Test("A file row whose id collides with a different row aborts the restore and replaces nothing")

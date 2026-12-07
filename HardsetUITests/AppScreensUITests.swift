@@ -27,6 +27,145 @@ final class AppScreensUITests: XCTestCase {
   /// import the kit's internals, so the identifier is written here too.
   private static let certaintyDoneIdentifier = "certainty-detail-done"
 
+  /// AX3 uses the actual bound row inside a full-screen logger. Exercise the native presentation,
+  /// hit targets, correction, quick steps and Log set rather than relying on a component render.
+  @MainActor
+  func testAccessibilityLoggerDark() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    launch(app)
+    guard waitForStartScreen(app) else { return }
+    app.buttons["Start workout"].tap()
+    guard addMovement(app, named: "Barbell Bench Press"),
+      typeAndLogPendingSet(app, weight: ["1", "0", "0"], reps: ["8"], loggedCount: 1)
+    else { return }
+
+    app.terminate()
+    launch(app, keepsStore: true, contentSize: "UICTContentSizeCategoryAccessibilityXL")
+    // A first-ever movement has one set; unsaved extra rows are deliberately not persisted.
+    // Create the next set after recovery, before testing whether correction preserves it.
+    guard tapScrolling(app.buttons["Add set"], app, "Add the second set", maxSwipes: 5) else { return }
+    let pending = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND NOT (label CONTAINS ', logged')")
+    ).firstMatch
+    XCTAssertTrue(pending.waitForExistence(timeout: 5), "The second set must exist before correction.")
+    let saved = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 1,' AND label CONTAINS ', logged'")
+    ).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 30))
+    guard scrollUntilHittable(saved, in: app, maxSwipes: 5) else {
+      XCTFail("The saved row must be reachable before correction.")
+      return
+    }
+    let originalFrame = saved.frame
+    let viewport = app.scrollViews.firstMatch.frame.intersection(app.frame)
+    let savedSeal = saved.buttons["Logged"]
+    XCTAssertTrue(savedSeal.exists, "The saved row must contain its real logged control.")
+    let sealFrame = savedSeal.frame
+    XCTAssertTrue(viewport.contains(sealFrame), "The logged control must be visible before the press.")
+    recordFrameReadings(
+      ["saved row: \(originalFrame)", "session viewport: \(viewport)",
+       "logged control used for the context menu: \(sealFrame)"], for: "AX3 correction entry")
+    capture(app, "179-session-before-correction-ax3")
+    // After adding Set 2 the saved row can be partly above the screen: isHittable means some
+    // of it is visible, not that a fixed fraction of its whole frame is. The scroll view's AX
+    // frame also includes the status bar. Press the real logged control's measured center,
+    // where the parent row offers its context menu, without moving the session or retrying.
+    savedSeal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+    let edit = app.buttons["Edit set"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 5), "The real saved row must offer its correction action.")
+    edit.tap()
+
+    let logger = app.scrollViews["accessibility-set-logger"]
+    XCTAssertTrue(logger.waitForExistence(timeout: 5), "AX3 must use the full-screen logger.")
+    let loggerRows = logger.descendants(matching: .any).matching(identifier: "logger-set-row")
+    let loggerRow = loggerRows.firstMatch
+    XCTAssertTrue(loggerRow.waitForExistence(timeout: 5))
+    XCTAssertEqual(loggerRows.count, 1, "There must be exactly one real row in the logger.")
+    XCTAssertTrue(app.frame.contains(loggerRow.frame), "The whole row must open on screen.")
+    XCTAssertTrue(logger.frame.contains(loggerRow.frame), "The row must be inside the pad presentation.")
+    XCTAssertTrue(loggerRow.isHittable, "The actual row must be tappable inside the logger.")
+    XCTAssertTrue(logger.frame.height >= app.frame.height * 0.85, "AX3 must cover the screen.")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Correcting'")).firstMatch.exists)
+    capture(app, "180-fullscreen-logger-correction-ax3")
+
+    func tapKey(_ label: String) {
+      // The real row and the keypad both offer Log set. Match the footer explicitly so the
+      // row's off-screen check cannot make a reachable footer look unhittable.
+      let button = logger.buttons[label == "Log set" ? "numeric-pad-log-set" : label]
+      if label == "Log set" {
+        XCTAssertEqual(logger.buttons.matching(identifier: "numeric-pad-log-set").count, 1)
+        XCTAssertTrue(button.isEnabled, "A complete draft must enable the pad's Log set action.")
+      }
+      for _ in 0..<6 {
+        if button.exists && button.isHittable { break }
+        logger.swipeUp()
+      }
+      XCTAssertTrue(button.exists && button.isHittable, "The logger must make '\(label)' reachable.")
+      if label == "Log set" {
+        XCTAssertTrue(app.frame.contains(button.frame), "The whole footer control must be on screen.")
+        recordFrameReadings(["Log set footer: \(button.frame)"], for: "AX3 log commit")
+        capture(app, "182-fullscreen-logger-log-set-ax3")
+      }
+      button.tap()
+      XCTAssertFalse(app.keyboards.firstMatch.exists, "The logger must never open a system keyboard.")
+      if label == "Next field" {
+        let repsDisplay = logger.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Reps,'")
+        ).firstMatch
+        XCTAssertTrue(repsDisplay.waitForExistence(timeout: 3), "Next must retarget the actual pad to reps.")
+      }
+    }
+
+    for key in ["1", "0", "5"] { tapKey(key) }
+    tapKey("Next field")
+    tapKey("9")
+    XCTAssertFalse(logger.buttons["Log set"].exists, "Correction must not offer to log a second set.")
+    XCTAssertFalse(logger.buttons["numeric-pad-log-set"].exists)
+    tapKey("Done")
+    XCTAssertTrue(waitUntilGone(logger))
+    XCTAssertTrue(saved.label.contains("105 ") && saved.label.contains(", 9 reps"))
+    XCTAssertEqual(saved.frame.minY, originalFrame.minY, accuracy: 1, "Done must preserve session scroll position.")
+
+    guard scrollUntilHittable(pending, in: app, maxSwipes: 5) else {
+      XCTFail("The next real set must remain reachable after correction.")
+      return
+    }
+    let pendingFrame = pending.frame
+    let weightPoint = CGPoint(
+      x: pendingFrame.minX + pendingFrame.width * 0.25,
+      y: pendingFrame.minY + pendingFrame.height * 0.45)
+    XCTAssertTrue(
+      app.scrollViews.firstMatch.frame.intersection(app.frame).contains(weightPoint),
+      "The pending row's weight must be in the visible session before it is tapped.")
+    recordFrameReadings(
+      ["pending row: \(pendingFrame)", "weight tap: \(weightPoint)"], for: "AX3 logging entry")
+    pending.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45)).tap()
+    XCTAssertTrue(logger.waitForExistence(timeout: 5))
+    XCTAssertTrue(logger.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Weight,'")
+    ).firstMatch.waitForExistence(timeout: 3), "The real weight field must open the pad on weight.")
+    XCTAssertTrue(loggerRow.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.frame.contains(loggerRow.frame))
+    XCTAssertTrue(logger.frame.contains(loggerRow.frame))
+    XCTAssertTrue(loggerRow.isHittable)
+    capture(app, "181-fullscreen-logger-ax3")
+    for key in ["1", "0", "0"] { tapKey(key) }
+    let quickStep = logger.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plus 2.5 '")).firstMatch
+    XCTAssertTrue(quickStep.exists, "The pad must retain its load quick steps in the display unit.")
+    tapKey(quickStep.label)
+    XCTAssertTrue(loggerRow.label.contains("102.5 "), "Quick steps must edit the same real draft.")
+    tapKey("Next field")
+    tapKey("8")
+    tapKey("Log set")
+    XCTAssertTrue(waitUntilGone(logger), "A successful write must close the logger.")
+    let logged = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Set 2,' AND label CONTAINS ', logged'")
+    ).firstMatch
+    XCTAssertTrue(logged.waitForExistence(timeout: 5))
+    XCTAssertTrue(logged.label.contains("102.5 ") && logged.label.contains(", 8 reps"))
+  }
+
   /// The start screen, Settings and the two other tabs, in dark mode.
   @MainActor
   func testStartAndTabsDark() throws {
@@ -108,10 +247,13 @@ final class AppScreensUITests: XCTestCase {
     capture(app, "13-keypad-weight")
     audit(app, screen: "keypad")
     // One press moves from weight to reps: no cursor to place, no second tap on the reps field.
-    app.buttons["Next field"].tap()
+    // The audit temporarily changes text sizes and UIKit can still be ignoring touch events
+    // after its animation-idle reply. Wait for a stable hit region, then send exactly one tap.
+    guard tapStableControl(app.buttons["Next field"], named: "Next field", in: app) else { return }
     // The same keypad, retargeted: its display now names reps.
     let repsDisplay = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label BEGINSWITH 'Reps'")).firstMatch
+      .matching(NSPredicate(format: "identifier == 'numeric-pad-display' AND label BEGINSWITH 'Reps,'"))
+      .firstMatch
     XCTAssertTrue(repsDisplay.waitForExistence(timeout: 3))
     XCTAssertFalse(
       app.keyboards.firstMatch.exists, "Next retargets the pad in place; no system keyboard.")
@@ -2802,6 +2944,36 @@ final class AppScreensUITests: XCTestCase {
   }
 
   // MARK: - Helpers
+
+  /// An accessibility audit can return before UIKit has restored interaction after its text-size
+  /// probes. Observe a fully visible, hittable target at an unchanged frame for half a second;
+  /// then tap once. This never retries an action, scrolls a missing control or bypasses an assertion.
+  @MainActor
+  private func tapStableControl(
+    _ element: XCUIElement, named name: String, in app: XCUIApplication
+  ) -> Bool {
+    let deadline = Date().addingTimeInterval(10)
+    var previousFrame: CGRect?
+    var stableSince = Date()
+    while Date() < deadline {
+      if element.exists && element.isHittable && app.frame.contains(element.frame) {
+        let frame = element.frame
+        if frame != previousFrame {
+          previousFrame = frame
+          stableSince = Date()
+        } else if Date().timeIntervalSince(stableSince) >= 0.5 {
+          element.tap()
+          return true
+        }
+      } else {
+        previousFrame = nil
+        stableSince = Date()
+      }
+      Thread.sleep(forTimeInterval: 0.2)
+    }
+    XCTFail("'\(name)' did not settle into a visible, hittable control after the audit.")
+    return false
+  }
 
   /// Launches the app. Appearance is set by CI with `simctl ui` around separate passes, because
   /// `XCUIDevice.appearance` did not reach the system on the runner; the pass is chosen by the

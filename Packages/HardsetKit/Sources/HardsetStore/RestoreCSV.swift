@@ -77,6 +77,10 @@ nonisolated enum RestoreCSV {
   /// How many columns the first export wrote.
   static let originalColumnCount = 19
 
+  /// The workouts an export carries: finished ones. A workout still open is the one the app offers
+  /// to resume, and it stays out of both exports, as their copy says.
+  static let finishedSessions = "SELECT id FROM sessions WHERE finishedAt IS NOT NULL"
+
   static var query: String {
     "SELECT " + columns.map { "\($0.sql) AS \"\($0.name)\"" }.joined(separator: ", ") + """
 
@@ -87,6 +91,7 @@ nonisolated enum RestoreCSV {
       LEFT JOIN gyms g ON g.id = s.gymID
       LEFT JOIN gyms mg ON mg.id = m.gymID
       LEFT JOIN sessionExercises p ON p.id = l.sessionExerciseID
+      WHERE l.sessionID IN (\(finishedSessions))
       ORDER BY s.startedAt, s.id, l.completedAt, l.setOrdinal, l.id
       """
   }
@@ -189,17 +194,29 @@ nonisolated enum RestoreCSV {
     var instants: [String: Date] = [:]
     // An earlier file does not say when a movement or machine was made; its first workout does.
     var firstUsed: [String: String] = [:]
-    // An earlier file does not say which machine a block is on now. Its sets do: the latest one's,
-    // since a block that moved machines keeps the machine it moved to. Decided up front so every
-    // row of the block describes it the same way.
+    // An earlier file does not say which machine a block is on now. Its sets do: the machine of the
+    // block's latest set that names one, since a block that moved machines keeps the machine it
+    // moved to. "Latest" is the set's own completion time, not its row, so the file's order does not
+    // decide it, and a set with an empty or unreadable machine cell names nothing and never clears
+    // the machine an earlier set gave. Decided up front so every row of the block agrees.
     var latestMachineOfBlock: [String: String] = [:]
-    if earlier, let planColumn = position["sessionExerciseID"], let machineColumn = position["machineID"] {
+    if earlier, let planColumn = position["sessionExerciseID"], let machineColumn = position["machineID"],
+      let completedColumn = position["completedAt"]
+    {
+      var latest: [String: (completedAt: Date, machine: String)] = [:]
       for cells in rows.dropFirst() where cells.count == headers.count {
         let block = cells[planColumn].trimmingCharacters(in: .whitespaces)
         guard !block.isEmpty, let uuid = UUID(uuidString: block) else { continue }
         let machine = cells[machineColumn].trimmingCharacters(in: .whitespaces)
-        latestMachineOfBlock[uuid.uuidString.lowercased()] = UUID(uuidString: machine)?.uuidString.lowercased()
+        guard let machineID = UUID(uuidString: machine)?.uuidString.lowercased() else { continue }
+        // An unreadable time ranks lowest; such a row fails the read below with its line.
+        let completedAt = StoredDate.date(cells[completedColumn].trimmingCharacters(in: .whitespaces))
+          ?? .distantPast
+        let key = uuid.uuidString.lowercased()
+        if let known = latest[key], (known.completedAt, known.machine) > (completedAt, machineID) { continue }
+        latest[key] = (completedAt, machineID)
       }
+      latestMachineOfBlock = latest.mapValues(\.machine)
     }
 
     func gym(named name: String, since createdAt: String) -> String {
@@ -224,9 +241,14 @@ nonisolated enum RestoreCSV {
         var row: HardsetRestorePlan.Row = [:]
         let table = RestoreSchema.table(entity.table)
         for (column, header) in entity.fields {
-          guard let raw = cell(header) else { continue }
-          guard let spec = table?.column(column),
-            let value = RestoreSchema.value(fromCell: raw, for: spec, commaDecimals: commaDecimals)
+          guard let cellText = cell(header) else { continue }
+          let spec = table?.column(column)
+          // A blank id, number or date cell is an empty cell, as it is anywhere else in the file.
+          // Text keeps its characters exactly as written.
+          let blank = cellText.trimmingCharacters(in: .whitespaces).isEmpty
+          let isText = spec?.kind == .text || spec?.kind == .json
+          let raw = blank && !isText ? "" : cellText
+          guard let spec, let value = RestoreSchema.value(fromCell: raw, for: spec, commaDecimals: commaDecimals)
           else { throw WorkoutImportError.row(line, "\(header) holds a value Hardset cannot read") }
           row[column] = value
         }
@@ -286,7 +308,7 @@ nonisolated enum RestoreCSV {
       try add(exerciseRow, as: exerciseEntity)
 
       var machineID: String?
-      if let raw = cell("machineID"), !raw.isEmpty {
+      if let raw = cell("machineID")?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
         var machineRow = try build(machineEntity)
         guard let id = HardsetRestorePlan.id(of: machineRow) else {
           throw WorkoutImportError.row(line, "The machine has no id")
@@ -307,7 +329,7 @@ nonisolated enum RestoreCSV {
         try add(machineRow, as: machineEntity)
       }
 
-      if let raw = cell("sessionExerciseID"), !raw.isEmpty {
+      if let raw = cell("sessionExerciseID")?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
         var planRow = try build(planEntity)
         if earlier, let id = HardsetRestorePlan.id(of: planRow) {
           if planPosition[id] == nil {

@@ -162,6 +162,10 @@ private struct StartupView: View {
       }
     }
     .task { await startup.start() }
+    // The purchase state is read at launch, not when a screen first asks for it, so a paying owner
+    // whose history is empty this week still sees the one entry to muscle history. StoreKit does not
+    // depend on the database, so this does not wait for it.
+    .task { await LifetimeAccess.shared.load() }
     .onChange(of: startup.resources != nil, initial: true) {
       guard let resources = startup.resources else { return }
       let journal = RestJournal(database: resources.database)
@@ -174,7 +178,11 @@ private struct StartupView: View {
     // A rest that ended, or was stopped on the Lock Screen, while the app was away clears as soon
     // as the lifter is back, rather than waiting for the next alarm update.
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { restTimer.refresh() }
+      guard phase == .active else { return }
+      restTimer.refresh()
+      // An approval, a decline or a refund made while the app was away is read now, not at the next
+      // launch, so a pending purchase clears when it is settled.
+      Task { await LifetimeAccess.shared.returnedToForeground() }
     }
   }
 
@@ -205,6 +213,7 @@ private struct RootView: View {
         state: { restTimer.state },
         metadata: { restTimer.metadata },
         issue: { restTimer.issue.map { RestTimerIssue($0) } },
+        restEndsSilently: { restTimer.restEndsSilently },
         retry: { restTimer.retry() },
         resetRestTimer: { restTimer.resetAfterRecoveryFailure() },
         start: { duration, metadata in

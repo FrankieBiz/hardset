@@ -15,7 +15,19 @@ struct LifetimePurchaseSection: View {
       } else if access.isUnlocked {
         Label("Lifetime access active", systemImage: "checkmark.seal")
           .font(Tokens.Text.headline).foregroundStyle(Tokens.Color.plateGreen)
-      } else if let product = access.product {
+      } else if access.isChecking {
+        // Says it is checking rather than showing nothing until the entitlement and the storefront
+        // have both been read, so a lifter cannot mistake an unread purchase for no purchase.
+        HardsetLoadingState("Checking your purchase…")
+      } else if access.hasUnverifiedEntitlement {
+        // A purchase may already exist that cannot be verified yet. Offering to buy it again would
+        // be the wrong control, so the message, Try again and Restore below are the way forward.
+        EmptyView()
+      } else if access.isPendingApproval {
+        // A purchase is waiting for approval: the message below says so, and buying again would
+        // be the wrong control.
+        EmptyView()
+      } else if let product = access.product, access.offersUnlock {
         Button("Unlock Lifetime · \(product.displayPrice)") { Task { await access.purchase() } }
           .buttonStyle(HardsetButtonStyle()).disabled(access.isWorking)
         Text("One purchase. No subscription.").font(Tokens.Text.caption).foregroundStyle(Tokens.Color.chalkDim)
@@ -30,13 +42,20 @@ struct LifetimePurchaseSection: View {
         // Keep this user-initiated action available during a product outage or delisting.
         Button("Restore purchases") { Task { await access.restore() } }
           .buttonStyle(HardsetButtonStyle(.secondary)).disabled(access.isWorking)
-        if access.product == nil && access.hasLoaded && !access.isWorking {
+        // The one control for a failed storefront read or an unverified purchase: read again.
+        if access.hasLoaded && !access.isWorking && (access.product == nil || access.hasUnverifiedEntitlement) {
           Button("Try again") { Task { await access.load() } }
             .buttonStyle(HardsetButtonStyle(.quiet))
         }
       }
     }
     .task { await access.load() }
+    // The purchase's words are the only feedback for a purchase, restore or load, so VoiceOver is
+    // told each one as it appears, as NameEntrySheet does for a failed save.
+    .onChange(of: access.message) { _, message in
+      guard let message, !message.isEmpty else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
   }
 }
 

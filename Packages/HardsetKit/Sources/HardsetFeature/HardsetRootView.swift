@@ -121,8 +121,8 @@ public struct HardsetRootView: View {
   /// start screen shows nothing in its place rather than a placeholder that implies a history.
   @State private var lastWorkoutSnapshot = SnapshotLoader<[SessionSummary]>()
   /// The saved workouts and how the up-next one went last time, for the start screen's cards.
-  /// Nothing is drawn before the first read lands, and a failed read draws nothing either: the
-  /// empty start below works without them, and an empty list would claim there are none.
+  /// Nothing is drawn before the first read lands. A failed read draws a notice with a retry, never
+  /// an empty list, which would claim there are none; the empty start below works without them.
   @State private var savedWorkouts = SnapshotLoader<SavedWorkouts>()
   /// The workout editor, open on a saved workout or on a new one.
   @State private var workoutEditor: WorkoutEditorTarget?
@@ -245,7 +245,13 @@ public struct HardsetRootView: View {
     TabView(selection: $selectedTab) {
       Tab("Train", systemImage: "figure.strengthtraining.traditional", value: RootTab.train) {
         NavigationStack {
+          // On the stack rather than the start screen, so the Library opens from the live session
+          // too. Progress and Volume send a lifter here mid-workout, and a destination that exists
+          // only while the start screen is shown made that tap do nothing.
           trainTab
+            .navigationDestination(isPresented: $isShowingLibrary) {
+              LibraryScreen(catalog: environment.catalog, onChanged: { dataRevision &+= 1 })
+            }
         }
         // On the stack, which outlives the start screen and the live session, so a receipt opened
         // when a workout finishes stays up as the screen under it changes. It is not on the start
@@ -537,10 +543,6 @@ public struct HardsetRootView: View {
     .background(Tokens.Color.canvas)
     // A failure belongs to the visit it happened in; reopening the picker starts clean.
     .sheet(isPresented: $isChoosingGym, onDismiss: { gymError = nil }) { gymSheet.hardsetSheet() }
-    .navigationDestination(isPresented: $isShowingLibrary) {
-      // A body part or equipment given in the Library changes what Progress and Volume read.
-      LibraryScreen(catalog: environment.catalog, onChanged: { dataRevision &+= 1 })
-    }
   }
 
   // MARK: - Saved workouts
@@ -557,9 +559,21 @@ public struct HardsetRootView: View {
   }
 
   /// Drawn only when there are cards: with none the view would be an empty stack that still takes
-  /// its share of the column's spacing.
+  /// its share of the column's spacing. A failed read says so with a retry, because an absent list
+  /// reads as saved workouts having been deleted.
   @ViewBuilder private var savedWorkoutCards: some View {
-    if let saved = savedWorkouts.value, !saved.templates.isEmpty {
+    if savedWorkouts.loadFailed, savedWorkouts.value == nil {
+      HardsetEmptyState(
+        title: "Could not read your saved workouts",
+        detail:
+          "An empty workout still starts. Your saved workouts will show here once they can be read.",
+        systemImage: "exclamationmark.triangle",
+        actionTitle: "Try again",
+        actionSystemImage: "arrow.clockwise",
+        style: .quiet,
+        action: { Task { await refreshSavedWorkouts() } }
+      )
+    } else if let saved = savedWorkouts.value, !saved.templates.isEmpty {
       WorkoutCardsView(
         cards: WorkoutCard.cards(
           templates: saved.templates, now: today, lastResult: saved.lastResult),

@@ -271,7 +271,7 @@ struct DataPortabilitySection: View {
         return "\(skipped) of these workouts are already on this iPhone and will be left exactly as they are."
       }
       // A CSV is made of its workouts, so with every workout here there is nothing left to add. A
-      // JSON also holds saved workouts, body mass, gyms and machines, which may still be missing.
+      // JSON also holds saved workouts, gyms and machines, which may still be missing.
       return restore.layout == .json
         ? "Every workout in this file is already on this iPhone and will be left exactly as it is. Anything else in it that is missing, such as saved workouts, will still be restored."
         : "Every workout in this file is already on this iPhone. There is nothing new to restore."
@@ -295,15 +295,8 @@ struct DataPortabilitySection: View {
     if restore.layout == .earlierCSV {
       notes.append("This file was made by an earlier version of Hardset. It names gyms but does not identify them, so each is matched to a gym of the same name here, or created. Movements you made yourself come back with no muscles recorded; set a body part for them in Library.")
     }
-    if restore.savedWorkouts > 0 || restore.bodyweightEntries > 0 {
-      var also: [String] = []
-      if restore.savedWorkouts > 0 {
-        also.append("\(restore.savedWorkouts) saved \(restore.savedWorkouts == 1 ? "workout" : "workouts")")
-      }
-      if restore.bodyweightEntries > 0 {
-        also.append("\(restore.bodyweightEntries) body mass \(restore.bodyweightEntries == 1 ? "entry" : "entries")")
-      }
-      notes.append("Also in this file: \(also.joined(separator: " and ")), restored where they are not already here.")
+    if restore.savedWorkouts > 0 {
+      notes.append("Also in this file: \(restore.savedWorkouts) saved \(restore.savedWorkouts == 1 ? "workout" : "workouts"), restored where they are not already here.")
     }
     if restore.unfinishedWorkouts > 0 {
       notes.append("\(restore.unfinishedWorkouts) \(restore.unfinishedWorkouts == 1 ? "workout was" : "workouts were") still open when this file was made and will be left out. Finish \(restore.unfinishedWorkouts == 1 ? "it" : "them") in Hardset and export again to keep \(restore.unfinishedWorkouts == 1 ? "it" : "them").")
@@ -418,7 +411,7 @@ struct DataPortabilitySection: View {
         exportMessage = format.readyMessage(fileName: url.lastPathComponent)
       } catch {
         exportFailed = true
-        exportMessage = error.localizedDescription
+        exportMessage = Self.readable(error, fallback: "The export could not be written. Try again.")
       }
     }
   }
@@ -447,7 +440,7 @@ struct DataPortabilitySection: View {
       undoMessage = nil
     } catch {
       lastImportUndo = nil
-      undoMessage = error.localizedDescription
+      undoMessage = Self.readable(error, fallback: "The last import could not be read. Try again.")
     }
   }
 
@@ -497,7 +490,6 @@ struct DataPortabilitySection: View {
       if count > 0 { also.append("\(count) \(count == 1 ? one : many)") }
     }
     add(result.restoredSavedWorkouts, "saved workout", "saved workouts")
-    add(result.restoredBodyweightEntries, "body mass entry", "body mass entries")
     add(result.restoredMovements, "movement", "movements")
     add(result.restoredGyms, "gym", "gyms")
     add(result.restoredMachines, "machine", "machines")
@@ -515,7 +507,18 @@ struct DataPortabilitySection: View {
 
   private func reportImport(_ error: any Error) {
     importFailed = true
-    importMessage = error.localizedDescription
+    importMessage = Self.readable(error, fallback: "The import did not finish. Try again.")
+  }
+
+  /// The words a lifter reads when a file, an import or an undo fails. A storage error describes
+  /// SQLite codes and table names, which mean nothing on a phone, so it is replaced by the plain
+  /// fallback. The app's own import and undo errors were written for the lifter and are shown as
+  /// they are.
+  static func readable(_ error: any Error, fallback: String) -> String {
+    guard error is WorkoutImportError || error is WorkoutImportUndoError,
+      let description = (error as? LocalizedError)?.errorDescription
+    else { return fallback }
+    return description
   }
 
   private func announce(_ message: String?) {

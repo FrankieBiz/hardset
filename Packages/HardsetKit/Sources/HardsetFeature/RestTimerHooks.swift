@@ -15,6 +15,10 @@ public struct RestTimerHooks {
   /// What is wrong with the rest timer, so the interface can say it in the right words and offer
   /// the action that can actually help. `nil` while it works.
   public var issue: () -> RestTimerIssue?
+  /// Whether the running rest has no alarm to mark its end, so the screen marks it with a haptic
+  /// and an announcement. Latched by the controller for the rest, so it still answers when the
+  /// rest ends and the issue has been cleared.
+  public var restEndsSilently: () -> Bool
   public var retry: () -> Void
   /// Replaces a saved rest that cannot be read with no rest. Offered only for
   /// `RestTimerIssue.recoveryFailed`, where a retry re-reads the same row and fails again.
@@ -29,6 +33,7 @@ public struct RestTimerHooks {
     state: @escaping () -> RestTimerState = { .idle },
     metadata: @escaping () -> RestMetadata? = { nil },
     issue: @escaping () -> RestTimerIssue? = { nil },
+    restEndsSilently: @escaping () -> Bool = { false },
     retry: @escaping () -> Void = {},
     resetRestTimer: @escaping () -> Void = {},
     start: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
@@ -38,6 +43,7 @@ public struct RestTimerHooks {
   ) {
     self.metadata = metadata
     self.issue = issue
+    self.restEndsSilently = restEndsSilently
     self.retry = retry
     self.resetRestTimer = resetRestTimer
     self.state = state
