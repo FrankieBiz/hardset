@@ -419,6 +419,27 @@ struct HistoryStoreTests {
     #expect(!all.hasMore)
   }
 
+  @Test("A history cursor seeks past equal starts, survives deletion, and respects the month bound")
+  func cursorSeeksByStoredStartAndID() async throws {
+    let (database, logger, history, _, _) = try fixture()
+    for (title, date) in [("Newer", now), ("Tie A", now - 3600), ("Tie B", now - 3600), ("Older", now - 7200)] {
+      let session = try logger.startSession(title: title, at: date)
+      try logger.finishSession(session, at: date + 1800)
+    }
+    let whole = try await history.loadHistory(limit: 10, startedBefore: now)
+    let first = try await history.loadHistory(limit: 1, startedBefore: now)
+    let last = try #require(first.sessions.first)
+    let cursor = try #require(first.nextCursor)
+    try await database.write { db in
+      try Session.where { $0.id.eq(last.id.rawValue) }.delete().execute(db)
+    }
+
+    let rest = try await history.loadHistory(limit: 2, startedBefore: now, after: cursor)
+    #expect(rest.sessions == Array(whole.sessions.dropFirst()))
+    #expect(rest.totalCount == 2)
+    #expect(!rest.hasMore && rest.nextCursor == nil)
+  }
+
   /// Every movement numbers its sets from zero, so two movements tie on ordinal. The order they
   /// were performed in is the completion time, not the order SQLite happens to return ties.
   @Test("First-logged order follows completion time when ordinals tie")

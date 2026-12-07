@@ -169,6 +169,7 @@ struct DataPortabilitySection: View {
     }
     .onChange(of: exportMessage) { _, message in announce(message) }
     .onChange(of: importMessage) { _, message in announce(message) }
+    .onChange(of: undoMessage) { _, message in announce(message) }
   }
 
   // MARK: - Published pages
@@ -493,6 +494,8 @@ struct DataPortabilitySection: View {
     add(result.restoredMovements, "movement", "movements")
     add(result.restoredGyms, "gym", "gyms")
     add(result.restoredMachines, "machine", "machines")
+    add(result.restoredMachineExercises, "machine assignment", "machine assignments")
+    add(result.restoredBodyweightEntries, "body mass entry", "body mass entries")
     if !also.isEmpty {
       parts.append((result.importedWorkouts > 0 ? "Also added " : "Added ") + also.joined(separator: ", ") + ".")
     }
@@ -515,7 +518,7 @@ struct DataPortabilitySection: View {
   /// fallback. The app's own import and undo errors were written for the lifter and are shown as
   /// they are.
   static func readable(_ error: any Error, fallback: String) -> String {
-    guard error is WorkoutImportError || error is WorkoutImportUndoError,
+    guard error is DataFileError || error is WorkoutImportError || error is WorkoutImportUndoError,
       let description = (error as? LocalizedError)?.errorDescription
     else { return fallback }
     return description

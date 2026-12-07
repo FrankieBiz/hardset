@@ -22,6 +22,14 @@ struct WorkoutScorecardTests {
     )
   }
 
+  @Test func onlyGainsThatRoundToAPercentAreFeatured() {
+    let key = ProgressionKey(exerciseID: ExerciseID())
+    let tiny = input(key, "Press", current: [(100.4, 1)], previous: [(100, 1)])
+    let visible = input(key, "Press", current: [(100.6, 1)], previous: [(100, 1)])
+    #expect(WorkoutScorecard.make([tiny]).biggestGain == nil)
+    #expect(ScorecardCopy.gainText(WorkoutScorecard.make([visible])) == "Biggest gain: Press, max +1%")
+  }
+
   @Test func countsMovementsNotSets() {
     let a = input(ProgressionKey(exerciseID: ExerciseID()), "A", current: [(40, 11)], previous: [(40, 10)])
     let b = input(ProgressionKey(exerciseID: ExerciseID()), "B", current: [(40, 10)], previous: [(40, 10)])

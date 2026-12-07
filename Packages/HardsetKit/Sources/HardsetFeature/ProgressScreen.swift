@@ -11,19 +11,18 @@ import SwiftUI
 /// read says so instead of drawing an empty board, and pull-to-refresh tries again.
 ///
 /// A row opens the movement's own progress screen, the per-machine chart with its record marks and
-/// its best at each weight. The board re-reads when the app returns to the foreground and whenever
-/// saved history changed somewhere this screen cannot see, such as a workout finished on the Train
-/// tab or an import in Settings.
+/// its best at each weight. The board re-reads when saved history changes, such as after a
+/// workout finishes, an import lands, or the database changes while the app is in the background.
 @MainActor
 public struct ProgressScreen: View {
-  @State private var snapshot = SnapshotLoader<ProgressBoard>()
+  @State private var snapshot = SnapshotLoader<BoardSnapshot>()
   /// The sheet that is up, or `nil`: a movement's progress, or the working behind a row's change. One
   /// value, so the screen carries one presentation and two sheets are never asked for at once.
   @State private var presented: ProgressSheet?
   /// Why the last request for a row's working failed, drawn under that row's control. A control
   /// that appeared to do nothing is what this app is not allowed to have.
   @State private var workingFailure: ProgressBoardView.WorkingFailure?
-  /// Bumped to re-read when the app comes back to the foreground.
+  /// Bumped when the foreground check finds a write since the board was read.
   @State private var reloadToken = 0
   @Environment(\.scenePhase) private var scenePhase
 
@@ -74,7 +73,7 @@ public struct ProgressScreen: View {
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Tokens.Color.canvas)
-      } else if let value = snapshot.value {
+      } else if let value = snapshot.value?.board {
         ProgressBoardView(
           board: value,
           title: Self.title,
@@ -96,12 +95,11 @@ public struct ProgressScreen: View {
         .background(Tokens.Color.canvas)
       }
     }
-    // Keyed on the token and the revision, so a return to the foreground and an outside change each
-    // re-read, and a superseded read is cancelled.
+    // An explicit history revision or a changed database generation starts a fresh read.
     .task(id: LoadKey(token: reloadToken, revision: dataRevision)) { await load() }
     .refreshable { await load() }
-    .onChange(of: scenePhase) { _, phase in
-      if phase == .active { reloadToken &+= 1 }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await reloadIfDatabaseChanged() }
     }
     .sheet(item: $presented) { sheet in
       switch sheet {
@@ -145,7 +143,19 @@ public struct ProgressScreen: View {
 
   private func load() async {
     let board = board
-    await snapshot.load { try await board.loadBoard() }
+    await snapshot.load {
+      // Capture the generation first. A write racing the board read can trigger a later
+      // refresh, but cannot make this snapshot look newer than the data it read.
+      let generation = try await board.generation()
+      return BoardSnapshot(board: try await board.loadBoard(), generation: generation)
+    }
+  }
+
+  private func reloadIfDatabaseChanged() async {
+    guard let previous = snapshot.value?.generation else { return }
+    guard let current = try? await board.generation(), current != previous,
+      !Task.isCancelled, snapshot.value?.generation == previous else { return }
+    reloadToken &+= 1
   }
 
   /// Opens the working behind a row's six-week change. The sets are read when it is asked for, by the
@@ -201,4 +211,9 @@ private nonisolated struct ProgressMovement: Identifiable {
 private nonisolated struct LoadKey: Hashable, Sendable {
   let token: Int
   let revision: Int
+}
+
+private nonisolated struct BoardSnapshot: Sendable {
+  let board: ProgressBoard
+  let generation: ProgressBoardStore.Generation
 }

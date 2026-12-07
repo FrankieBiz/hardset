@@ -247,6 +247,10 @@ public struct WorkoutScorecard: Hashable, Sendable {
     )
   }
 
+  static func showsGain(_ fraction: Double) -> Bool {
+    fraction.isFinite && (fraction * 100).rounded() > 0
+  }
+
   private static func gain(for input: ScorecardInput) -> Gain? {
     let currentHeaviest = input.currentSets.map(\.weightKg).max() ?? 0
     let previousHeaviest = input.previousSets.map(\.weightKg).max() ?? 0
@@ -284,7 +288,7 @@ public struct WorkoutScorecard: Hashable, Sendable {
     }
 
     let fraction = current / previous - 1
-    guard fraction > 0 else { return nil }
+    guard showsGain(fraction) else { return nil }
     return Gain(
       key: input.key, exerciseName: input.exerciseName, fraction: fraction, metric: metric,
       certainty: certainty,

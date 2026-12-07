@@ -113,6 +113,20 @@ struct DataTransferTests {
     #expect(set.rpe == 8.5)
   }
 
+  @Test("Padded external weight units and warm-up markers retain their meaning")
+  func paddedUnitAndWarmupMarkers() throws {
+    let input = """
+      Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Weight Unit,Reps,set_type
+      2026-11-01 10:00:00,Push,1h,Press," W "," 110 "," lb ",8,
+      2026-11-01 10:00:00,Push,1h,Press,1,50," kg ",8," Warmup "
+      2026-11-01 10:00:00,Push,1h,Press,2,60," kg ",8,normal
+      """
+    let preview = try WorkoutCSVImport.preview(input, strongUnit: .kilograms)
+    let sets = try #require(preview.sessions.first?.sets)
+    #expect(sets.map(\.weightKg) == [WeightUnit.pounds.toKilograms(110), 50, 60])
+    #expect(sets.map(\.isWarmup) == [true, true, false])
+  }
+
   @Test("Invalid rows fail before persistence", arguments: ["nan", "inf", "-1", ""])
   func invalidWeight(_ weight: String) {
     #expect(throws: WorkoutImportError.self) {

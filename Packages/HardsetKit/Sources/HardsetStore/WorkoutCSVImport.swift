@@ -188,7 +188,7 @@ public nonisolated enum WorkoutCSVImport {
       if let loadColumn { unit = loadColumn.1 }
       else if !loadColumns.isEmpty { unit = .kilograms }
       else {
-        let recorded = value(row, "weight unit").lowercased()
+        let recorded = value(row, "weight unit").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch recorded {
         case "kg", "kgs", "kilograms": unit = .kilograms
         case "lb", "lbs", "pounds": unit = .pounds
@@ -203,9 +203,11 @@ public nonisolated enum WorkoutCSVImport {
       }
       let title = value(row, "title", "workout name")
       let key = startText + "\u{0}" + title
+      let setType = value(row, "set_type", "set order")
+        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let setOrder = value(row, "set order").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
       let set = WorkoutImportPreview.Set(exercise: exercise, weightKg: unit.toKilograms(weight),
-        reps: reps, isWarmup: value(row, "set_type", "set order").lowercased() == "warmup"
-          || value(row, "set order").uppercased() == "W", rpe: rpe,
+        reps: reps, isWarmup: setType == "warmup" || setOrder == "W", rpe: rpe,
         notes: value(row, "exercise_notes", "notes"))
       if let index = indexes[key] {
         guard sessions[index].finishedAt == end else { throw WorkoutImportError.row(line, "Conflicting workout end dates") }

@@ -67,6 +67,37 @@ struct ProgressBoardStoreTests {
     try store.finishSession(id, at: date.addingTimeInterval(3600))
   }
 
+  @Test("Board benchmark aggregation preserves the full working-set trend")
+  func benchmarkAggregationParity() async throws {
+    let database = try migratedDatabase()
+    let press = try exercise(database, "Press", modality: "barbell")
+    try train(database, press, sets: [(100, 1), (100, 1), (80, 6), (70, 22)], daysAgo: 42)
+    try train(database, press, sets: [(90, 3), (90, 3), (90.005, 7)], daysAgo: 20)
+    try train(database, press, sets: [(95, 7), (95, 7), (91, 10)], daysAgo: 11)
+    try train(database, press, sets: [(100, 5), (100, 5), (110, 1)], daysAgo: 0)
+    let samples = try ProgressionStore(database: database).samples(for: press)
+
+    let board = try await ProgressBoardStore(database: database).loadBoard()
+    let row = try #require(board.sections.first?.rows.first)
+    let expected = ProgressTrendAnalyzer.trend(
+      key: ProgressionKey(exerciseID: press), samples: samples, incrementKg: nil, estimatesOneRepMax: true)
+    #expect(row.trend == expected)
+  }
+
+  @Test("Reading the progress board leaves its generation unchanged and writes advance it")
+  func generationChangesOnWrite() async throws {
+    let database = try migratedDatabase()
+    let store = ProgressBoardStore(database: database)
+    let empty = try await store.generation()
+    _ = try await store.loadBoard()
+    #expect(try await store.generation() == empty)
+    let press = try exercise(database, "Press")
+    let catalogChange = try await store.generation()
+    #expect(catalogChange != empty)
+    try train(database, press, sets: [(80, 8)], daysAgo: 0)
+    #expect(try await store.generation() != catalogChange)
+  }
+
   @Test("Movements are grouped by their body part, with untagged ones last")
   func boardGroupsByBodyPart() async throws {
     let database = try migratedDatabase()

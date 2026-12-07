@@ -1,10 +1,11 @@
 import Foundation
+import GRDB
 import HardsetCore
 import SQLiteData
 
 /// Reads every trained movement into the Progress tab's board.
 ///
-/// One read of the working sets, grouped by movement and machine, and one trend per group. The
+/// One read of the working benchmarks, grouped by movement and machine, and one trend per group. The
 /// board does this for every movement at once, so each trend replays only the sessions that decide
 /// a stall instead of the whole history (see `ProgressTrendAnalyzer.trend`). The work happens
 /// inside the read, on the database's own queue, so opening the tab never holds up the main actor.
@@ -24,22 +25,31 @@ public nonisolated struct ProgressBoardStore: Sendable {
     return board
   }
 
+  public struct Generation: Equatable, Sendable {
+    fileprivate let writerChanges: Int
+    fileprivate let databaseVersion: Int
+  }
+
+  /// Read both counters on the writer connection. The total changes count sees local writes,
+  /// and SQLite's data version sees commits from other connections.
+  public func generation() async throws -> Generation {
+    try await database.writeWithoutTransaction { db in
+      Generation(
+        writerChanges: db.totalChangesCount,
+        databaseVersion: try Int.fetchOne(db, sql: "PRAGMA data_version") ?? 0)
+    }
+  }
+
   private static func readBoard(in db: Database) throws -> ProgressBoard {
     // Archived movements are retired. Imported equipment stays an explicitly unknown series.
     let exercises = try Exercise.where { !$0.isArchived }.fetchAll(db)
     guard !exercises.isEmpty else { return .empty }
     let byExercise = Dictionary(uniqueKeysWithValues: exercises.map { ($0.id, $0) })
 
-    let grouped = try groupedSamples(of: byExercise, isWarmup: false, exerciseID: nil, in: db)
+    let grouped = try benchmarkSamples(of: byExercise, in: db)
     guard !grouped.isEmpty else { return .empty }
 
-    let machineIDs = Array(Set(grouped.keys.compactMap { $0.machineID?.rawValue }))
-    let machines =
-      machineIDs.isEmpty
-      ? [:]
-      : Dictionary(
-        uniqueKeysWithValues: try Machine.where { $0.id.in(machineIDs) }.fetchAll(db)
-          .map { ($0.id, $0) })
+    let machines = try machinesByID(grouped.keys.compactMap { $0.machineID?.rawValue }, in: db)
 
     var entries: [ProgressBoard.Entry] = []
     for (key, samples) in grouped {
@@ -70,35 +80,82 @@ public nonisolated struct ProgressBoardStore: Sendable {
     return ProgressBoard.make(entries)
   }
 
-  /// The working sets (or warm-ups) of the given movements, grouped into the series the board draws:
-  /// one per movement, machine and imported-or-not. The board and the account of a row's change both
-  /// read their sets here, so a change and its explanation start from the same sets.
-  private static func groupedSamples(
-    of byExercise: [UUID: Exercise], isWarmup: Bool, exerciseID: UUID?, in db: Database
+  /// The board needs each distinct load/rep benchmark in a session once. Repeats cannot
+  /// improve any benchmark or set a record over their first occurrence. Keep exact loads
+  /// for the detector's tolerance and keep the first timestamp for session and replay order.
+  private static func benchmarkSamples(
+    of byExercise: [UUID: Exercise], in db: Database
   ) throws -> [ProgressionKey: [ProgressionSample]] {
-    var query = LoggedSet.where { $0.isWarmup.eq(isWarmup) }
-    if let exerciseID { query = query.where { $0.exerciseID.eq(exerciseID) } }
-    let sets: [(UUID, UUID?, UUID, Double, Int, Date)] =
-      try query
-      .select { ($0.exerciseID, $0.machineID, $0.sessionID, $0.weightKg, $0.reps, $0.completedAt) }
-      .fetchAll(db)
-    let sessionIDs = Array(Set(sets.map { $0.2 }))
-    let imported = Set(try Session.where { $0.id.in(sessionIDs) && $0.notes.like("Imported from %") }
-      .select(\.id).fetchAll(db))
+    let rows = try Row.fetchCursor(db, sql: """
+      SELECT b.exerciseID, b.machineID, b.sessionID, b.weightKg, b.reps, b.completedAt,
+        s.notes LIKE 'Imported from %' AS isImported
+      FROM (
+        SELECT l.exerciseID, l.machineID, l.sessionID, l.weightKg, l.reps, min(l.completedAt) AS completedAt
+        FROM loggedSets AS l
+        JOIN exercises AS e ON e.id = l.exerciseID AND NOT e.isArchived
+        WHERE NOT l.isWarmup
+        GROUP BY l.exerciseID, l.machineID, l.sessionID, l.weightKg, l.reps
+      ) AS b
+      JOIN sessions AS s ON s.id = b.sessionID
+      """)
     var grouped: [ProgressionKey: [ProgressionSample]] = [:]
-    for (exerciseID, machineID, sessionID, weightKg, reps, completedAt) in sets
-    where byExercise[exerciseID] != nil {
-      let isImported = imported.contains(sessionID)
-        || byExercise[exerciseID]?.notes.hasPrefix(CatalogSeeder.importedNotesPrefix) == true
-      let key = ProgressionKey(
-        exerciseID: ExerciseID(rawValue: exerciseID), machineID: machineID.map(MachineID.init(rawValue:)),
-        isImported: isImported)
-      grouped[key, default: []].append(
-        ProgressionSample(
-          sessionID: SessionID(rawValue: sessionID), machineID: key.machineID, weightKg: weightKg,
-          reps: reps, completedAt: completedAt, isImported: isImported))
+    while let row = try rows.next() {
+      let exerciseID: UUID = row["exerciseID"]
+      let machineID: UUID? = row["machineID"]
+      let imported: Bool = row["isImported"]
+      appendSample(
+        exerciseID: exerciseID, machineID: machineID, sessionID: row["sessionID"],
+        weightKg: row["weightKg"], reps: row["reps"], completedAt: row["completedAt"],
+        isImported: imported, exercises: byExercise, to: &grouped)
     }
     return grouped
+  }
+
+  /// The account needs every working set and warm-up of its movement, including repeats,
+  /// so "Worked from" can show which sets were counted and which were left out.
+  private static func groupedSamples(
+    of exercise: Exercise, isWarmup: Bool, in db: Database
+  ) throws -> [ProgressionKey: [ProgressionSample]] {
+    let sets: [(UUID?, UUID, Double, Int, Date)] = try LoggedSet
+      .where { $0.exerciseID.eq(exercise.id) && $0.isWarmup.eq(isWarmup) }
+      .select { ($0.machineID, $0.sessionID, $0.weightKg, $0.reps, $0.completedAt) }
+      .fetchAll(db)
+    let sessionIDs = Array(Set(sets.map { $0.1 }))
+    let imported = Set(try idSlices(sessionIDs).flatMap { ids in
+      try Session.where { $0.id.in(ids) && $0.notes.like("Imported from %") }.select(\.id).fetchAll(db)
+    })
+    let exercises = [exercise.id: exercise]
+    var grouped: [ProgressionKey: [ProgressionSample]] = [:]
+    for (machineID, sessionID, weightKg, reps, completedAt) in sets {
+      appendSample(
+        exerciseID: exercise.id, machineID: machineID, sessionID: sessionID,
+        weightKg: weightKg, reps: reps, completedAt: completedAt,
+        isImported: imported.contains(sessionID), exercises: exercises, to: &grouped)
+    }
+    return grouped
+  }
+
+  private static func appendSample(
+    exerciseID: UUID, machineID: UUID?, sessionID: UUID, weightKg: Double, reps: Int,
+    completedAt: Date, isImported: Bool, exercises: [UUID: Exercise],
+    to grouped: inout [ProgressionKey: [ProgressionSample]]
+  ) {
+    let imported = isImported || exercises[exerciseID]?.notes.hasPrefix(CatalogSeeder.importedNotesPrefix) == true
+    let key = ProgressionKey(
+      exerciseID: ExerciseID(rawValue: exerciseID), machineID: machineID.map(MachineID.init(rawValue:)),
+      isImported: imported)
+    grouped[key, default: []].append(
+      ProgressionSample(
+        sessionID: SessionID(rawValue: sessionID), machineID: key.machineID, weightKg: weightKg,
+        reps: reps, completedAt: completedAt, isImported: imported))
+  }
+
+  private static func machinesByID(_ ids: [UUID], in db: Database) throws -> [UUID: Machine] {
+    try idSlices(Array(Set(ids))).reduce(into: [:]) { machines, slice in
+      for machine in try Machine.where({ $0.id.in(slice) }).fetchAll(db) {
+        machines[machine.id] = machine
+      }
+    }
   }
 
   // MARK: - The working behind a row's change
@@ -106,7 +163,7 @@ public nonisolated struct ProgressBoardStore: Sendable {
   /// The account behind one row's six-week change, for its "Worked from" control.
   ///
   /// Read when it is asked for, from the same sets and through the same functions the row's figure
-  /// came from (`groupedSamples`, then `ProgressTrendAnalyzer.comparison`), so the sheet cannot say
+  /// came from, so the sheet cannot say
   /// what the row did not do. `nil` when the row has no change to explain.
   public func loadChangeWorking(
     for key: ProgressionKey, format: WorkedFromFormat
@@ -126,19 +183,13 @@ public nonisolated struct ProgressBoardStore: Sendable {
     guard let exercise = try Exercise.where({ $0.id.eq(id) && !$0.isArchived }).fetchOne(db) else {
       return nil
     }
-    let byExercise = [id: exercise]
     // Every series of the movement, so the sets on other equipment in the same sessions are counted
     // as left out. `ChangeWorking` picks the row's own series by key.
-    let samples = try groupedSamples(of: byExercise, isWarmup: false, exerciseID: id, in: db)
+    let samples = try groupedSamples(of: exercise, isWarmup: false, in: db)
       .values.flatMap { $0 }
-    let warmups = try groupedSamples(of: byExercise, isWarmup: true, exerciseID: id, in: db)
+    let warmups = try groupedSamples(of: exercise, isWarmup: true, in: db)
       .values.flatMap { $0 }
-    let machineIDs = Array(Set(samples.compactMap { $0.machineID?.rawValue }))
-    let machines =
-      machineIDs.isEmpty
-      ? [:]
-      : Dictionary(
-        uniqueKeysWithValues: try Machine.where { $0.id.in(machineIDs) }.fetchAll(db).map { ($0.id, $0) })
+    let machines = try machinesByID(samples.compactMap { $0.machineID?.rawValue }, in: db)
     let modality = ExerciseModality(rawValue: exercise.modality)
     // The board's own names for a series, so the sheet names the row it was opened from.
     func label(_ key: ProgressionKey) -> String {
