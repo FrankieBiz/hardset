@@ -31,6 +31,44 @@ struct LifetimeEntitlementTests {
     #expect(entitlement.ownership != .notOwned)
   }
 
+  @Test("An unverified purchase withholds Unlock through empty entitlement reads")
+  func emptyReadsKeepUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    entitlement.record(.unverified)
+    entitlement.record(.notOwned)
+    entitlement.returnedToForeground(.notOwned)
+
+    #expect(entitlement.hasUnverified)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .unverified)
+  }
+
+  @Test("Verified ownership settles an unverified purchase")
+  func verifiedEntitlementSettlesUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.unverified)
+    entitlement.record(.owned)
+
+    #expect(entitlement.isOwned)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .none)
+  }
+
+  @Test("A successful Restore can settle verification and only waiting approvals stay pending")
+  func successfulRestoreCanClearUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.unverified)
+    entitlement.record(.notOwned, afterSuccessfulRestore: true)
+
+    #expect(entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.noticeAfterRestore == .noPurchaseFound)
+
+    entitlement.purchaseIsPending()
+    entitlement.record(.notOwned, afterSuccessfulRestore: true)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.noticeAfterRestore == .pendingApproval)
+  }
+
   /// Finding 2: an approved purchase must not leave "pending" beside "active".
   @Test("Owning the product clears a pending purchase")
   func ownershipClearsPending() {
@@ -42,15 +80,15 @@ struct LifetimeEntitlementTests {
     #expect(entitlement.isOwned)
   }
 
-  /// Finding 2: a declined Ask to Buy leaves no transaction. The next foreground read that does not
-  /// show ownership ends the pending state instead of holding it forever.
-  @Test("A declined Ask to Buy ends pending on the next foreground read")
-  func declinedAskToBuyEndsPendingOnForeground() {
+  @Test("An empty foreground read leaves an unanswered Ask to Buy pending")
+  func emptyForegroundKeepsPending() {
     var entitlement = LifetimeEntitlement()
     entitlement.purchaseIsPending()
     entitlement.returnedToForeground(.notOwned)
-    #expect(!entitlement.isPendingApproval)
+    #expect(entitlement.isPendingApproval)
     #expect(entitlement.hasLoaded)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .pendingApproval)
   }
 
   /// A foreground read that finds the purchase approved still settles it as owned.
@@ -73,12 +111,25 @@ struct LifetimeEntitlementTests {
     #expect(entitlement.isPendingApproval)
   }
 
-  @Test("A settled purchase is no longer pending")
-  func settledPurchaseIsNotPending() {
+  @Test("An empty Restore preserves pending until an unverified transaction arrives")
+  func emptyRestorePreservesPendingNotice() {
     var entitlement = LifetimeEntitlement()
     entitlement.purchaseIsPending()
-    entitlement.purchaseSettled()
+    entitlement.record(.notOwned)
+    #expect(entitlement.noticeAfterRestore == .pendingApproval)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    entitlement.record(.unverified)
     #expect(!entitlement.isPendingApproval)
+    #expect(entitlement.noticeAfterRestore == .unverified)
+  }
+
+  @Test("Restore reports restored access or a missing purchase when known")
+  func restoreReportsOwnership() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.noticeAfterRestore == .noPurchaseFound)
+    entitlement.record(.owned)
+    #expect(entitlement.noticeAfterRestore == .restored)
   }
 
   @Test("A fresh state has not loaded and offers nothing it cannot prove")
@@ -204,13 +255,27 @@ struct LifetimeEntitlementTests {
     #expect(!entitlement.offersUnlock(productLoaded: true))
   }
 
-  @Test("Cancelling a restore leaves no line when no purchase is waiting")
-  func cancelledRestoreWithoutPendingHasNoLine() {
+  @Test("A failed Restore preserves pending approval in its retry guidance")
+  func failedRestoreKeepsPendingGuidance() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailed)
+
+    entitlement.purchaseIsPending()
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailedWhilePending)
+    entitlement.returnedToForeground(.notOwned)
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailedWhilePending)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+  }
+
+  @Test("Cancelling a restore keeps an unverified purchase explanation")
+  func cancelledRestoreKeepsUnverifiedExplanation() {
     var entitlement = LifetimeEntitlement()
     entitlement.record(.notOwned)
     #expect(entitlement.noticeAfterCancelledRestore == .none)
     entitlement.record(.unverified)
-    #expect(entitlement.noticeAfterCancelledRestore == .none)
+    #expect(entitlement.noticeAfterCancelledRestore == .unverified)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
   }
 
   /// A pending purchase whose foreground read finds it unverified ends pending and must say the
@@ -225,14 +290,42 @@ struct LifetimeEntitlementTests {
     #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .unverified)
   }
 
-  /// A pending purchase that resolves to nothing on foreground has no line to show; the pending
-  /// line is taken down rather than replaced by a claim.
-  @Test("A pending purchase that resolves to not owned on foreground has no line")
-  func pendingResolvingToNotOwnedHasNoLine() {
+  @Test("A foreground revocation restores the loaded purchase offer")
+  func revocationRestoresOffer() {
     var entitlement = LifetimeEntitlement()
-    entitlement.purchaseIsPending()
+    entitlement.record(.owned)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
     entitlement.returnedToForeground(.notOwned)
-    #expect(!entitlement.isPendingApproval)
+    #expect(!entitlement.isOwned)
+    #expect(entitlement.offersUnlock(productLoaded: true))
     #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .none)
+  }
+
+  @Test("Identical failures publish distinct feedback for VoiceOver")
+  func repeatedFailurePublishesNewFeedback() {
+    var feedback = LifetimeEntitlement.Feedback()
+    for message in ["The purchase did not complete.", "Could not restore purchases."] {
+      feedback.publish(message)
+      let first = feedback
+      feedback.publish(message)
+      #expect(feedback.message == first.message)
+      #expect(feedback.revision == first.revision + 1)
+      #expect(feedback != first)
+    }
+  }
+
+  @Test("Only owners and development builds can open muscle history without a weekly report")
+  func muscleHistoryEntryRequiresOwnershipOrWeeklySets() {
+    var entitlement = LifetimeEntitlement()
+    #expect(!entitlement.showsMuscleHistory(weeklyHardSets: nil, isDevelopmentBuild: false))
+    #expect(entitlement.showsMuscleHistory(weeklyHardSets: nil, isDevelopmentBuild: true))
+    entitlement.record(.unverified)
+    #expect(!entitlement.showsMuscleHistory(weeklyHardSets: nil, isDevelopmentBuild: false))
+    entitlement.record(.notOwned)
+    #expect(!entitlement.showsMuscleHistory(weeklyHardSets: 0, isDevelopmentBuild: false))
+    #expect(entitlement.showsMuscleHistory(weeklyHardSets: 1, isDevelopmentBuild: false))
+    entitlement.record(.owned)
+    #expect(entitlement.showsMuscleHistory(weeklyHardSets: nil, isDevelopmentBuild: false))
+    #expect(entitlement.showsMuscleHistory(weeklyHardSets: 0, isDevelopmentBuild: false))
   }
 }
