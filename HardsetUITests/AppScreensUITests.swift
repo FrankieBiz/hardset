@@ -2800,18 +2800,35 @@ final class AppScreensUITests: XCTestCase {
     }
   }
 
-  /// Swipes up until the element can be tapped, for a control below the fold of a scroll view or a
-  /// sheet. Returns whether it got there.
+  /// Scrolls until the element can be tapped, for a control below the fold of a scroll view or a
+  /// sheet, or a row the page has scrolled past. Returns whether it got there.
   @MainActor
   private func scrollUntilHittable(
     _ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int
   ) -> Bool {
     var swipes = 0
     while !(element.exists && element.isHittable) && swipes < maxSwipes {
-      app.swipeUp()
+      // Toward the element, not always down the page. After a swipe to a control lower on the page
+      // ("Add set"), a compact accessibility-size row can sit wholly above the screen, and swiping
+      // up only moves further from it, so a real frame that ends in the window's top quarter or
+      // above it is brought back by swiping down. Anything else, including an element with no
+      // usable frame yet, is treated as below the fold, as before.
+      if element.exists, Self.endsNearOrAboveTop(element.frame, in: app.frame) {
+        app.swipeDown()
+      } else {
+        app.swipeUp()
+      }
       swipes += 1
     }
     return element.exists && element.isHittable
+  }
+
+  /// Whether a usable frame ends in the top quarter of the window or above it.
+  private static func endsNearOrAboveTop(_ frame: CGRect, in window: CGRect) -> Bool {
+    guard !frame.isEmpty, !frame.isInfinite, !frame.isNull,
+      frame.minY.isFinite, frame.maxY.isFinite
+    else { return false }
+    return frame.maxY <= window.minY + window.height * 0.25
   }
 
   /// Where an element is, read from its accessibility snapshot.
