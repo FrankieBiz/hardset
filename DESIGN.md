@@ -468,7 +468,10 @@ Selection rows, the unit switch and pickers stay silent.
     pair put one control twice between the row and the keys; they stay named VoiceOver actions on
     the row. Its whole row is on screen when the logger opens; the keys and footer scroll into reach
     below it, and the system's scroll indicator flashes as the logger opens and as Next retargets
-    it, so the scroll is visible before it is needed. The session keeps an empty spacer at the row's measured height and retains
+    it, so the scroll is visible before it is needed. When the pad moves to reps, by Next or by the
+    row's reps figure, the end of the pad is scrolled into view by the least amount, so the whole
+    footer, Log set included, is on screen and not only its middle; opening the logger and moving to
+    the weight scroll nothing, and the scroll is on `Motion.state`, which Reduce Motion replaces. The session keeps an empty spacer at the row's measured height and retains
     its bottom reservation, so Done returns to the same scroll position without a duplicate row.
     Ordinary sizes retain the measured sheet and background interaction. The full-screen logger
     reuses the existing steel surface, typography, spacing and controls; it adds no motion or tokens.

@@ -1729,37 +1729,57 @@ public struct SessionView: View {
 
   /// One scrolling surface holds the actual bound row above the same pad. Nothing competes for
   /// the small viewport left above a sheet, and every key remains reachable at larger text sizes.
+  ///
+  /// The logger opens on the whole edited row, with the keys and footer below it. Once the pad moves
+  /// to reps, by Next or by the row's reps figure, what is left to do is type the reps and press Log
+  /// set, so the end of the pad is scrolled into view by the least amount: the whole footer, and not
+  /// a Log set cut by the bottom of the screen because its middle happened to land just inside it.
+  /// Opening the logger, and any move to the weight, scroll nothing.
   private var accessibilityLogger: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 0) {
-        if let target = keypad ?? shownKeypad {
-          if let context = keypadContext(for: target) {
-            Text(context)
-              .font(Tokens.Text.sectionHeader)
-              .foregroundStyle(Tokens.Color.chalk)
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          if let target = keypad ?? shownKeypad {
+            if let context = keypadContext(for: target) {
+              Text(context)
+                .font(Tokens.Text.sectionHeader)
+                .foregroundStyle(Tokens.Color.chalk)
+                .padding(.horizontal, Tokens.Spacing.loose)
+                .padding(.top, Tokens.Spacing.loose)
+            }
+            loggerRow(for: target)
               .padding(.horizontal, Tokens.Spacing.loose)
-              .padding(.top, Tokens.Spacing.loose)
+              .padding(.top, Tokens.Spacing.regular)
           }
-          loggerRow(for: target)
-            .padding(.horizontal, Tokens.Spacing.loose)
-            .padding(.top, Tokens.Spacing.regular)
+          keypadContents(showsContext: false)
+          // The end of the pad, below its footer and its bottom padding: the target the move to
+          // reps scrolls to, so the footer is wholly on screen and not only its middle.
+          Color.clear
+            .frame(height: 0)
+            .id(Self.loggerEndID)
+            .accessibilityHidden(true)
         }
-        keypadContents(showsContext: false)
       }
+      .scrollBounceBehavior(.basedOnSize)
+      // The keys, Next and Done continue below the first screen at these sizes. The indicator flashes
+      // as the logger opens, so the scroll is visible before it is needed; it is the system's own
+      // indicator, and Reduce Motion is the system's to honour.
+      .scrollIndicatorsFlash(onAppear: true)
+      .scrollIndicatorsFlash(trigger: keypad?.field)
+      .onChange(of: keypad?.field) { old, new in
+        guard old != nil, new == .reps else { return }
+        withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
+          proxy.scrollTo(Self.loggerEndID, anchor: nil)
+        }
+      }
+      .background(Tokens.Color.steel)
+      .hardsetControlSurface(.steel)
+      .accessibilityIdentifier("accessibility-set-logger")
+      .reachTarget(.loggerViewport)
+      // Done is the explicit exit. It uses the same correction commit as the ordinary sheet.
+      .interactiveDismissDisabled()
+      .accessibilityAction(.escape) { dismissKeypad() }
     }
-    .scrollBounceBehavior(.basedOnSize)
-    // The keys, Next and Done continue below the first screen at these sizes. The indicator flashes
-    // as the logger opens, so the scroll is visible before it is needed; it is the system's own
-    // indicator, and Reduce Motion is the system's to honour.
-    .scrollIndicatorsFlash(onAppear: true)
-    .scrollIndicatorsFlash(trigger: keypad?.field)
-    .background(Tokens.Color.steel)
-    .hardsetControlSurface(.steel)
-    .accessibilityIdentifier("accessibility-set-logger")
-    .reachTarget(.loggerViewport)
-    // Done is the explicit exit. It uses the same correction commit as the ordinary sheet.
-    .interactiveDismissDisabled()
-    .accessibilityAction(.escape) { dismissKeypad() }
   }
 
   @ViewBuilder private func loggerRow(for target: KeypadTarget) -> some View {
@@ -1934,6 +1954,9 @@ public struct SessionView: View {
   /// outlast one layout pass; it is not an animation. When the stack did not grow, the reveal runs
   /// at its end, just after the log moment's 0.45 s settle, so the list never moves under the stamp.
   static let revealWindow: Duration = .milliseconds(500)
+
+  /// The end of the accessibility-size logger's pad, which a move to reps scrolls into view.
+  private static let loggerEndID = "accessibility-logger-end"
 
   /// "today at 18:04", "yesterday at 18:04", "Monday 3 November at 18:04", with the year only when
   /// it is not this year, so an old workout is never read as a recent one.
