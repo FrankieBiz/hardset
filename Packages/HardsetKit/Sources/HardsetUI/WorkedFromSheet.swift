@@ -96,9 +96,18 @@ public struct WorkedFromSheet: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
+          // The figure, then the sets or records behind it, then the rule that turned them into
+          // the figure, then what was left out. The evidence used to wait under the rule, which at
+          // accessibility sizes was several screens of prose before the first set.
           header
+          ForEach(evidenceSections) { section in
+            sectionBlock(section)
+          }
           ruleBlock
-          ForEach(account.sections) { section in
+          ForEach(methodSections) { section in
+            sectionBlock(section)
+          }
+          ForEach(leftOutSections) { section in
             sectionBlock(section)
           }
         }
@@ -115,6 +124,29 @@ public struct WorkedFromSheet: View {
         }
       }
     }
+  }
+
+  // MARK: - Order
+
+  /// Sets, movements, sessions or records that took part: the account's evidence, read first.
+  private var evidenceSections: [WorkedFromAccount.Section] {
+    account.sections.filter { !Self.isLeftOut($0) && !$0.lines.isEmpty }
+  }
+
+  /// A sentence about the method with no lines of its own ("Other formulas"), read with the rule.
+  private var methodSections: [WorkedFromAccount.Section] {
+    account.sections.filter { !Self.isLeftOut($0) && $0.lines.isEmpty }
+  }
+
+  /// Everything that did not count, each with its reason, read last and never dropped.
+  private var leftOutSections: [WorkedFromAccount.Section] {
+    account.sections.filter(Self.isLeftOut)
+  }
+
+  /// A "Left out" section, by the identifiers Core gives it ("left", "estimate-left",
+  /// "comparison-left", "recent-left") or by its heading.
+  static func isLeftOut(_ section: WorkedFromAccount.Section) -> Bool {
+    section.id == "left" || section.id.hasSuffix("-left") || section.heading.hasPrefix("Left out")
   }
 
   // MARK: - Header
@@ -150,13 +182,23 @@ public struct WorkedFromSheet: View {
         .font(Tokens.Text.sectionHeader)
         .foregroundStyle(Tokens.Color.chalk)
         .accessibilityAddTraits(.isHeader)
-      Text(account.rule)
-        .font(Tokens.Text.label)
-        .foregroundStyle(Tokens.Color.chalk)
-        .fixedSize(horizontal: false, vertical: true)
-        .textSelection(.enabled)
+      // Short passages rather than one block: a record rule and the estimate formula beneath it
+      // are separate paragraphs, and each is broken every two sentences. The words are the
+      // account's own, in full.
+      ForEach(Array(rulePassages.enumerated()), id: \.offset) { _, passage in
+        Text(passage)
+          .font(Tokens.Text.label)
+          .foregroundStyle(Tokens.Color.chalk)
+          .fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The rule's own paragraphs, and within each, passages of two sentences.
+  private var rulePassages: [String] {
+    ReadingPassages.split(account.rule)
   }
 
   // MARK: - Sections

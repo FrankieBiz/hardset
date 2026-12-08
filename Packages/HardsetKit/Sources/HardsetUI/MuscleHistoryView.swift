@@ -38,8 +38,10 @@ public struct MuscleHistoryView: View {
   }
 
   public var body: some View {
+    // The muscles lead, or the empty state and what to do next; how the figures are counted follows
+    // them under its own label. Three paragraphs of method used to come first, and at accessibility
+    // sizes they filled the opening screen before a single figure or the empty state's next step.
     VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
-      caption
       if history.isEmpty {
         HardsetEmptyState(
           title: MuscleHistoryCopy.nothingLoggedTitle,
@@ -60,13 +62,21 @@ public struct MuscleHistoryView: View {
           }
         }
       }
+      caption
     }
     .foregroundStyle(Tokens.Color.chalk)
     .padding(Tokens.Spacing.loose)
   }
 
+  /// How every figure above was counted, as short paragraphs under a section label, each its own
+  /// passage so VoiceOver can move through them one at a time. The words are unchanged.
   private var caption: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      Rectangle()
+        .fill(Tokens.Color.hairline)
+        .frame(height: Tokens.Stroke.hairline)
+        .accessibilityHidden(true)
+      SectionLabel("How these are counted")
       Text(MuscleHistoryCopy.counting)
         .font(Tokens.Text.provenance)
         .foregroundStyle(Tokens.Color.chalkDim)

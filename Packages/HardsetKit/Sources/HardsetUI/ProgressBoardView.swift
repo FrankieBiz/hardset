@@ -105,22 +105,10 @@ public struct ProgressBoardView: View {
           )
           .padding(.top, Tokens.Spacing.section)
         } else {
-          // The two marks a row can carry, defined once above the rows, so a change is never shown
-          // with its window or its star left to be guessed.
-          Text(ProgressCopy.comparisonAndRecordKey)
-            .font(Tokens.Text.caption)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Tokens.Spacing.loose)
-            .padding(.top, Tokens.Spacing.regular)
-          if board.hasImportedHistory {
-            Text(ProgressCopy.importedBoardNote)
-              .font(Tokens.Text.caption)
-              .foregroundStyle(Tokens.Color.chalkDim)
-              .fixedSize(horizontal: false, vertical: true)
-              .padding(.horizontal, Tokens.Spacing.loose)
-              .padding(.top, Tokens.Spacing.regular)
-          }
+          // The results lead. The notes that say how to read them, the comparison window and the
+          // star, and why a lift can appear twice, follow the rows as one short block, so the first
+          // thing on the screen is a movement and its change, not two paragraphs about them. Every
+          // row still says its own window ("in 6 weeks") and its own imported caveat.
           if !board.mostImproved.isEmpty {
             mostImprovedStrip(board.mostImproved, metric: .estimatedMax)
           }
@@ -142,6 +130,7 @@ public struct ProgressBoardView: View {
                 .background(Tokens.Color.canvas)
             }
           }
+          readingNotes
         }
       }
       .padding(.top, title == nil ? Tokens.Spacing.snug : 0)
@@ -160,16 +149,35 @@ public struct ProgressBoardView: View {
     }
   }
 
+  /// How to read the board, once, after its rows: the two marks a row can carry, and, when any row
+  /// is imported, why a lift can appear twice. Under a hairline so it reads as a footnote to the rows.
+  private var readingNotes: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      Rectangle()
+        .fill(Tokens.Color.hairline)
+        .frame(height: Tokens.Stroke.hairline)
+        .accessibilityHidden(true)
+      Text(ProgressCopy.comparisonAndRecordKey)
+        .font(Tokens.Text.caption)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+      if board.hasImportedHistory {
+        Text(ProgressCopy.importedBoardNote)
+          .font(Tokens.Text.caption)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, Tokens.Spacing.loose)
+    .padding(.top, Tokens.Spacing.section)
+  }
+
   // MARK: - Most improved
 
   private func mostImprovedStrip(_ rows: [ProgressBoard.Row], metric: TrendMetric) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       SectionLabel(ProgressCopy.mostImprovedHeading(rows.map(\.trend), metric: metric))
-      // The order is not by percentage alone, so the strip says what it is.
-      Text(ProgressCopy.mostImprovedOrdering)
-        .font(Tokens.Text.caption)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .fixedSize(horizontal: false, vertical: true)
       // Each row carries its own hairline, so they sit flush: spacing would put a gap between a row's
       // text and the rule that belongs to the next.
       VStack(alignment: .leading, spacing: 0) {
@@ -177,6 +185,12 @@ public struct ProgressBoardView: View {
           rowView(entry, showsSparkline: false)
         }
       }
+      // The order is not by percentage alone, so the strip says what it is, under the rows it orders
+      // rather than between the heading and the first gain.
+      Text(ProgressCopy.mostImprovedOrdering)
+        .font(Tokens.Text.caption)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal, Tokens.Spacing.loose)
     .padding(.top, Tokens.Spacing.regular)
@@ -290,18 +304,6 @@ public struct ProgressBoardView: View {
             .foregroundStyle(Tokens.Color.chalkDim)
             .fixedSize(horizontal: false, vertical: true)
         }
-        if let assumption = row.trend.loadAssumption {
-          Text(assumption)
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        if let note = ProgressCopy.equipmentNote(for: row.trend) {
-          Text(note)
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-        }
         if let stalled = ProgressCopy.stalledText(for: row.trend) {
           // The glyph is the caveat's one mark; the words are plain `chalk`.
           HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
@@ -314,11 +316,17 @@ public struct ProgressBoardView: View {
           .font(Tokens.Text.provenance)
           .accessibilityElement(children: .combine)
         }
-        if let note = sourceNotes[row.id] {
-          Text(note)
+        // The row's caveats, the load assumption, the missing equipment and how an imported series
+        // relates to the logged one, as one short paragraph after the result, set off by a little
+        // space. They were three separate lines that read as three more results. The words are
+        // unchanged and every one is still said.
+        let caveats = Self.caveats(for: row, sourceNote: sourceNotes[row.id])
+        if !caveats.isEmpty {
+          Text(caveats.joined(separator: " "))
             .font(Tokens.Text.provenance)
             .foregroundStyle(Tokens.Color.chalkDim)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Tokens.Spacing.tight)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -328,6 +336,13 @@ public struct ProgressBoardView: View {
     // 44 pt region, so it sits under the sentence it qualifies instead of floating a line below it.
     .padding(.bottom, row.trend.certainty == nil && !hasWorking(row) ? Tokens.Spacing.snug : 0)
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// A row's caveats in the order they were drawn: what the load is assumed to be, the missing
+  /// equipment, then how its series relates to the other source.
+  static func caveats(for row: ProgressBoard.Row, sourceNote: String?) -> [String] {
+    [row.trend.loadAssumption, ProgressCopy.equipmentNote(for: row.trend), sourceNote]
+      .compactMap { $0 }
   }
 
   /// "Estimated max +8% in 6 weeks" with the figure, and only the figure, in the tabular face and

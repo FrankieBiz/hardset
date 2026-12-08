@@ -51,11 +51,19 @@ public struct WorkoutEditorView: View {
         if let balance {
           balanceSection(balance)
         }
-        saveSection
+        if onDelete != nil {
+          deleteSection
+        }
       }
       .padding(.horizontal, Tokens.Spacing.loose)
       .padding(.top, Tokens.Spacing.loose)
       .padding(.bottom, Tokens.Spacing.block)
+    }
+    // Save is pinned under the list, so it is in reach however long the cards and the balance run.
+    // At accessibility sizes it sat several screens down, after every card and warning. The list
+    // scrolls behind it and its last content clears it, because the inset reserves its height.
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      saveSection
     }
     .scrollBounceBehavior(.basedOnSize)
     .scrollDismissesKeyboard(.interactively)
@@ -288,19 +296,30 @@ public struct WorkoutEditorView: View {
         .fixedSize(horizontal: false, vertical: true)
       VStack(alignment: .leading, spacing: 0) {
         ForEach(balance.rows) { row in
-          HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+          // The group's name in `chalk`, and its state after it: side by side at ordinary sizes,
+          // and at accessibility sizes the state under the name, so a name is never broken mid-word
+          // ("Shoul-ders") to make room for it. Only the state of a gap is `warning`, its glyph and
+          // its words, so the gaps stand out by shape and word without the whole row turning orange.
+          balanceRowLayout {
             Text(row.title)
               .font(Tokens.Text.label)
               .foregroundStyle(Tokens.Color.chalk)
-            Spacer(minLength: Tokens.Spacing.regular)
-            if row.isEmpty {
-              Image(systemName: "exclamationmark.triangle")
-                .accessibilityHidden(true)
+              .fixedSize(horizontal: false, vertical: true)
+            if !dynamicTypeSize.isAccessibilitySize {
+              Spacer(minLength: Tokens.Spacing.regular)
             }
-            Text(row.line)
-              .font(Tokens.Text.provenance)
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+              if row.isEmpty {
+                Image(systemName: "exclamationmark.triangle")
+                  .accessibilityHidden(true)
+              }
+              Text(row.line)
+                .font(Tokens.Text.provenance)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(row.isEmpty ? Tokens.Color.warning : Tokens.Color.chalkDim)
           }
-          .foregroundStyle(row.isEmpty ? Tokens.Color.warning : Tokens.Color.chalkDim)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, Tokens.Spacing.snug)
           .overlay(alignment: .top) {
             Rectangle().fill(Tokens.Color.hairline).frame(height: Tokens.Stroke.hairline)
@@ -314,8 +333,16 @@ public struct WorkoutEditorView: View {
     }
   }
 
+  private var balanceRowLayout: AnyLayout {
+    dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.tight))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug))
+  }
+
   // MARK: - Save
 
+  /// The one primary action and what it is waiting for, pinned under the list on the canvas with a
+  /// hairline above it, so the list reads as passing behind it.
   private var saveSection: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       Button(action: onSave) {
@@ -330,15 +357,28 @@ public struct WorkoutEditorView: View {
           .foregroundStyle(Tokens.Color.chalkDim)
           .fixedSize(horizontal: false, vertical: true)
       }
+    }
+    .padding(.horizontal, Tokens.Spacing.loose)
+    .padding(.vertical, Tokens.Spacing.regular)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Tokens.Color.canvas)
+    .overlay(alignment: .top) {
+      Rectangle()
+        .fill(Tokens.Color.hairline)
+        .frame(height: Tokens.Stroke.hairline)
+        .accessibilityHidden(true)
+    }
+  }
 
-      if let onDelete {
-        Button(action: onDelete) {
-          Label("Delete workout", systemImage: "trash")
-            .labelStyle(.titleAndIcon)
-        }
-        .buttonStyle(HardsetButtonStyle(.destructive, size: .regular))
-        .padding(.top, Tokens.Spacing.regular)
+  /// Deleting stays at the end of the list, away from Save, so the destructive action is never
+  /// pinned beside the primary one.
+  @ViewBuilder private var deleteSection: some View {
+    if let onDelete {
+      Button(action: onDelete) {
+        Label("Delete workout", systemImage: "trash")
+          .labelStyle(.titleAndIcon)
       }
+      .buttonStyle(HardsetButtonStyle(.destructive, size: .regular))
     }
   }
 }
