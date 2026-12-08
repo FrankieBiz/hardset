@@ -48,6 +48,7 @@ public struct LibraryScreen: View {
           counts: LibraryIndex.counts(loaded.entries),
           usage: loaded.usage,
           now: loaded.readAt,
+          onNewMovement: { editor = .creating },
           onSelect: { editor = .editing($0) }
         )
       } else {

@@ -687,7 +687,8 @@ Selection rows, the unit switch and pickers stay silent.
   with "Use the usual machine" to clear it; and move up, move down and remove as round header controls,
   dimmed to 0.4 when they cannot move. "Add movement" is the dashed slot and opens the same picker and the
   same movement editor as the live workout. Save is the one `primary` 56 pt button and says what is
-  missing under it. A failed save or delete is a native alert, because the editor scrolls. Deleting
+  missing under it; the two are pinned under the list, on `canvas` with a `hairline` above, so Save is in
+  reach however long the cards run, and "Delete workout" stays at the end of the list. A failed save or delete is a native alert, because the editor scrolls. Deleting
   archives: workouts already done from it keep every set. It adds no token and no motion.
 - **Split balance** (`SplitBalance`, inside the workout editor): planned sets per body group across one
   rotation, each saved workout counted once, in the sentence-case `label` role. A group reads "12 sets
@@ -730,8 +731,10 @@ Selection rows, the unit switch and pickers stay silent.
   lift"; a movement with both an imported series and a logged one, which is what an import under the
   catalogue's own name makes, says on each row that the other is on its own row; and a logged row with no
   imported series of its own movement says nothing, because two names that look alike are not evidence
-  of one lift and the app does not guess. Above the rows, in `caption`, the board says once why a lift
-  can appear twice, whenever any row is imported. Under a movement's chart, one `caption` says an
+  of one lift and the app does not guess. A row's caveats (the load assumption, the missing equipment and
+  this source note) are one short paragraph after its result. The results lead: after the rows, under a
+  hairline, in `caption`, the board says once what the six-week window and the star mean and, whenever
+  any row is imported, why a lift can appear twice. Under a movement's chart, one `caption` says an
   imported line is kept as its own series because an imported set records no machine. No merge action is
   offered: the two series would stay two rows either way, since an imported series has its own key, and
   moving sets between movements would rewrite history to draw the same chart. Machine and cable
@@ -743,7 +746,7 @@ Selection rows, the unit switch and pickers stay silent.
   body than the data knows. "Most
   improved · estimated max" at the top repeats three estimated-max gains, ordered by the confidence of
   the estimate first, then the size of the gain, with a movement that has no record in 3 sessions after
-  one of the same confidence that has, and a `caption` under its label says so
+  one of the same confidence that has, and a `caption` under its rows says so
   (`ProgressCopy.mostImprovedOrdering`), so a Low-confidence gain that also has no record in 3
   sessions is never on top while a better-supported gain sits
   below it; load and rep percentages stay in their own movement rows. Empty, it says "Log a workout and your progress
@@ -788,8 +791,10 @@ Selection rows, the unit switch and pickers stay silent.
   every number that can say how it was made. An estimated max (the figure in a chart legend row), a muscle's
   count (the figure on a Volume row and on a map tile) and a record (the chart's star key, a receipt set's
   record and the scorecard's record line) each open the same sheet, in the `MethodologySheet` family: the
-  figure in `readout` with how far to trust it and where it is from, the rule in `label`, then the sets that
-  fed it and what was left out, each a line of `figure` over `provenance`. A line's standing is carried by a
+  figure in `readout` with how far to trust it and where it is from, then the sets, records or sessions that
+  fed it, then the rule in `label` in short passages (its own paragraphs, broken every two sentences, with
+  every word kept) and any note about the method, then what was left out, each set a line of `figure` over
+  `provenance`. A line's standing is carried by a
   word and a symbol, a tick, a ring or a minus, and never by colour. Every set that did not count is a line
   under "Left out" with its reason, so nothing is silently missing. The account is derived in Core from the
   same inputs and through the same functions as the figure (`EstimateWorking`, `MuscleCountWorking`,
@@ -1028,9 +1033,10 @@ Selection rows, the unit switch and pickers stay silent.
   a count can reach, `VolumeAnalyzer.bestCertainty`, and `certaintyScale` names where each level
   applies. Settings opens the same disclosure. No new token, no motion.
   Muscle history carries no badge at all: its figures cover four weeks or a lifetime, and a weekly
-  curve placed on a longer total would be a claim the research does not make (D24 §3.2). It says once,
-  above its rows, that the badge on Volume is about weekly sets and the sheet does not rate a
-  four-week total.
+  curve placed on a longer total would be a claim the research does not make (D24 §3.2). Its rows, or
+  its empty state, lead; after them, under a hairline and the label "How these are counted", it says
+  once how a set is credited and that the badge on Volume is about weekly sets and the sheet does not
+  rate a four-week total.
 - **Lower bounds and muscles the catalogue cannot train yet**: the caveat "Counts below are
   lower bounds" says the cause and the way out. The Volume screen draws it as a neutral note, a card
   with a small `warning` glyph and `chalk` words, as the stale-workout notice is drawn; it says
