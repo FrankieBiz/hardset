@@ -20,15 +20,12 @@ import SwiftUI
 /// one in use, and the countdown keeps its full size instead of being squeezed into what is left.
 ///
 /// With a chooser (`onChooseNextRest`), the bar also offers the length of the rest after the next
-/// set: a quiet "Next rest" row under the controls opens a row of choices, and a drag up on the bar
-/// opens it as well and a drag down closes it, so the length can be changed without reaching for a
-/// menu on the card. Choosing changes the next set's rest, not the one running.
+/// set. At ordinary sizes the "Next rest" row and a drag on the bar open the inline choices. At
+/// accessibility sizes the button sits beside the countdown and opens a scrollable list of lengths,
+/// keeping the pinned bar compact while the chooser is closed.
 ///
-/// The bar is pinned over the list, so at accessibility sizes it keeps only what a lifter needs
-/// mid-set: the countdown and the four controls. "Resting", the movement and set it follows and the
-/// next-rest row are dropped, because at those sizes they would cover the set being logged; the
-/// movement and the set are still read aloud, and the card's own rest control still sets the next
-/// rest. "Paused" is kept, because a frozen number is otherwise indistinguishable from a running one.
+/// At accessibility sizes the movement and set it follows are read aloud. "Paused" remains visible
+/// to distinguish a frozen countdown.
 public struct RestBarView: View {
   private let state: RestTimerState
   private let metadata: RestMetadata?
@@ -80,11 +77,8 @@ public struct RestBarView: View {
 
   private var hasChooser: Bool { onChooseNextRest != nil && !restChoices.isEmpty }
 
-  /// Whether the bar is the countdown and the controls and nothing else. See the type's note.
+  /// Whether the bar uses its compact accessibility layout.
   private var isCompact: Bool { dynamicTypeSize.isAccessibilitySize }
-
-  /// The next-rest row and its drag are offered where there is room for them.
-  private var offersChooser: Bool { hasChooser && !isCompact }
 
   public var body: some View {
     panel
@@ -98,18 +92,27 @@ public struct RestBarView: View {
       VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: Tokens.Spacing.regular) {
-            status
+            statusRow
             Spacer(minLength: Tokens.Spacing.snug)
             controls
               .fixedSize()
           }
           VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            status
+            statusRow
             controls
           }
         }
-        if offersChooser {
-          chooser
+        if hasChooser && !isCompact {
+          VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+            nextRestButton
+            if isChoosing {
+              HStack(spacing: Tokens.Spacing.snug) {
+                chooserChips
+                Spacer(minLength: 0)
+              }
+              .hardsetArrival()
+            }
+          }
         }
       }
       // The panel spans the width whatever it holds. Without a key face to expand, its content
@@ -124,60 +127,71 @@ public struct RestBarView: View {
       // controls unreachable.
       .accessibilityElement(children: .contain)
       .gesture(chooserDrag)
+      .sheet(isPresented: Binding(
+        get: { isCompact && hasChooser && isChoosing },
+        set: { isChoosing = $0 }
+      )) { accessibilityChooser }
       .sensoryFeedback(Tokens.Haptic.selection, trigger: chosenCount)
     }
   }
 
   // MARK: - Next rest
 
-  /// The chooser's two parts: a row that says what the next rest is and opens the choices, and the
-  /// choices themselves. They arrive with an insertion-only opacity reveal and no animated layout,
-  /// so the bar does not slide the set rows above it.
-  @ViewBuilder private var chooser: some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
-      Button {
-        isChoosing.toggle()
-      } label: {
-        HStack(spacing: Tokens.Spacing.snug) {
-          Text(nextRest.map { "Next rest \($0.clockString)" } ?? "Next rest")
-            .hardsetText(.caption)
-          Image(systemName: isChoosing ? "chevron.down" : "chevron.up")
-            .font(Tokens.Text.caption.weight(.semibold))
-            .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, minHeight: Tokens.minimumTapTarget, alignment: .leading)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(HardsetPressStyle())
-      .foregroundStyle(Tokens.Color.chalkDim)
-      .accessibilityLabel(
-        nextRest.map { "Next rest, \(ExerciseSectionView.spoken($0))" } ?? "Choose the next rest")
-      .accessibilityHint(isChoosing ? "Hides the lengths" : "Shows the lengths to choose from")
-
-      if isChoosing {
-        // At accessibility sizes four labels cannot share one line without truncating, so the
-        // choices take a two-column grid and each keeps its whole word.
-        Group {
-          if dynamicTypeSize.isAccessibilitySize {
-            LazyVGrid(
-              columns: [
-                GridItem(.flexible(), spacing: Tokens.Spacing.snug),
-                GridItem(.flexible(), spacing: Tokens.Spacing.snug),
-              ],
-              spacing: Tokens.Spacing.snug
-            ) {
-              chooserChips
-            }
-          } else {
-            HStack(spacing: Tokens.Spacing.snug) {
-              chooserChips
-              Spacer(minLength: 0)
+  private var nextRestButton: some View {
+    let inlineChevron = isChoosing ? "chevron.down" : "chevron.up"
+    return Button {
+      isChoosing.toggle()
+    } label: {
+      HStack(spacing: Tokens.Spacing.snug) {
+        if isCompact {
+          VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+            Text("Next rest")
+            if let nextRest {
+              Text(nextRest.clockString)
+                .fixedSize()
             }
           }
+          .hardsetText(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text(nextRest.map { "Next rest \($0.clockString)" } ?? "Next rest")
+            .hardsetText(.caption)
         }
-        .hardsetArrival()
+        Image(systemName: isCompact ? "chevron.right" : inlineChevron)
+          .font(Tokens.Text.caption.weight(.semibold))
+          .accessibilityHidden(true)
       }
+      .frame(
+        minWidth: Tokens.minimumTapTarget, maxWidth: .infinity,
+        minHeight: Tokens.minimumTapTarget, alignment: .leading)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(HardsetPressStyle())
+    .foregroundStyle(Tokens.Color.chalkDim)
+    .accessibilityLabel(
+      nextRest.map { "Next rest, \(ExerciseSectionView.spoken($0))" } ?? "Choose the next rest")
+    .accessibilityHint(
+      !isCompact && isChoosing ? "Hides the lengths" : "Shows the lengths to choose from")
+  }
+
+  private var accessibilityChooser: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+        Text("Next rest")
+          .hardsetText(.title)
+          .foregroundStyle(Tokens.Color.chalk)
+          .accessibilityAddTraits(.isHeader)
+        chooserChips
+        Button("Cancel") { isChoosing = false }
+          .hardsetText(.label)
+          .foregroundStyle(Tokens.Color.chalk)
+          .buttonStyle(InlineControlStyle(alignment: .center, fullWidth: true))
+      }
+      .padding(Tokens.Spacing.loose)
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .background(Tokens.Color.canvas)
+    .hardsetSheet()
   }
 
   /// The lengths on offer, as figures in a row. The next rest's length is `chalk` with a rule
@@ -209,7 +223,7 @@ public struct RestBarView: View {
       .buttonStyle(
         InlineControlStyle(
           minHeight: Tokens.minimumTapTarget, alignment: .center,
-          fullWidth: dynamicTypeSize.isAccessibilitySize)
+          fullWidth: isCompact)
       )
       .accessibilityAddTraits(isSelected ? [.isSelected] : [])
       .accessibilityLabel(ExerciseSectionView.spoken(duration))
@@ -220,12 +234,23 @@ public struct RestBarView: View {
   /// control for anyone who does not drag.
   private var chooserDrag: some Gesture {
     DragGesture(minimumDistance: 16).onEnded { value in
-      guard offersChooser else { return }
+      guard hasChooser && !isCompact else { return }
       if value.translation.height < -24 {
         isChoosing = true
       } else if value.translation.height > 24 {
         isChoosing = false
       }
+    }
+  }
+
+  @ViewBuilder private var statusRow: some View {
+    if isCompact && hasChooser {
+      HStack(spacing: Tokens.Spacing.regular) {
+        status
+        nextRestButton
+      }
+    } else {
+      status
     }
   }
 

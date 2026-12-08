@@ -1492,6 +1492,7 @@ final class AppScreensUITests: XCTestCase {
       return
     }
     capture(app, "74-rest-issue-compact-ax")
+    checkNextRestAtAccessibilitySize(app)
     compact.tap()
     guard app.navigationBars["Rest timer"].waitForExistence(timeout: 10) else {
       XCTFail("Rest: the compact issue control did not open the 'Rest timer' details sheet")
@@ -1501,6 +1502,30 @@ final class AppScreensUITests: XCTestCase {
     audit(app, screen: "rest issue details (accessibility size)")
     tapDone(app, in: "Rest timer")
     XCTAssertTrue(waitUntilGone(app.navigationBars["Rest timer"]), "Done closes the rest details")
+  }
+
+  @MainActor
+  private func checkNextRestAtAccessibilitySize(_ app: XCUIApplication) {
+    let nextRest = app.buttons["Next rest, 2 minutes"]
+    guard nextRest.waitForExistence(timeout: 5) else {
+      XCTFail("Rest: the next-rest button must be available at accessibility sizes")
+      return
+    }
+    XCTAssertGreaterThanOrEqual(nextRest.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(nextRest.frame.height, 44)
+    nextRest.tap()
+
+    let oneMinute = app.buttons["1 minute"]
+    guard oneMinute.waitForExistence(timeout: 5) else {
+      XCTFail("Rest: the accessible next-rest button did not open the lengths")
+      return
+    }
+    XCTAssertGreaterThanOrEqual(oneMinute.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(oneMinute.frame.height, 44)
+    oneMinute.tap()
+    XCTAssertTrue(
+      app.buttons["Next rest, 1 minute"].waitForExistence(timeout: 5),
+      "Choosing 1 minute must update the control at an accessibility size")
   }
 
   // MARK: - Coverage wave 2
