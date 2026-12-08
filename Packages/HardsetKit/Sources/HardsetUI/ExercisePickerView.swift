@@ -27,7 +27,7 @@ public struct ExercisePickerView: View {
   private let entries: [CatalogEntry]
   private let recent: [CatalogEntry]
   private let errorMessage: String?
-  private let errorEvent: Int
+  private let errorEvent: Int?
   private let onCancel: (() -> Void)?
   private let onCreate: ((String) -> Void)?
   private let onSelect: (CatalogEntry) -> Void
@@ -47,10 +47,11 @@ public struct ExercisePickerView: View {
   ///     under the search field at ordinary sizes, and as the first thing in the scrolling
   ///     content at accessibility sizes; while it is set, an empty list is not described as empty.
   ///     It is also spoken to VoiceOver as it appears.
-  ///   - errorEvent: Changes on every failure `errorMessage` describes, including a retry that
-  ///     fails with the same words. The message alone cannot signal that, because a repeated
-  ///     failure leaves it unchanged and VoiceOver would stay silent the second time. Callers that
-  ///     cannot tell failures apart leave it at zero and are announced when the message changes.
+  ///   - errorEvent: With `nil`, the message is spoken whenever it appears or changes. With a
+  ///     count, the host says which failures are spoken here: the message is spoken each time the
+  ///     count changes, including a retry that fails with the same words, and not when the words
+  ///     change alone. A host that already speaks some failures itself, as the live session does for
+  ///     the ones its coordinator records, leaves those out of the count so nothing is said twice.
   ///   - onCancel: Closes the picker without choosing. When set, the picker draws "Cancel" in the
   ///     toolbar's cancellation position, so the caller should not draw its own.
   ///   - onCreate: Starts adding a movement with the typed, trimmed name. The caller asks which body
@@ -63,7 +64,7 @@ public struct ExercisePickerView: View {
     entries: [CatalogEntry],
     recent: [CatalogEntry] = [],
     errorMessage: String? = nil,
-    errorEvent: Int = 0,
+    errorEvent: Int? = nil,
     onCancel: (() -> Void)? = nil,
     onCreate: ((String) -> Void)? = nil,
     initialCategory: MuscleFilterCategory? = nil,
@@ -134,8 +135,11 @@ public struct ExercisePickerView: View {
     // A failure appears beside the search field, away from where VoiceOver's focus is, so it is
     // spoken as it arrives. Keyed on the failure as an event as well as its words, so a retry that
     // fails with the same message is spoken again.
-    .onChange(of: PickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { _, signal in
-      guard let message = signal.message else { return }
+    .onChange(of: PickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { old, new in
+      guard let message = new.message else { return }
+      // With a count supplied the host decides which failures are spoken here, so the words
+      // changing alone is not one of them.
+      if new.event != nil, old.event == new.event { return }
       AccessibilityNotification.Announcement(message).post()
     }
   }
@@ -766,9 +770,9 @@ private struct PickerResultsKey: Hashable {
   let hasError: Bool
 }
 
-/// What the picker's error announcement watches: the words, and the count of failures behind them,
-/// so a failure that repeats the previous words is still a change.
+/// What the picker's error announcement watches: the words, and the host's count of the failures to
+/// speak, so a failure that repeats the previous words is still a change.
 private struct PickerErrorSignal: Equatable {
   let message: String?
-  let event: Int
+  let event: Int?
 }

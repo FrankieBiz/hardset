@@ -67,9 +67,11 @@ public struct LiveSessionScreen: View {
   /// Counts failed commands. The session's error haptic and announcement follow this rather than
   /// the message, because a retry that fails the same way leaves the message unchanged.
   @State private var failedCommands = 0
-  /// Counts failures the picker sheets show after a tap of the lifter's: a movement not added, a
-  /// machine not changed or removed, a gym not set. The sheets announce a failure when its words or
-  /// this count change, so a retry that fails with the same words is spoken again.
+  /// Counts the picker-sheet failures the sheets themselves speak to VoiceOver, so a retry that
+  /// fails with the same words is spoken again. A failure the coordinator recorded (a movement not
+  /// added, a machine not changed, a gym not set) is not counted: `SessionView` already announces
+  /// it, with the same words, on `failedCommands`, and the sheet only shows it. What is counted is
+  /// what nothing else speaks: a read that failed and a machine that could not be removed.
   @State private var sheetFailures = 0
   @State private var pickerQuery = ""
   @State private var pickerEntries: [CatalogEntry] = []
@@ -521,6 +523,16 @@ public struct LiveSessionScreen: View {
     return succeeded
   }
 
+  /// Has the open picker speak a failure, unless the session already does. A failure the coordinator
+  /// recorded reaches VoiceOver through `SessionView`, which announces `errorMessage` and plays the
+  /// error haptic on every failed command, and the sheet shows the same words; speaking them from the
+  /// sheet as well was one failure heard twice. The count only advances when the session has nothing
+  /// to say. Every coordinator failure leaves an error, so today that never happens; it is here so a
+  /// failure the session somehow stayed silent about is spoken by the sheet and not by nobody.
+  private func speakInSheetUnlessSessionDoes() {
+    if errorMessage == nil { sheetFailures += 1 }
+  }
+
   // MARK: - Logging
 
   /// The record card stays dismissed for the records the lifter dismissed. A later set that earns
@@ -546,7 +558,7 @@ public struct LiveSessionScreen: View {
       // The picker stays open with the reason, rather than closing as if the movement had been
       // added and leaving the explanation somewhere behind it.
       pickerError = failureMessage(for: .addMovement)
-      sheetFailures += 1
+      speakInSheetUnlessSessionDoes()
     }
   }
 
@@ -594,7 +606,10 @@ public struct LiveSessionScreen: View {
       // An unreadable catalogue is not worth blocking a workout over, and it is not an empty
       // one either: the lists are left as they were and the picker says what happened. The
       // lifter can still log what is already on the plan.
-      pickerError = "Your movements could not be read. Close this and try again."
+      let message = "Your movements could not be read. Close this and try again."
+      // Spoken once while it stands: the next search that fails the same way is not news.
+      if pickerError != message { sheetFailures += 1 }
+      pickerError = message
     }
   }
 
@@ -622,7 +637,9 @@ public struct LiveSessionScreen: View {
       // than presenting an empty one as the lifter's machines.
       machineOptions = ([], [])
       machineLoadFailed = true
-      machineError = "This gym’s machines could not be read. You can still log without one."
+      let message = "This gym’s machines could not be read. You can still log without one."
+      if machineError != message { sheetFailures += 1 }
+      machineError = message
     }
   }
 
@@ -652,7 +669,7 @@ public struct LiveSessionScreen: View {
       return true
     }
     machineError = failureMessage(for: .changeMachine)
-    sheetFailures += 1
+    speakInSheetUnlessSessionDoes()
     return false
   }
 
@@ -701,7 +718,9 @@ public struct LiveSessionScreen: View {
     do {
       gymOptions = try gyms.gyms().map { GymOption(id: $0.id, name: $0.name) }
     } catch {
-      gymError = "Your gyms could not be read. Close this and try again."
+      let message = "Your gyms could not be read. Close this and try again."
+      if gymError != message { sheetFailures += 1 }
+      gymError = message
     }
   }
 
@@ -716,7 +735,7 @@ public struct LiveSessionScreen: View {
       presented = nil
     } else {
       gymError = failureMessage(for: .setGym)
-      sheetFailures += 1
+      speakInSheetUnlessSessionDoes()
     }
   }
 
