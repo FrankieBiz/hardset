@@ -18,6 +18,9 @@ struct SetupPage: View {
   let onStart: () -> Void
 
   @FocusState private var isNameFocused: Bool
+  /// Counts the times "Start logging" did not close Setup. `model.setupError` keeps the same words
+  /// when a retry fails the same way, so it cannot tell VoiceOver a second failure happened.
+  @State private var failedStarts = 0
 
   var body: some View {
     ScrollView {
@@ -41,7 +44,7 @@ struct SetupPage: View {
     .safeAreaInset(edge: .bottom) {
       Button("Start logging") {
         isNameFocused = false
-        if model.completeSetup() { onStart() }
+        if model.completeSetup() { onStart() } else { failedStarts += 1 }
       }
       .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
       .padding(.horizontal, Tokens.Spacing.loose)
@@ -49,6 +52,14 @@ struct SetupPage: View {
       .background(Tokens.Color.canvas)
     }
     .task { model.loadSetup() }
+    // The reason is drawn at the end of the page, away from the button and from where VoiceOver's
+    // focus is, and the page staying up is the only other sign that saving failed, so it is spoken.
+    // Watches the failed starts as well as the words: a retry that fails the same way leaves the
+    // words as they were.
+    .onChange(of: SetupErrorSignal(message: model.setupError, failedStarts: failedStarts)) { _, signal in
+      guard let message = signal.message, !message.isEmpty else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
   }
 
   // MARK: - Units
@@ -107,4 +118,10 @@ struct SetupPage: View {
     .hardsetEntryField(isFocused: isNameFocused)
     .onTapGesture { isNameFocused = true }
   }
+}
+
+/// What Setup's failure announcement watches: the words, and the count of failed starts behind them.
+private struct SetupErrorSignal: Equatable {
+  let message: String?
+  let failedStarts: Int
 }

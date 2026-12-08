@@ -106,6 +106,9 @@ public struct HardsetRootView: View {
   /// What failed to start, and which control asked. The banner names it at the top of the screen,
   /// where a tap on a card further down cannot put the failure below the fold.
   @State private var startFailure: StartFailure?
+  /// Counts failed starts. `startFailure` holds the same value across a retry that fails again, so
+  /// it cannot tell VoiceOver a second failure happened; this changes on every one.
+  @State private var startFailureEvents = 0
   @State private var isChoosingGym = false
   @State private var isAddingGym = false
   @State private var isShowingSettings = false
@@ -117,6 +120,8 @@ public struct HardsetRootView: View {
   /// up, and why it could not be read when it could not.
   @State private var volumeWorking: WorkedFromPresentation?
   @State private var volumeWorkingError: String?
+  /// Counts failed reads of that working, for the reason `startFailureEvents` gives.
+  @State private var volumeWorkingFailures = 0
   /// The newest finished workout, for the start screen. `nil` when there is none, and then the
   /// start screen shows nothing in its place rather than a placeholder that implies a history.
   @State private var lastWorkoutSnapshot = SnapshotLoader<[SessionSummary]>()
@@ -147,6 +152,9 @@ public struct HardsetRootView: View {
   /// Why the last gym write failed, in the user's words. A `try?` here hid a real failure behind a
   /// button that appeared to do nothing, which is precisely what this app is not allowed to do.
   @State private var gymError: String?
+  /// Counts the failures `gymError` is raised for, wherever they are raised, so the gym picker speaks
+  /// each one, a repeat of the same words included, and never the words of one it was not told of.
+  @State private var gymFailures = 0
   /// Why the gym just named could not be saved. Shown inside the name sheet, which stays up so the
   /// typed name is still there for the retry; the picker's banner would be hidden behind it.
   @State private var addGymError: String?
@@ -156,6 +164,10 @@ public struct HardsetRootView: View {
   /// Set when a finished workout should be considered for the one-per-version review prompt, and
   /// consumed once no session or sheet is in front of the lifter.
   @State private var reviewCheckPending = false
+  /// Counts the times the review check was held back by a sheet the root did not attach. Each one
+  /// starts the wait for that sheet to close (`retryReviewWhenNothingIsPresented`), because the root
+  /// is not told when a screen below it dismisses a sheet of its own.
+  @State private var reviewDeferrals = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -230,11 +242,7 @@ public struct HardsetRootView: View {
               await refreshLastWorkout()
               await refreshSavedWorkouts()
             }
-            do {
-              try model.refreshGyms()
-            } catch {
-              gymError = "Your gyms could not be re-read. Close and reopen the list to try again."
-            }
+            rereadGyms()
           }
         ) { isShowingSettings = false }
           .hardsetSheet()
@@ -245,6 +253,19 @@ public struct HardsetRootView: View {
         // gone, so it never lands on top of something the lifter is reading.
         if !isPresenting { requestReviewIfPossible() }
       }
+      // The sheets this view attached tell it when they close, through `isPresentingSheet`. A sheet
+      // a screen below it presented, History's or Settings' own, does not, so a check held back by
+      // one is retried until the window shows nothing presented, and then goes through the same
+      // guards and the same policy as any other.
+      .task(id: reviewDeferrals) {
+        guard reviewDeferrals > 0 else { return }
+        await retryReviewWhenNothingIsPresented()
+      }
+      // A failed start, or a failed read of the volume's working, is drawn on the start screen, away
+      // from where VoiceOver's focus is, and nothing else says it happened. Keyed on the count of
+      // failures, so a retry that fails with the same words is spoken again.
+      .onChange(of: startFailureEvents) { _, _ in announce(startFailure?.message) }
+      .onChange(of: volumeWorkingFailures) { _, _ in announce(volumeWorkingError) }
       .onChange(of: scenePhase) { _, phase in
         guard phase == .active, !Calendar.current.isDate(today, inSameDayAs: .now) else { return }
         today = .now
@@ -377,6 +398,7 @@ public struct HardsetRootView: View {
       // let its dismissal, or the next finish, try again.
       guard !isPresentingSheet, coordinator == nil else {
         reviewCheckPending = true
+        reviewDeferrals += 1
         return
       }
       switch reviewPrompt.requestIfAppropriate(
@@ -386,12 +408,39 @@ public struct HardsetRootView: View {
       ) {
       case .deferredByPresentation:
         // A screen below the root opened its own sheet after the guard above. Nothing was asked,
-        // so keep the check for the next finish rather than losing it.
+        // so keep the check, and wait for that sheet to close, rather than losing it.
         reviewCheckPending = true
+        reviewDeferrals += 1
       case .asked, .declined:
         break
       }
     }
+  }
+
+  /// How often a held-back review check looks for the sheet in front of it to have closed.
+  private static let reviewRetryInterval = Duration.seconds(1)
+
+  /// Retries a held-back review check once nothing is presented: not a sheet this view attached, and
+  /// not one a screen below it presented, which the window shows and the root's own flags do not.
+  ///
+  /// It only decides when to ask again. The ask itself is `requestReviewIfPossible`, so a session
+  /// that has since opened, a sheet that has just come back and the policy's own rules (the third
+  /// finished workout, once per version) are all checked there exactly as for a first attempt. The
+  /// wait ends when the check is no longer pending, and with the view.
+  private func retryReviewWhenNothingIsPresented() async {
+    while reviewCheckPending {
+      do { try await Task.sleep(for: Self.reviewRetryInterval) } catch { return }
+      guard reviewCheckPending else { return }
+      guard !isPresentingSheet, !ReviewPromptRequester.isPresentingSheetOnScreen() else { continue }
+      requestReviewIfPossible()
+      return
+    }
+  }
+
+  /// Speaks a failure that is drawn where VoiceOver's focus is not.
+  private func announce(_ message: String?) {
+    guard let message, !message.isEmpty else { return }
+    AccessibilityNotification.Announcement(message).post()
   }
 
   /// Loads the root, then what the start screen shows from it. Shared by the first appearance and
@@ -856,6 +905,7 @@ public struct HardsetRootView: View {
         volumeWorking = WorkedFromPresentation(working.account(title: heading, format: format))
       } catch {
         volumeWorkingError = "Could not read this workout's sets. Your logged sets are safe."
+        volumeWorkingFailures += 1
       }
     }
   }
@@ -980,6 +1030,8 @@ public struct HardsetRootView: View {
         gyms: model.gymOptions.map { GymOption(id: $0.id, name: $0.name) },
         selected: model.selectedGym,
         errorMessage: gymError,
+        errorEvent: gymFailures,
+        spokenError: gymError,
         onSelect: { id in
           chooseGym(id)
           isChoosingGym = false
@@ -987,6 +1039,11 @@ public struct HardsetRootView: View {
         onAddGym: { isAddingGym = true }
       )
       .hardsetNavigationTitle("Choose a gym")
+      // Opening the list reads the gyms again. The failure's own words say to close and reopen the
+      // list to try again, so reopening has to be the retry; and a failure raised while the list
+      // was closed, from Settings, is then either confirmed here or cleared, never kept to be
+      // shown and spoken after the gyms have been read fine.
+      .task { rereadGyms() }
       // Tapping a row is the choice, so this button only closes: "Cancel", in the cancellation
       // slot, as in the workout's own gym picker and every other picker.
       .toolbar {
@@ -1022,6 +1079,26 @@ public struct HardsetRootView: View {
   /// read `@State` written by a `TextField` inside an `.alert` received an empty string every
   /// time, so no gym was ever created even though the field visibly held text.
   ///
+  /// What the gym list says when the gyms could not be read again. It tells the lifter to close and
+  /// reopen the list, which `gymSheet` makes the retry.
+  private static let gymsUnreadable =
+    "Your gyms could not be re-read. Close and reopen the list to try again."
+
+  /// Reads the gyms again for the picker, and says what happened. A read that works clears
+  /// `gymError`: whatever an earlier read raised, from Settings or from opening the list, is no
+  /// longer the case, and left standing it would be shown and spoken as if it were. A read that
+  /// fails raises it and counts it, so the picker speaks it if it is up and speaks what is waiting
+  /// for it when it opens.
+  private func rereadGyms() {
+    do {
+      try model.refreshGyms()
+      gymError = nil
+    } catch {
+      gymError = Self.gymsUnreadable
+      gymFailures += 1
+    }
+  }
+
   /// The name sheet closes only once the gym exists. When the write fails it stays up with the
   /// reason inside it, so the name the lifter typed is still there to try again.
   private func addGym(named name: String) {
@@ -1043,6 +1120,7 @@ public struct HardsetRootView: View {
     } catch {
       // The write succeeded; a failed follow-up read must not claim it did not.
       gymError = "The gym was saved, but its list could not be read."
+      gymFailures += 1
     }
   }
 
@@ -1087,6 +1165,7 @@ public struct HardsetRootView: View {
       pendingGymPick = ""
     } catch {
       startFailure = .savedWorkout(id, template.name)
+      startFailureEvents += 1
     }
   }
 
@@ -1097,6 +1176,7 @@ public struct HardsetRootView: View {
       pendingGymPick = ""
     } catch {
       startFailure = .repeatLast
+      startFailureEvents += 1
     }
   }
 
@@ -1132,6 +1212,7 @@ public struct HardsetRootView: View {
       pendingGymPick = ""
     } catch {
       startFailure = .empty
+      startFailureEvents += 1
     }
   }
 

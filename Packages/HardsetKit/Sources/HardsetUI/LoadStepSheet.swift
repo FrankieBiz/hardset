@@ -11,6 +11,9 @@ public struct LoadStepSheet: View {
   private let onCancel: () -> Void
   @State private var buffer: NumericEntryBuffer
   @State private var failed = false
+  /// Counts rejected saves. `failed` stays true across a retry that fails again, so the notice
+  /// alone cannot tell VoiceOver a second failure happened; this changes on every one.
+  @State private var failedSaves = 0
 
   public init(machineName: String, incrementKg: Double?, unit: WeightUnit,
     onSave: @escaping (Double?) -> Bool, onCancel: @escaping () -> Void) {
@@ -41,7 +44,7 @@ public struct LoadStepSheet: View {
           Text("Enter the smallest load change this machine actually permits in \(unit.abbreviation). Leave it empty if unknown. This controls inline adjustments and future record comparisons; saved loads stay unchanged.")
             .font(Tokens.Text.provenance).foregroundStyle(Tokens.Color.chalkDim)
           if failed {
-            Text("The load step could not be saved. Try again. No draft or saved load was changed.")
+            Text(Self.failureMessage)
               .font(Tokens.Text.provenance).foregroundStyle(Tokens.Color.plateRed)
           }
           // One commit action: the pad's own footer is the explicit Save. A second "Save" button
@@ -60,10 +63,20 @@ public struct LoadStepSheet: View {
     }
     // A step typed but not yet saved survives a brushed swipe; Cancel is the explicit way out.
     .interactiveDismissDisabled(buffer.text != seedText)
+    // The sheet staying up is the only other sign a save failed, and the notice appears beside the
+    // pad and not where VoiceOver's focus is, so it is spoken, as `NameEntrySheet` does for a name.
+    // Keyed on the count of failures, so a retry that fails the same way is spoken again.
+    .onChange(of: failedSaves) { _, _ in
+      AccessibilityNotification.Announcement(Self.failureMessage).post()
+    }
   }
+  private static let failureMessage =
+    "The load step could not be saved. Try again. No draft or saved load was changed."
   private func save() {
     guard valid else { return }
-    failed = !onSave(buffer.text == seedText ? originalIncrementKg : buffer.value.map(unit.toKilograms))
+    let saved = onSave(buffer.text == seedText ? originalIncrementKg : buffer.value.map(unit.toKilograms))
+    failed = !saved
+    if !saved { failedSaves += 1 }
   }
 }
 

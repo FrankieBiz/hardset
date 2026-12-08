@@ -151,8 +151,15 @@ public struct WorkoutEditorScreen: View {
       }
     }
     .hardsetSheet()
-    // Searching hits the database, so it happens here and the picker stays free of storage.
-    .task(id: pickerQuery) { refreshPicker() }
+    // Searching hits the database, so it happens here and the picker stays free of storage. A typed
+    // query waits for a pause, and the next letter cancels the wait, so a word is searched once and
+    // not once per letter; an empty one (opening the picker, clearing the field) is answered at once.
+    .task(id: pickerQuery) {
+      if !pickerQuery.isEmpty {
+        do { try await Task.sleep(for: ExercisePickerView.searchDebounce) } catch { return }
+      }
+      refreshPicker()
+    }
   }
 
   private func refreshPicker() {
