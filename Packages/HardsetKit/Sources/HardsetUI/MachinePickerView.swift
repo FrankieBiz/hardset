@@ -37,6 +37,7 @@ public struct MachinePickerView: View {
   private let unit: WeightUnit
   private let errorMessage: String?
   private let errorEvent: Int?
+  private let spokenError: String?
   private let isLoading: Bool
   private let onSelect: (MachineID?) -> Void
   private let onEditIncrement: ((MachineID) -> Void)?
@@ -53,11 +54,14 @@ public struct MachinePickerView: View {
   ///     "Not recorded" stays selectable under it, so a failure never blocks logging. It is also
   ///     spoken to VoiceOver as it appears, because the banner lands beside the choices and not
   ///     where focus is.
-  ///   - errorEvent: With `nil`, the message is spoken whenever it appears or changes. With a
-  ///     count, the host says which failures are spoken here: the message is spoken each time the
-  ///     count changes, including a retry that fails with the same words, and not when the words
-  ///     change alone. A host that already speaks some failures itself, as the live session does for
-  ///     the ones its coordinator records, leaves those out of the count so nothing is said twice.
+  ///   - errorEvent: With `nil`, the picker speaks the message whenever it changes, and speaks one
+  ///     already showing when it first appears. With a count, the host chooses what is spoken: the
+  ///     picker speaks `spokenError` each time the count changes, a retry that fails with the same
+  ///     words included, and says nothing when the message changes alone. A failure the host speaks
+  ///     itself, as the live session does for the ones its coordinator records, is then never said
+  ///     twice. `PickerFailures` keeps that routing for the live session.
+  ///   - spokenError: With a count, the words to speak for it, which may be only part of what the
+  ///     banner shows. Nothing is spoken for a count while this is `nil`.
   ///   - isLoading: A read is in flight. With no machines yet, a loading line is drawn in place of
   ///     "No machines to show for this gym.", which would be untrue before the read has finished.
   ///     Machines already on screen stay while a refresh runs.
@@ -72,6 +76,7 @@ public struct MachinePickerView: View {
     unit: WeightUnit = .kilograms,
     errorMessage: String? = nil,
     errorEvent: Int? = nil,
+    spokenError: String? = nil,
     isLoading: Bool = false,
     onSelect: @escaping (MachineID?) -> Void,
     onAddMachine: (() -> Void)? = nil,
@@ -85,6 +90,7 @@ public struct MachinePickerView: View {
     self.unit = unit
     self.errorMessage = errorMessage
     self.errorEvent = errorEvent
+    self.spokenError = spokenError
     self.isLoading = isLoading
     self.onSelect = onSelect
     self.onEditIncrement = onEditIncrement
@@ -179,16 +185,9 @@ public struct MachinePickerView: View {
     }
     .background(Tokens.Color.canvas)
     .pickerCancelAction(onCancel)
-    // The banner appears away from where VoiceOver's focus is, and a failed tap is otherwise
-    // silent, so the words are spoken as they arrive. Keyed on the failure as an event as well as
-    // its words, so a retry that fails with the same message is spoken again.
-    .onChange(of: MachinePickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { old, new in
-      guard let message = new.message else { return }
-      // With a count supplied the host decides which failures are spoken here, so the words
-      // changing alone is not one of them.
-      if new.event != nil, old.event == new.event { return }
-      AccessibilityNotification.Announcement(message).post()
-    }
+    // A failure lands beside the choices, away from where VoiceOver's focus is, so it is spoken
+    // (see `speaksPickerError`), as it arrives and, if one is already showing, when the picker does.
+    .speaksPickerError(banner: visibleErrorMessage, spoken: spokenError, event: errorEvent)
     // Asked once, because nothing in the app brings a removed machine back to the list. An alert, not a
     // confirmation dialog: inside a sheet a dialog is drawn as a popover with no Cancel row.
     .alert(
@@ -579,10 +578,3 @@ public struct MachinePickerView: View {
     .dynamicTypeSize(.accessibility3)
   }
 #endif
-
-/// What the machine picker's error announcement watches: the words, and the host's count of the
-/// failures to speak, so a failure that repeats the previous words is still a change.
-private struct MachinePickerErrorSignal: Equatable {
-  let message: String?
-  let event: Int?
-}

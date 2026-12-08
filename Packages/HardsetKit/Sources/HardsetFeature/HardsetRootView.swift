@@ -152,8 +152,8 @@ public struct HardsetRootView: View {
   /// Why the last gym write failed, in the user's words. A `try?` here hid a real failure behind a
   /// button that appeared to do nothing, which is precisely what this app is not allowed to do.
   @State private var gymError: String?
-  /// Counts the failures `gymError` shows after a tap, so the gym picker speaks a repeat of the same
-  /// words again.
+  /// Counts the failures `gymError` is raised for, wherever they are raised, so the gym picker speaks
+  /// each one, a repeat of the same words included, and never the words of one it was not told of.
   @State private var gymFailures = 0
   /// Why the gym just named could not be saved. Shown inside the name sheet, which stays up so the
   /// typed name is still there for the retry; the picker's banner would be hidden behind it.
@@ -246,6 +246,10 @@ public struct HardsetRootView: View {
               try model.refreshGyms()
             } catch {
               gymError = "Your gyms could not be re-read. Close and reopen the list to try again."
+              // Counted, so the gym picker speaks it if it is up. It usually is not, Settings being
+              // open, and then the picker speaks what is waiting for it when the lifter opens the
+              // list, which closing the list clears.
+              gymFailures += 1
             }
           }
         ) { isShowingSettings = false }
@@ -1035,6 +1039,7 @@ public struct HardsetRootView: View {
         selected: model.selectedGym,
         errorMessage: gymError,
         errorEvent: gymFailures,
+        spokenError: gymError,
         onSelect: { id in
           chooseGym(id)
           isChoosingGym = false

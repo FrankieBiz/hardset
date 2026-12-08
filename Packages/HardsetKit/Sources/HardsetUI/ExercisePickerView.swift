@@ -28,6 +28,7 @@ public struct ExercisePickerView: View {
   private let recent: [CatalogEntry]
   private let errorMessage: String?
   private let errorEvent: Int?
+  private let spokenError: String?
   private let onCancel: (() -> Void)?
   private let onCreate: ((String) -> Void)?
   private let onSelect: (CatalogEntry) -> Void
@@ -47,11 +48,14 @@ public struct ExercisePickerView: View {
   ///     under the search field at ordinary sizes, and as the first thing in the scrolling
   ///     content at accessibility sizes; while it is set, an empty list is not described as empty.
   ///     It is also spoken to VoiceOver as it appears.
-  ///   - errorEvent: With `nil`, the message is spoken whenever it appears or changes. With a
-  ///     count, the host says which failures are spoken here: the message is spoken each time the
-  ///     count changes, including a retry that fails with the same words, and not when the words
-  ///     change alone. A host that already speaks some failures itself, as the live session does for
-  ///     the ones its coordinator records, leaves those out of the count so nothing is said twice.
+  ///   - errorEvent: With `nil`, the picker speaks the message whenever it changes, and speaks one
+  ///     already showing when it first appears. With a count, the host chooses what is spoken: the
+  ///     picker speaks `spokenError` each time the count changes, a retry that fails with the same
+  ///     words included, and says nothing when the message changes alone. A failure the host speaks
+  ///     itself, as the live session does for the ones its coordinator records, is then never said
+  ///     twice. `PickerFailures` keeps that routing for the live session.
+  ///   - spokenError: With a count, the words to speak for it, which may be only part of what the
+  ///     banner shows. Nothing is spoken for a count while this is `nil`.
   ///   - onCancel: Closes the picker without choosing. When set, the picker draws "Cancel" in the
   ///     toolbar's cancellation position, so the caller should not draw its own.
   ///   - onCreate: Starts adding a movement with the typed, trimmed name. The caller asks which body
@@ -65,6 +69,7 @@ public struct ExercisePickerView: View {
     recent: [CatalogEntry] = [],
     errorMessage: String? = nil,
     errorEvent: Int? = nil,
+    spokenError: String? = nil,
     onCancel: (() -> Void)? = nil,
     onCreate: ((String) -> Void)? = nil,
     initialCategory: MuscleFilterCategory? = nil,
@@ -75,6 +80,7 @@ public struct ExercisePickerView: View {
     self.recent = recent
     self.errorMessage = errorMessage
     self.errorEvent = errorEvent
+    self.spokenError = spokenError
     self.onCancel = onCancel
     self.onCreate = onCreate
     self._selectedCategory = State(initialValue: initialCategory)
@@ -132,16 +138,9 @@ public struct ExercisePickerView: View {
     ) {
       await announceResults(count: shownCount)
     }
-    // A failure appears beside the search field, away from where VoiceOver's focus is, so it is
-    // spoken as it arrives. Keyed on the failure as an event as well as its words, so a retry that
-    // fails with the same message is spoken again.
-    .onChange(of: PickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { old, new in
-      guard let message = new.message else { return }
-      // With a count supplied the host decides which failures are spoken here, so the words
-      // changing alone is not one of them.
-      if new.event != nil, old.event == new.event { return }
-      AccessibilityNotification.Announcement(message).post()
-    }
+    // A failure lands beside the choices, away from where VoiceOver's focus is, so it is spoken
+    // (see `speaksPickerError`), as it arrives and, if one is already showing, when the picker does.
+    .speaksPickerError(banner: visibleErrorMessage, spoken: spokenError, event: errorEvent)
   }
 
   /// Says how many movements the search found. The rows change beneath the field, away from where
@@ -770,9 +769,68 @@ private struct PickerResultsKey: Hashable {
   let hasError: Bool
 }
 
-/// What the picker's error announcement watches: the words, and the host's count of the failures to
-/// speak, so a failure that repeats the previous words is still a change.
-private struct PickerErrorSignal: Equatable {
-  let message: String?
+extension View {
+  /// Speaks a picker's failure to VoiceOver. Shared by the exercise, machine and gym pickers, so the
+  /// three cannot drift apart. See `PickerErrorSpeech` for what is spoken and when.
+  func speaksPickerError(banner: String?, spoken: String?, event: Int?) -> some View {
+    modifier(PickerErrorSpeech(banner: banner, spoken: spoken, event: event))
+  }
+}
+
+/// Says a picker's failure aloud, because its banner lands beside the choices and not where
+/// VoiceOver's focus is, and a tap that fails is otherwise silent.
+///
+/// Two modes, chosen by the host:
+/// - **Automatic** (`event == nil`): the banner's words are spoken when they change, and spoken once
+///   when the picker first appears with a banner already showing. A screen that raises a failure
+///   before the picker is up, as Settings does for the gym list, is heard when the picker opens.
+/// - **Hosted** (`event` is a count): only `spoken` is said, and only when the count changes, so a
+///   retry that fails with the same words is said again and a banner that changes alone is not. The
+///   live session says this for the picker, because it speaks the failures its coordinator records
+///   itself and the picker must not say them a second time. A hosted picker says a failure already
+///   waiting for it when it first appears too, and the live session never has one: it clears the
+///   sheet's failures when the sheet closes.
+struct PickerErrorSpeech: ViewModifier {
+  let banner: String?
+  let spoken: String?
   let event: Int?
+
+  /// Set by any change after the picker appeared, so the wait below never speaks what a change has
+  /// already spoken, or taken away, in the meantime.
+  @State private var hasChangedSinceAppearing = false
+
+  /// How long a failure already showing waits before it is spoken, so it follows the system's own
+  /// announcement of the screen that has just opened and is not lost under it.
+  private static let settle = Duration.milliseconds(500)
+
+  private struct Signal: Equatable {
+    let words: String?
+    let event: Int?
+  }
+
+  /// What would be said for what is on screen now, if anything.
+  private var words: String? {
+    let chosen = event == nil ? banner : spoken
+    guard let chosen, !chosen.isEmpty else { return nil }
+    return chosen
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .task { await speakWhatIsAlreadyShowing() }
+      .onChange(of: Signal(words: words, event: event)) { old, new in
+        hasChangedSinceAppearing = true
+        guard let words = new.words else { return }
+        // Hosted, the host decides which failures are said, so the words changing alone is not one.
+        if new.event != nil, old.event == new.event { return }
+        AccessibilityNotification.Announcement(words).post()
+      }
+  }
+
+  private func speakWhatIsAlreadyShowing() async {
+    guard let words else { return }
+    do { try await Task.sleep(for: Self.settle) } catch { return }
+    guard !hasChangedSinceAppearing else { return }
+    AccessibilityNotification.Announcement(words).post()
+  }
 }
