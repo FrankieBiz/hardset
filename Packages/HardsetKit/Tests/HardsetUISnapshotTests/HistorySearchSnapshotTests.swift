@@ -31,13 +31,14 @@
 
     private static func list(
       rows: [HistoryRow], text: String, state: HistorySearch.State, subtitle: String? = nil,
-      canJump: Bool = true, anchored: Bool = false
+      canJump: Bool = true, anchored: Bool = false, canRetry: Bool = false
     ) -> some View {
       HistoryView(
         rows: rows, unit: .kilograms, title: "History", subtitle: subtitle,
         search: HistorySearch(
           text: .constant(text), state: state,
-          onJumpToMonth: canJump ? {} : nil, onBackToLatest: anchored ? {} : nil),
+          onJumpToMonth: canJump ? {} : nil, onBackToLatest: anchored ? {} : nil,
+          onRetry: canRetry ? {} : nil),
         onSelect: { _ in })
     }
 
@@ -69,8 +70,13 @@
       try await Snapshot.capture("history-search-searching-dark") {
         Self.list(rows: [], text: "bench", state: .searching("bench"), canJump: false)
       }
+      // With the retry the History screen always passes, so the capture shows the "Try again"
+      // action a lifter sees rather than the words alone.
       try await Snapshot.capture("history-search-failed-dark") {
-        Self.list(rows: [], text: "bench", state: .failed("bench"), canJump: false)
+        Self.list(rows: [], text: "bench", state: .failed("bench"), canJump: false, canRetry: true)
+      }
+      try await Snapshot.capture("history-search-failed-light-ax3", style: .light, typeSize: .accessibility3) {
+        Self.list(rows: [], text: "bench", state: .failed("bench"), canJump: false, canRetry: true)
       }
     }
 

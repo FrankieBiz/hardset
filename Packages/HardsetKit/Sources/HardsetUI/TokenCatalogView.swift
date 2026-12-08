@@ -325,8 +325,16 @@ private struct ButtonSection: View {
         ForEach(ButtonCatalog.variants) { variant in
           ButtonVariantRows(variant: variant)
         }
+        // Disabled is a neutral face and a `chalkDim` label rather than a fade, so each disabled
+        // sample is drawn beside the roles above to show it stays legible and still reads apart.
         Button("Primary disabled") {}
           .buttonStyle(HardsetButtonStyle(.primary))
+          .disabled(true)
+        Button("Secondary disabled") {}
+          .buttonStyle(HardsetButtonStyle(.secondary))
+          .disabled(true)
+        Button("Quiet disabled") {}
+          .buttonStyle(HardsetButtonStyle(.quiet))
           .disabled(true)
         SecondaryInCard()
         KeyRows()

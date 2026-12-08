@@ -12,9 +12,14 @@ import SwiftUI
 /// It is also the brand. An app whose claim is calibrated honesty has to be willing to show the
 /// limits of its own numbers on the same screen as the numbers.
 ///
-/// Laid out as a document rather than a form: the certainty first, because it is the answer to
-/// "how far can I trust this", then the method, then its limits, then the source in a raised card
-/// set apart from the prose it supports.
+/// Laid out as a document rather than a form, and read top down in the order a lifter asks: what
+/// the rule is, how far to trust it, where it stops applying, and where it comes from. The method's
+/// first sentence, which states the rule itself ("1.0 set to each muscle labelled direct, 0.5 to
+/// each labelled indirect, and 0 to each labelled stabilising"), leads in the `title` role; the rest
+/// of the method, the certainty's note and the limits follow in short paragraphs of at most two
+/// sentences each, so no section is a wall. The paragraphs are the source's own sentences in their
+/// own order, split and never reworded (`ProseChunks`), so every statement and every limit is still
+/// there. The source sits last, on a card set apart from the prose it supports.
 public struct MethodologySheet: View {
   private let source: EvidenceSource
   private let certainty: Certainty?
@@ -36,20 +41,19 @@ public struct MethodologySheet: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
+          methodSection
+
           if let certainty {
             VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+              heading("How far to trust it")
               CertaintyCapsule(level: Self.level(for: certainty), isInteractive: false)
                 .accessibilityElement(children: .combine)
               if let certaintyNote {
-                Text(certaintyNote)
-                  .font(Tokens.Text.label)
-                  .foregroundStyle(Tokens.Color.chalk)
-                  .fixedSize(horizontal: false, vertical: true)
+                paragraphs(ProseChunks.paragraphs(in: certaintyNote), color: Tokens.Color.chalk)
               }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
-
-          section("How this is calculated", source.methodology)
 
           if let validRange = source.validRange {
             // Deliberately its own section rather than a parenthetical. The limits of a number are
@@ -71,28 +75,72 @@ public struct MethodologySheet: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+            .hardsetToolbarAction()
         }
       }
     }
   }
 
-  private func section(_ heading: String, _ body: String) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
-      Text(heading)
-        .font(Tokens.Text.headline)
-        .foregroundStyle(Tokens.Color.chalk)
-        .accessibilityAddTraits(.isHeader)
-      Text(body)
-        .font(Tokens.Text.label)
+  /// The method, rule first. Its first sentence is the rule itself, so it leads in `title`, the role
+  /// of a sentence that holds figures, with tabular digits; the sentences after it are the detail
+  /// behind the rule, in `label` and `chalkDim` so they read as subordinate to it.
+  private var methodSection: some View {
+    let split = ProseChunks.leadAndRest(source.methodology)
+    return VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      heading("How this is calculated")
+      Text(split.lead)
+        .hardsetText(.title)
+        .monospacedDigit()
         .foregroundStyle(Tokens.Color.chalk)
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
+      if !split.rest.isEmpty {
+        paragraphs(split.rest, color: Tokens.Color.chalkDim)
+          .padding(.top, Tokens.Spacing.tight)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  /// The citation, set apart on a raised card. Monospaced so a DOI or PMID can be read back
-  /// character by character, and selectable so it can be copied into a search.
+  private func section(_ title: String, _ body: String) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      heading(title)
+      paragraphs(ProseChunks.paragraphs(in: body), color: Tokens.Color.chalk)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func heading(_ title: String) -> some View {
+    Text(title)
+      .font(Tokens.Text.headline)
+      .foregroundStyle(Tokens.Color.chalk)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  /// Short paragraphs with a step of space between them, each selectable so a sentence can be
+  /// copied into a search.
+  private func paragraphs(_ paragraphs: [String], color: Color) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+      ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
+        Text(paragraph)
+          .font(Tokens.Text.label)
+          .foregroundStyle(color)
+          .fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The citation, set apart on a card. Monospaced so a DOI or PMID can be read back character by
+  /// character, and selectable so it can be copied into a search. It is `provenance` rather than
+  /// `caption`: a reference is read slowly and copied out, so it is not set at footnote size.
+  ///
+  /// The card is the kit's `hardsetCard()`, `steel` on the canvas with no border, which gains its
+  /// `hairline` border under Increase Contrast where the fill step is gone. It used to draw its own
+  /// `steelRaised` face and hairline stroke; `steelRaised` is 1.04:1 on the light canvas, which is
+  /// why it needed the stroke.
   private func citationCard(_ citation: String) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       Label {
@@ -106,21 +154,14 @@ public struct MethodologySheet: View {
       .accessibilityAddTraits(.isHeader)
       Text(citation)
         .monospaced()
-        .hardsetText(.caption)
+        .hardsetText(.provenance)
         .foregroundStyle(Tokens.Color.chalkDim)
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
     }
-    .padding(Tokens.Spacing.regular)
+    .padding(Tokens.Spacing.loose)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(
-      Tokens.Color.steelRaised,
-      in: RoundedRectangle(cornerRadius: Tokens.Radius.card)
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: Tokens.Radius.card)
-        .strokeBorder(Tokens.Color.hairline, lineWidth: Tokens.Stroke.hairline)
-    )
+    .hardsetCard()
   }
 
   /// The set-counting disclosure, the one the Volume screen and Settings both open.
@@ -142,6 +183,86 @@ public struct MethodologySheet: View {
   /// mapping in the kit, so the progression chart keeps its call site.
   static func level(for certainty: Certainty) -> CertaintyLevel {
     CertaintyLevel(certainty)
+  }
+}
+
+/// Splits a disclosure's prose into sentences and short paragraphs without changing a character of
+/// any sentence.
+///
+/// The disclosures are generated in Core from the values the arithmetic uses, and each is one long
+/// paragraph, which read as a wall. The view breaks them at sentence ends, groups at most two
+/// sentences to a paragraph, and keeps the source's own order, so the words a lifter reads are the
+/// words Core wrote. A sentence ends at ".", "?" or "!" followed by a space and a capital letter,
+/// except after an abbreviation or an initial ("Pelland et al. (2025)", "J. M."), which would
+/// otherwise cut a citation in two. A line break in the source is always a paragraph break.
+nonisolated enum ProseChunks {
+  /// The words that end in a full stop without ending a sentence.
+  private static let abbreviations: Set<String> = [
+    "al", "e.g", "i.e", "vs", "cf", "etc", "approx", "fig", "no", "dr", "st", "jr", "sr",
+  ]
+
+  /// The source's sentences in order. Joined with single spaces they give back each line of the
+  /// source, with its runs of whitespace collapsed.
+  static func sentences(in text: String) -> [String] {
+    text
+      .split(whereSeparator: \.isNewline)
+      .flatMap { sentences(inLine: String($0)) }
+  }
+
+  /// At most `perParagraph` sentences to a paragraph, never joining across a line break.
+  static func paragraphs(in text: String, perParagraph: Int = 2) -> [String] {
+    let size = max(1, perParagraph)
+    return text
+      .split(whereSeparator: \.isNewline)
+      .flatMap { line -> [String] in
+        let found = sentences(inLine: String(line))
+        return stride(from: 0, to: found.count, by: size).map {
+          found[$0..<min($0 + size, found.count)].joined(separator: " ")
+        }
+      }
+  }
+
+  /// The first sentence, which in every methodology states the rule, and the rest in paragraphs.
+  static func leadAndRest(_ text: String, perParagraph: Int = 2)
+    -> (lead: String, rest: [String])
+  {
+    let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+    guard let first = lines.first else { return ("", []) }
+    let found = sentences(inLine: first)
+    guard let lead = found.first else { return ("", []) }
+    let remainder = ([found.dropFirst().joined(separator: " ")] + lines.dropFirst())
+      .filter { !$0.isEmpty }
+      .joined(separator: "\n")
+    return (lead, paragraphs(in: remainder, perParagraph: perParagraph))
+  }
+
+  private static func sentences(inLine line: String) -> [String] {
+    let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+    var found: [String] = []
+    var current: [String] = []
+    for (index, word) in words.enumerated() {
+      current.append(word)
+      let next = index + 1 < words.count ? words[index + 1] : nil
+      if let next, endsSentence(word), next.first?.isUppercase == true {
+        found.append(current.joined(separator: " "))
+        current = []
+      }
+    }
+    if !current.isEmpty { found.append(current.joined(separator: " ")) }
+    return found
+  }
+
+  /// Whether `word` closes a sentence: it ends in terminal punctuation, possibly inside a closing
+  /// bracket or quote, and is not an abbreviation or a single-letter initial.
+  private static func endsSentence(_ word: String) -> Bool {
+    let closers: Set<Character> = [")", "]", "\"", "\u{201D}", "\u{2019}", "'"]
+    var trimmed = Substring(word)
+    while let last = trimmed.last, closers.contains(last) { trimmed = trimmed.dropLast() }
+    guard let mark = trimmed.last, ".?!".contains(mark) else { return false }
+    guard mark == "." else { return true }
+    let stem = trimmed.dropLast().drop { $0 == "(" || $0 == "[" }
+    if stem.count == 1, stem.first?.isLetter == true { return false }
+    return !abbreviations.contains(stem.lowercased())
   }
 }
 

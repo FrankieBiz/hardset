@@ -61,14 +61,27 @@ struct HistorySearchBar: View {
   /// At accessibility sizes no placeholder holds the three scopes on one line, so the field says
   /// only "Search" and the scopes are a wrapping line under it; at every size they are the field's
   /// hint. The placeholder is never clipped, and nothing it says is lost.
-  private var showsScopesLine: Bool { dynamicTypeSize.isAccessibilitySize }
+  private var compactPrompt: Bool { dynamicTypeSize.isAccessibilitySize }
+
+  /// The scopes line is for before an answer: while nothing is typed, or a search is still being
+  /// read. Once the search has answered, the list says what it found ("7 workouts match “bench”"),
+  /// and a search that found nothing already names the three scopes in its own message, so at
+  /// accessibility3 the same sentence filled three large lines twice over and pushed the answer
+  /// down. A failed search is about the failure. The scopes stay the field's hint in every state.
+  private var showsScopesLine: Bool {
+    guard compactPrompt else { return false }
+    switch search.state {
+    case .idle, .searching: return true
+    case .answered, .failed: return false
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
         HardsetSearchField(
           text: search.text,
-          prompt: showsScopesLine ? HistoryCopy.searchPromptCompact : HistoryCopy.searchPrompt,
+          prompt: compactPrompt ? HistoryCopy.searchPromptCompact : HistoryCopy.searchPrompt,
           accessibilityLabel: HistoryCopy.searchLabel,
           accessibilityHint: HistoryCopy.searchScopes)
         if let onJumpToMonth = search.onJumpToMonth {

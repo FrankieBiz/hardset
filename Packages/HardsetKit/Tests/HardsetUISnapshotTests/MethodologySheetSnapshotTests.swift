@@ -18,9 +18,9 @@
   struct MethodologySheetSnapshotTests {
     private static let phone = CGSize(width: 402, height: 874)
     /// Room for the whole sheet, Source card included, when the source has a citation and a range.
-    private static let withCitation = CGSize(width: 402, height: 1200)
+    private static let withCitation = CGSize(width: 402, height: 1400)
     private static let tall = CGSize(width: 402, height: 1800)
-    private static let accessibility = CGSize(width: 402, height: 4600)
+    private static let accessibility = CGSize(width: 402, height: 5200)
 
     private static let shortMethodology =
       "A completed working set credits one set to each muscle labelled direct on the movement "

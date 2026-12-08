@@ -85,6 +85,7 @@ public struct SettingsSheet: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done", action: onDone)
+            .hardsetToolbarAction()
         }
       }
       // Attached inside this sheet's own stack, so the disclosure presents over Settings rather
@@ -189,18 +190,35 @@ public struct SettingsSheet: View {
           // development install adds that an update goes over the old app, because a free profile
           // expires and deleting the app is the natural reaction; an App Store or TestFlight
           // install has no such profile, so it is never told about one.
-          VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
-            ForEach(
-              sync.isSyncing
-                ? ["Workouts replicate to your private iCloud database while you are signed in to iCloud."]
-                : DataSafetyCopy.localOnly(developmentBuild: lifetime.isDevelopmentBuild),
-              id: \.self
-            ) { paragraph in
-              Text(paragraph)
-                .font(Tokens.Text.caption)
-                .foregroundStyle(Tokens.Color.chalkDim)
-                .fixedSize(horizontal: false, vertical: true)
+          //
+          // The headline is the consequence, "Saved on this iPhone only", and each fact under it
+          // takes a short heading of its own, so deleting, keeping a copy and updating can be found
+          // at a glance instead of read out of one block. The words are `DataSafetyCopy`'s, unchanged.
+          if sync.isSyncing {
+            Text("Workouts replicate to your private iCloud database while you are signed in to iCloud.")
+              .font(Tokens.Text.provenance)
+              .foregroundStyle(Tokens.Color.chalkDim)
+              .fixedSize(horizontal: false, vertical: true)
+          } else {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+              ForEach(
+                DataSafetyCopy.localOnly(developmentBuild: lifetime.isDevelopmentBuild),
+                id: \.self
+              ) { paragraph in
+                VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+                  if let heading = Self.localOnlyHeading(for: paragraph) {
+                    Text(heading)
+                      .hardsetText(.sectionHeader)
+                      .foregroundStyle(Tokens.Color.chalk)
+                  }
+                  Text(paragraph)
+                    .font(Tokens.Text.provenance)
+                    .foregroundStyle(Tokens.Color.chalkDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+              }
             }
+            .padding(.top, Tokens.Spacing.snug)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,6 +228,16 @@ public struct SettingsSheet: View {
       .hardsetCard()
       .accessibilityElement(children: .combine)
     }
+  }
+
+  /// The short heading over each local-only fact, matched to the fact's own words so a heading can
+  /// never sit over the wrong paragraph. A paragraph `DataSafetyCopy` adds later and this does not
+  /// know is shown without a heading rather than under a wrong one.
+  private static func localOnlyHeading(for paragraph: String) -> String? {
+    if paragraph == DataSafetyCopy.historyStaysOnThisPhone { return "If you delete Hardset" }
+    if paragraph == DataSafetyCopy.exportingKeepsIt { return "Keeping a copy" }
+    if paragraph.hasPrefix(DataSafetyCopy.updatingKeepsIt) { return "Updating" }
+    return nil
   }
 
   // MARK: - Gyms and machines

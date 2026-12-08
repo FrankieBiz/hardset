@@ -22,8 +22,8 @@
       switch section {
       case .palette: 1700
       case .surfaces: 700
-      case .type: 1100
-      case .buttons: 1320
+      case .type: 1300
+      case .buttons: 1440
       case .certainty: 500
       case .motion: 700
       }
@@ -56,7 +56,7 @@
       }
       try await Snapshot.capture(
         "tokens-buttons-dark-ax3",
-        size: CGSize(width: Self.width, height: 2300),
+        size: CGSize(width: Self.width, height: 2600),
         typeSize: .accessibility3
       ) {
         TokenCatalogView(section: .buttons)
