@@ -118,4 +118,20 @@ struct ReadCoalescerTests {
     #expect(acceptedFirst)
     #expect(acceptedSecond)
   }
+
+  @Test("Direct StoreKit evidence supersedes reads started before it")
+  func directEvidenceInvalidatesOutstandingReads() {
+    var sequence = ReadSequence()
+    let first = sequence.begin()
+    let second = sequence.begin()
+    sequence.invalidateOutstandingReads()
+    let afterDirectResult = sequence.begin()
+
+    let acceptedFirst = sequence.accept(first)
+    let acceptedSecond = sequence.accept(second)
+    let acceptedAfterDirectResult = sequence.accept(afterDirectResult)
+    #expect(!acceptedFirst)
+    #expect(!acceptedSecond)
+    #expect(acceptedAfterDirectResult)
+  }
 }

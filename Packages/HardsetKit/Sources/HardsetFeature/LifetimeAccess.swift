@@ -29,6 +29,7 @@ public final class LifetimeAccess {
   static let activeMessage = "Lifetime access is active."
   static let unverifiedMessage =
     "Your purchase could not be verified right now. Check your connection, then try again or restore purchases."
+  private static let restoreFailedMessage = "Could not restore purchases. Try again."
   static let loadFailedMessage = "Could not load the lifetime purchase. Check your connection and try again."
   static let unavailableMessage =
     "The lifetime purchase isn't available right now. Logging, history and exports stay free."
@@ -147,7 +148,11 @@ public final class LifetimeAccess {
         await refreshEntitlements(.purchase)
         await transaction.finish()
       case .success(.unverified):
-        await refreshEntitlements(.unverifiedPurchase)
+        guard !isUnlocked else { return }
+        entitlementReads.invalidateOutstandingReads()
+        entitlement.record(.unverified)
+        feedback.publish(Self.unverifiedMessage)
+        await refreshEntitlements()
       case .pending:
         guard entitlement.ownership == .notOwned else { return }
         entitlement.purchaseIsPending()
@@ -172,7 +177,7 @@ public final class LifetimeAccess {
     } catch StoreKitError.userCancelled {
       if !isUnlocked { feedback.publish(Self.message(for: entitlement.noticeAfterCancelledRestore)) }
     } catch {
-      if !isUnlocked { feedback.publish("Could not restore purchases. Try again.") }
+      if !isUnlocked { feedback.publish(Self.message(for: entitlement.noticeAfterFailedRestore)) }
     }
   }
 
@@ -180,7 +185,6 @@ public final class LifetimeAccess {
     case background
     case foreground
     case purchase
-    case unverifiedPurchase
     case restore
   }
 
@@ -216,13 +220,11 @@ public final class LifetimeAccess {
     if reason == .foreground {
       entitlement.returnedToForeground(ownership)
     } else {
-      entitlement.record(ownership)
+      entitlement.record(ownership, afterSuccessfulRestore: reason == .restore)
     }
     switch reason {
     case .purchase:
       feedback.publish(isUnlocked ? Self.activeMessage : "The purchase could not be verified as an active entitlement.")
-    case .unverifiedPurchase:
-      feedback.publish(isUnlocked ? Self.activeMessage : Self.unverifiedMessage)
     case .restore:
       feedback.publish(Self.message(for: entitlement.noticeAfterRestore))
     case .background, .foreground:
@@ -276,6 +278,8 @@ public final class LifetimeAccess {
     case .unavailable: unavailableMessage
     case .restored: "Lifetime access restored."
     case .noPurchaseFound: "No lifetime purchase was found for this Apple Account."
+    case .restoreFailed: restoreFailedMessage
+    case .restoreFailedWhilePending: "\(pendingMessage) \(restoreFailedMessage)"
     }
   }
 }

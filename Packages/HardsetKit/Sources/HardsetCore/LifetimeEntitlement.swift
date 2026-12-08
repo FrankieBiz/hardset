@@ -7,12 +7,12 @@ import Foundation
 ///
 /// - a completed entitlement read always finishes the check, so a surface waiting on it can never
 ///   wait on a read that was skipped;
-/// - a transaction that cannot be verified is not the same answer as no transaction, so it is never
-///   reported as "not bought";
+/// - a transaction that cannot be verified keeps Unlock withheld through empty reads. A successful
+///   Restore can settle that state because StoreKit has resynced the account;
 /// - an empty entitlement read leaves a pending purchase alone because approval may still be
 ///   outstanding. A transaction settles the pending state even if verification fails.
 public struct LifetimeEntitlement: Sendable, Equatable {
-  /// What the latest read of the device's entitlements said about the one product.
+  /// What StoreKit has established about the one product.
   public enum Ownership: Sendable, Equatable, CaseIterable {
     /// No transaction for the product.
     case notOwned
@@ -23,7 +23,7 @@ public struct LifetimeEntitlement: Sendable, Equatable {
     case unverified
   }
 
-  /// The ownership from the latest completed read. `.notOwned` until one has finished.
+  /// The latest ownership evidence from a purchase result or an entitlement read.
   public private(set) var ownership: Ownership = .notOwned
   /// At least one entitlement read has finished, so `.notOwned` is an answer rather than a guess.
   public private(set) var hasLoaded = false
@@ -36,10 +36,12 @@ public struct LifetimeEntitlement: Sendable, Equatable {
   public var isOwned: Bool { ownership == .owned }
   public var hasUnverified: Bool { ownership == .unverified }
 
-  /// Records a completed read. A transaction settles pending whether it verifies or not.
-  public mutating func record(_ ownership: Ownership) {
-    self.ownership = ownership
+  /// A transaction settles pending whether it verifies or not. An empty read can revoke owned
+  /// access, but it only clears a verification problem after a successful account sync.
+  public mutating func record(_ ownership: Ownership, afterSuccessfulRestore: Bool = false) {
     hasLoaded = true
+    if ownership == .notOwned && hasUnverified && !afterSuccessfulRestore { return }
+    self.ownership = ownership
     if ownership != .notOwned { isPendingApproval = false }
   }
 
@@ -65,6 +67,8 @@ public struct LifetimeEntitlement: Sendable, Equatable {
     case unavailable
     case restored
     case noPurchaseFound
+    case restoreFailed
+    case restoreFailedWhilePending
   }
 
   /// Keeps identical messages from separate attempts observable as separate announcements.
@@ -101,6 +105,11 @@ public struct LifetimeEntitlement: Sendable, Equatable {
   /// Dismissing the Apple Account prompt keeps the reason Unlock is withheld.
   public var noticeAfterCancelledRestore: Notice {
     verificationNotice
+  }
+
+  /// A failed sync adds retry guidance while a purchase still waits for approval.
+  public var noticeAfterFailedRestore: Notice {
+    isPendingApproval ? .restoreFailedWhilePending : .restoreFailed
   }
 
   private var verificationNotice: Notice {
