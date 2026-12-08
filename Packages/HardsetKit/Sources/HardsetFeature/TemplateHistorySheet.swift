@@ -38,6 +38,7 @@ public struct TemplateHistorySheet: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+            .hardsetToolbarAction()
         }
       }
       .task { await load() }

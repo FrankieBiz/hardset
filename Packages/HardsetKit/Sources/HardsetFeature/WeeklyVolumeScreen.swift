@@ -315,7 +315,12 @@ private struct MuscleHistorySheet: View {
       }
       .background(Tokens.Color.canvas)
       .hardsetNavigationTitle(MuscleHistoryCopy.title)
-      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onClose) } }
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done", action: onClose)
+            .hardsetToolbarAction()
+        }
+      }
       .task {
         await lifetime.load()
       }

@@ -595,13 +595,20 @@ struct HardsetFloatingModifier: ViewModifier {
 /// not `plateBlue`: the toolbar is chrome, and the one blue action on a sheet belongs to its content,
 /// such as a name sheet's Add or the load-step pad's Save. It is the system's own monochrome toolbar
 /// treatment, in the palette's text colour, at 7:1 or more on every canvas.
+///
+/// A disabled action, such as a correction sheet's Cancel while its save is in flight, takes
+/// `disabledForeground` instead, the same step down a disabled button takes. Apply `.disabled(_:)`
+/// after this modifier, so the state reaches it.
 public struct HardsetToolbarActionModifier: ViewModifier {
+  @Environment(\.isEnabled) private var isEnabled
+
   public init() {}
 
   public func body(content: Content) -> some View {
+    let colour = isEnabled ? Tokens.Color.chalk : Tokens.Color.disabledForeground
     content
-      .foregroundStyle(Tokens.Color.chalk)
-      .tint(Tokens.Color.chalk)
+      .foregroundStyle(colour)
+      .tint(colour)
   }
 }
 

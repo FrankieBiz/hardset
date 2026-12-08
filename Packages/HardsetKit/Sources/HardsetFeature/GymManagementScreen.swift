@@ -101,21 +101,24 @@ struct GymManagementScreen: View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       ManagedRow(
         title: item.gym.name,
-        detail: Self.machineCount(item.machines.count),
         onRename: { editing = .gym(item.gym) },
         onArchive: { archiving = .gym(item.gym) }
-      )
+      ) {
+        Text(Self.machineCount(item.machines.count))
+      }
       // Machines sit under their gym, inset, so the list reads as gym then its equipment.
       ForEach(item.machines) { machine in
         ManagedRow(
           title: machine.displayName,
-          // The gym name is the section above, so this line is the machine's own log: when it was
-          // last used, how much work it holds, and its heaviest working load. A machine with no
-          // working sets says so instead of showing zeros.
-          detail: MachineUsageLine.text(usage: item.usage[machine.id], unit: unit),
           onRename: { editing = .machine(machine) },
           onArchive: { archiving = .machine(machine, gym: item.gym.name) }
-        )
+        ) {
+          // The gym name is the section above, so this is the machine's own log: when it was last
+          // used and how much work it holds, then its heaviest working load on a line of its own,
+          // as the machine list draws it. A machine with no working sets says so instead of
+          // showing zeros. VoiceOver hears the one sentence either way.
+          MachineUsageLine(usage: item.usage[machine.id], unit: unit)
+        }
         .padding(.leading, Tokens.Spacing.loose)
       }
       if !item.machines.isEmpty {
@@ -239,11 +242,26 @@ private nonisolated enum EquipmentArchive {
 ///
 /// Both actions are visible buttons rather than a swipe or a long press, so they can be found
 /// without knowing a gesture, and each names its target for VoiceOver.
-private struct ManagedRow: View {
+///
+/// The detail under the name is a view, so a machine can draw `MachineUsageLine`'s two lines. A
+/// plain `Text` detail takes the caption role in `chalkDim` from here.
+private struct ManagedRow<Detail: View>: View {
   let title: String
-  let detail: String
   let onRename: () -> Void
   let onArchive: () -> Void
+  let detail: Detail
+
+  init(
+    title: String,
+    onRename: @escaping () -> Void,
+    onArchive: @escaping () -> Void,
+    @ViewBuilder detail: () -> Detail
+  ) {
+    self.title = title
+    self.onRename = onRename
+    self.onArchive = onArchive
+    self.detail = detail()
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
@@ -252,7 +270,7 @@ private struct ManagedRow: View {
           .font(Tokens.Text.headline)
           .foregroundStyle(Tokens.Color.chalk)
           .fixedSize(horizontal: false, vertical: true)
-        Text(detail)
+        detail
           .font(Tokens.Text.caption)
           .foregroundStyle(Tokens.Color.chalkDim)
       }
@@ -353,6 +371,7 @@ private struct EquipmentRenameSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
         }
       }
       .onAppear { focus = .name }

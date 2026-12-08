@@ -45,10 +45,9 @@ public struct WelcomeBarView: View {
       bar
       total
       unloadControl
-      VStack(spacing: Tokens.Spacing.snug) {
-        PlateTray { plate in load(plate, byLifter: true) }
-        invitation
-      }
+      // What the plates are for is said once, by the welcome page above the bar ("Tap a plate to
+      // load the bar."), which VoiceOver also reads and which changes once a plate is loaded.
+      PlateTray { plate in load(plate, byLifter: true) }
     }
     .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touch() })
     .task(id: lifterTouched) { await demonstrate() }
@@ -110,17 +109,6 @@ public struct WelcomeBarView: View {
   /// widened without overlapping the next; this control is the 44 by 44 pt target that can. It is
   /// always laid out, and only dimmed to nothing while the bar is empty, so loading a plate moves
   /// no other element. The bar's spoken "Remove the outer plate" does the same thing.
-  /// One quiet line under the tray saying what the plates are for. The plates looked like a row of
-  /// swatches; nothing said a tap loads them. Spoken already by the bar's hint, so VoiceOver skips it.
-  private var invitation: some View {
-    Text("Tap a plate to add it to the bar")
-      .hardsetText(.caption)
-      .foregroundStyle(Tokens.Color.chalkDim)
-      .multilineTextAlignment(.center)
-      .fixedSize(horizontal: false, vertical: true)
-      .accessibilityHidden(true)
-  }
-
   private var unloadControl: some View {
     Button {
       if !perSide.isEmpty { remove(perSide.count - 1) }

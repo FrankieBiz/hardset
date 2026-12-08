@@ -98,6 +98,7 @@ struct RestTimerIssueBanner: View {
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             Button("Done") { isShowingDetails = false }
+              .hardsetToolbarAction()
           }
         }
       }

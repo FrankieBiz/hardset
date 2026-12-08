@@ -359,11 +359,15 @@ public struct SessionView: View {
       .onChange(of: loggedSetCount) { old, new in
         guard new > old else { return }
         revealsNextSet = true
-        // The stack grows in the update that logs the set. If it did not grow, nothing new is
-        // covered, and the request must not wait to fire on some later, unrelated change.
+        // The stack grows in the update that logs the set, and the reveal runs then. If it did not
+        // grow, as when a rest bar already up restarts at the same height, the next set can still
+        // be under it, so the request runs once the window has passed instead of waiting to fire on
+        // some later, unrelated change.
         Task {
           try? await Task.sleep(for: Self.revealWindow)
+          guard revealsNextSet else { return }
           revealsNextSet = false
+          revealNextSet()
         }
       }
       .onChange(of: scrollRequest) { _, request in
@@ -945,10 +949,18 @@ public struct SessionView: View {
   /// new height, the next set is scrolled into view by the least amount, the same request the keypad
   /// makes for the row it opens on, and not at all when it is already in view. It runs once per
   /// logged set, never while the keypad is up, and on `Motion.state`, which Reduce Motion replaces.
+  ///
+  /// The stack does not always grow: a rest bar that is already up restarts at the same height, and
+  /// the row under it stays covered. Then the reveal runs at the end of `revealWindow`, after the
+  /// log moment has settled, rather than not at all.
   private func revealNextSetIfCovered(stackGrew: Bool) {
-    guard revealsNextSet else { return }
+    guard revealsNextSet, stackGrew else { return }
     revealsNextSet = false
-    guard stackGrew, keypad == nil, let next = accentSlotID else { return }
+    revealNextSet()
+  }
+
+  private func revealNextSet() {
+    guard keypad == nil, let next = accentSlotID else { return }
     scrollRequest = ScrollRequest(target: .view(next), anchor: nil)
   }
 
@@ -1919,7 +1931,8 @@ public struct SessionView: View {
 
   /// How long after a log the bottom stack's growth still counts as that log's. The rest bar and
   /// the record notice are inserted in the update that marks the set logged, so this only has to
-  /// outlast one layout pass; it is not an animation and nothing waits on it.
+  /// outlast one layout pass; it is not an animation. When the stack did not grow, the reveal runs
+  /// at its end, just after the log moment's 0.45 s settle, so the list never moves under the stamp.
   static let revealWindow: Duration = .milliseconds(500)
 
   /// "today at 18:04", "yesterday at 18:04", "Monday 3 November at 18:04", with the year only when

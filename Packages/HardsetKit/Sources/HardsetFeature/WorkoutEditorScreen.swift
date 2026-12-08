@@ -80,6 +80,7 @@ public struct WorkoutEditorScreen: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onClose)
+            .hardsetToolbarAction()
         }
       }
       // Re-read when the movements or their set counts change, which is all the balance depends on.

@@ -106,6 +106,7 @@ public struct SetCorrectionSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
             .disabled(isSaving)
         }
       }

@@ -112,6 +112,7 @@ public struct ProgressScreen: View {
           .toolbar {
             ToolbarItem(placement: .confirmationAction) {
               Button("Done") { presented = nil }
+                .hardsetToolbarAction()
             }
           }
         }

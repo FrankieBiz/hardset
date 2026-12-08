@@ -110,9 +110,10 @@ private struct FieldStates: View {
     CatalogSection("Value fields") {
       VStack(alignment: .leading, spacing: Tokens.Spacing.loose) {
         setRowNote(
-          "Plain figures with no box. A figure still to be logged is dimmed; a saved one is full "
-            + "chalk. Pressed sinks to 0.97 and dims to 80%. Editing adds a caret and a 2 pt "
-            + "underline, drawn still. Increase Contrast and Button Shapes bring the outline back."
+          "Plain figures with no box. A figure still to be logged is dimmed on a hairline rule; a "
+            + "saved one is full chalk with no rule. An empty field is a blank on a controlEdge rule. "
+            + "Pressed sinks to 0.97 and dims to 80%. Editing adds a caret and a 2 pt underline, "
+            + "drawn still. Increase Contrast and Button Shapes bring the outline back instead."
         )
         setRowSample("Rest: weight and reps") {
           pair(.rest, weight: "100", reps: "8")
@@ -129,7 +130,7 @@ private struct FieldStates: View {
             field(.editing, text: "8", suffix: "reps")
           }
         }
-        setRowSample("Empty: an em dash, never zero") {
+        setRowSample("Empty: a blank on a controlEdge rule, never zero") {
           pair(.rest, weight: nil, reps: nil)
         }
         setRowSample("Read-only: saved values keep full contrast") {
@@ -183,7 +184,7 @@ private struct RowStates: View {
         setRowSample("Ready, not next: checked square") {
           row(draft(105, 6), ordinal: 2, previous: setRowPrior(105, 6), editable: true)
         }
-        setRowSample("Next row, incomplete: empty square, not blue") {
+        setRowSample("Next row, blank: empty square, not blue, and the invitation in words") {
           row(blank, ordinal: 3, isNext: true, editable: true)
         }
         setRowSample("Warm-up, blank") {
@@ -205,7 +206,7 @@ private struct RowStates: View {
         setRowSample("Read-only: no keypad host, so no field can be tapped") {
           row(draft(100, 8), ordinal: 1, previous: setRowPrior(100, 8))
         }
-        setRowSample("Prior note: an assumption the lifter can see") {
+        setRowSample("Prior note: under the row at full width, an assumption the lifter can see") {
           row(
             draft(100, 8), ordinal: 1, previous: setRowPrior(100, 8),
             priorNote: "Borrowed from another machine", editable: true)

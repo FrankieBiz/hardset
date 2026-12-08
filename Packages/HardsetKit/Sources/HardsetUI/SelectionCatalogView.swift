@@ -63,7 +63,7 @@ private struct RowStates: View {
         SelectionRow(
           title: "The plate-loaded hack squat by the window, second from the end",
           badge: "Plate loaded", action: {})
-        SelectionRow(title: "Disabled", subtitle: "dims to 40%", action: {})
+        SelectionRow(title: "Disabled", subtitle: "plain card, chalkDim words", action: {})
           .disabled(true)
         SelectionCardFace(
           isSelected: false, isPressed: true, isEnabled: true, cornerRadius: Tokens.Radius.control
@@ -146,9 +146,9 @@ private struct IndicatorStates: View {
       cornerRadius: Tokens.Radius.control
     ) {
       HStack(spacing: Tokens.Spacing.regular) {
+        // No colour of its own, so the disabled sample shows the face's `disabledForeground`.
         Text(title)
           .font(Tokens.Text.headline)
-          .foregroundStyle(Tokens.Color.chalk)
           .frame(maxWidth: .infinity, alignment: .leading)
         SelectionIndicator(isSelected: isSelected)
       }

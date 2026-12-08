@@ -70,6 +70,7 @@ public struct MovementEditorSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
         }
       }
       .alert(

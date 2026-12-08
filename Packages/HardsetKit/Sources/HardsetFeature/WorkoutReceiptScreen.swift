@@ -124,12 +124,14 @@ struct WorkoutReceiptScreen: View {
           Button("Done") {
             if editing != nil { editing = nil } else { dismiss() }
           }
+          .hardsetToolbarAction()
         }
         // The way to a correction is at the top, where the receipt opens, and not only under the
         // share and save buttons at the bottom of a long page.
         if let receipt = snapshot.value, !receipt.lines.isEmpty {
           ToolbarItem(placement: .cancellationAction) {
             correctionsMenu
+              .hardsetToolbarAction()
           }
         }
       }

@@ -378,6 +378,7 @@ public struct LiveSessionScreen: View {
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             Button("Done") { presented = nil }
+              .hardsetToolbarAction()
           }
         }
       }
@@ -446,6 +447,7 @@ public struct LiveSessionScreen: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { presented = nil }
+            .hardsetToolbarAction()
         }
       }
       // Inside the gym sheet, not beside it: a sheet presented from the anchor that is already

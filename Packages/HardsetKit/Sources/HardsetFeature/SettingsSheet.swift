@@ -250,9 +250,9 @@ public struct SettingsSheet: View {
       } label: {
         HStack(spacing: Tokens.Spacing.regular) {
           VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+            // Coloured by `DisclosureRowButtonStyle`, which steps it down when disabled.
             Text("Rename or remove")
               .font(Tokens.Text.headline)
-              .foregroundStyle(Tokens.Color.chalk)
             Text("Fix a misspelt name, or take a gym or machine out of the pickers for good. Logged sets stay in your history.")
               .font(Tokens.Text.caption)
               .foregroundStyle(Tokens.Color.chalkDim)
@@ -311,9 +311,9 @@ public struct SettingsSheet: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
           // The row title: the source's own title where a source exists, so the row and the sheet
           // it opens cannot name it differently.
+          // Coloured by `DisclosureRowButtonStyle`, which steps it down when disabled.
           Text(item.rowTitle)
             .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
           Text(item.detail)
             .font(Tokens.Text.caption)
             .foregroundStyle(Tokens.Color.chalkDim)
@@ -409,6 +409,10 @@ private nonisolated enum Disclosure: Identifiable {
 /// boundary is what tells the lifter the row can be tapped. Pressed, it sinks to the pressed fill;
 /// with Reduce Motion on, the scale is dropped and only the fill changes.
 ///
+/// Disabled, the row is not faded: it keeps its neutral face and outline, and its title steps down
+/// from `chalk` to `disabledForeground` (the `chalkDim` values, 7:1 on `steel`), as a disabled button
+/// does. The style sets the title's colour, so a row's title does not name its own.
+///
 /// Shared with the published-page rows in Settings' "Your data" area, which open in the browser
 /// rather than in place, so a row that opens anything looks the same wherever it sits.
 struct DisclosureRowButtonStyle: ButtonStyle {
@@ -436,9 +440,9 @@ private struct DisclosureRowButtonBody: View {
       .overlay {
         shape.strokeBorder(Tokens.Color.controlEdge, lineWidth: Tokens.Stroke.hairline)
       }
+      .foregroundStyle(isEnabled ? Tokens.Color.chalk : Tokens.Color.disabledForeground)
       .contentShape(shape)
       .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-      .opacity(isEnabled ? 1 : 0.4)
       .animation(Tokens.Motion.press, value: configuration.isPressed)
   }
 }

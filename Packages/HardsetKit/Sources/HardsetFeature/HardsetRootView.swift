@@ -1022,6 +1022,7 @@ public struct HardsetRootView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { isChoosingGym = false }
+            .hardsetToolbarAction()
         }
       }
       // Attached INSIDE the gym sheet on purpose. Two `.sheet` modifiers on the same anchor means

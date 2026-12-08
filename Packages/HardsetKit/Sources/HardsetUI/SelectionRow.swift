@@ -119,9 +119,9 @@ struct SelectionRowLabel: View {
 
   private var textBlock: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+      // No colour of its own: the card face sets `chalk`, or `disabledForeground` when disabled.
       Text(title)
         .font(Tokens.Text.headline)
-        .foregroundStyle(Tokens.Color.chalk)
 
       if let subtitle {
         Text(subtitle)
@@ -153,7 +153,8 @@ struct SelectionRowLabel: View {
 ///
 /// Draws the card itself, so the pressed fill can sit between the card and its content, and the
 /// selected ring stays on top of both. Pressed rows scale to 0.97 and take the pressed fill; with
-/// Reduce Motion on, only the fill changes. A disabled row dims to 0.4.
+/// Reduce Motion on, only the fill changes. A disabled row is not faded: it keeps the plain card,
+/// drops the selected ring and tint, and its words step down to `disabledForeground`.
 struct SelectionCardButtonStyle: ButtonStyle {
   let isSelected: Bool
   var cornerRadius: CGFloat = Tokens.Radius.control
@@ -188,13 +189,20 @@ private struct SelectionCardBody: View {
 }
 
 /// A selection card in a given state: the card, its pressed fill, the selected ring, the 0.97 sink
-/// and the disabled dim. `SelectionCardButtonStyle` draws every live card with it, and the
+/// and the disabled face. `SelectionCardButtonStyle` draws every live card with it, and the
 /// selection catalogue draws its pressed and disabled samples with it, because a `ButtonStyle`
 /// cannot be forced pressed in a render. The animation stays in the style, since it is motion
 /// rather than a face.
 ///
 /// The pressed fill is the one `if` and it sits inside a background, so the label keeps its view
 /// identity across a press. The scale is dropped under Reduce Motion, which leaves only the fill.
+///
+/// Disabled, the card is the neutral unselected face, with no ring, no `plateBlueSurface` and no
+/// blue check, and the label's words take `disabledForeground` (the `chalkDim` values, 7:1 on
+/// `steel`), as a disabled button does. The 40% fade it replaced left the title at about 2:1. The
+/// face sets the label's base colour and disables the label's environment, so a title that does not
+/// name its own colour, the selection mark and the icon all follow the state, in a live row and in
+/// the catalogue's forced sample alike.
 struct SelectionCardFace<Label: View>: View {
   private let isSelected: Bool
   private let isPressed: Bool
@@ -220,15 +228,16 @@ struct SelectionCardFace<Label: View>: View {
 
   var body: some View {
     label
+      .foregroundStyle(isEnabled ? Tokens.Color.chalk : Tokens.Color.disabledForeground)
+      .disabled(!isEnabled)
       .background {
         if isPressed {
           Tokens.Shape.rounded(cornerRadius)
             .fill(Tokens.Color.steelPressed)
         }
       }
-      .hardsetCard(selected: isSelected, cornerRadius: cornerRadius)
+      .hardsetCard(selected: isSelected && isEnabled, cornerRadius: cornerRadius)
       .scaleEffect(isPressed && !reduceMotion ? 0.97 : 1)
-      .opacity(isEnabled ? 1 : 0.4)
   }
 }
 
@@ -240,14 +249,16 @@ struct SelectionIndicator: View {
   let isSelected: Bool
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.isEnabled) private var isEnabled
 
   var body: some View {
     ZStack {
       Image(systemName: "circle")
         .foregroundStyle(Tokens.Color.controlEdge)
         .opacity(isSelected ? 0 : 1)
+      // A disabled choice carries no blue, as a disabled button does; the check still says it.
       Image(systemName: "checkmark.circle.fill")
-        .foregroundStyle(Tokens.Color.plateBlue)
+        .foregroundStyle(isEnabled ? Tokens.Color.plateBlue : Tokens.Color.disabledForeground)
         .opacity(isSelected ? 1 : 0)
         .scaleEffect(isSelected || reduceMotion ? 1 : 0.6)
     }
@@ -282,6 +293,7 @@ private struct PickerCancelAction: ViewModifier {
       content.toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
         }
       }
     } else {
@@ -295,10 +307,13 @@ private struct SelectionIconSquare: View {
   let systemImage: String
   let isSelected: Bool
 
+  @Environment(\.isEnabled) private var isEnabled
+
   var body: some View {
     Image(systemName: systemImage)
       .font(Tokens.Text.headline)
-      .foregroundStyle(isSelected ? Tokens.Color.plateBlue : Tokens.Color.chalkDim)
+      .foregroundStyle(
+        isSelected && isEnabled ? Tokens.Color.plateBlue : Tokens.Color.chalkDim)
       // A minimum rather than a fixed size, so the square grows with the symbol at large text.
       .frame(
         minWidth: Tokens.minimumTapTarget - Tokens.Spacing.snug,

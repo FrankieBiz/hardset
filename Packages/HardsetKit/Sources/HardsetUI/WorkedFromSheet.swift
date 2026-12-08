@@ -121,6 +121,7 @@ public struct WorkedFromSheet: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+            .hardsetToolbarAction()
         }
       }
     }

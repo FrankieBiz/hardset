@@ -4,8 +4,9 @@ import SwiftUI
 
 /// One machine's logged history in the words the gym list uses.
 ///
-/// Kept as its own view rather than composed inside `GymManagementScreen` so the exact shipped
-/// string can be rendered for review at the size and colours it ships in. A nil usage means the
+/// Kept as its own view rather than composed inside `GymManagementScreen`, which draws it under
+/// each machine, so the exact shipped lines can be rendered for review at the size and colours they
+/// ship in. A nil usage means the
 /// machine has no working sets at all, which reads as `MachineUsageCopy.neverUsed`; no date, count
 /// or load is invented for it.
 public struct MachineUsageLine: View {
@@ -55,10 +56,8 @@ public struct MachineUsageLine: View {
     return "Heaviest \(load(heaviest, in: unit))"
   }
 
-  /// The same line as a string, for a row that already draws its own caption.
-  ///
-  /// The gym list hands this to `ManagedRow`, whose detail line is the same caption style, so the
-  /// words and the formatting live here once and are never re-typed by a screen.
+  /// The same words as one sentence: what VoiceOver hears for the two lines, so the words and the
+  /// formatting live here once and are never re-typed by a screen.
   public static func text(usage: MachineUsage?, unit: WeightUnit) -> String {
     guard let usage, !usage.isNeverUsed else { return MachineUsageCopy.neverUsed }
     return MachineUsageCopy.summary(

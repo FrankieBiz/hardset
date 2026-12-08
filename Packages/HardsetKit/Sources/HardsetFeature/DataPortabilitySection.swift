@@ -180,9 +180,9 @@ struct DataPortabilitySection: View {
       Button { openURL(address) } label: {
         HStack(spacing: Tokens.Spacing.regular) {
           VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+            // Coloured by `DisclosureRowButtonStyle`, which steps it down when disabled.
             Text(title)
               .font(Tokens.Text.headline)
-              .foregroundStyle(Tokens.Color.chalk)
             Text(detail)
               .font(Tokens.Text.caption)
               .foregroundStyle(Tokens.Color.chalkDim)
