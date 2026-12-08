@@ -31,18 +31,20 @@ nonisolated extension HistoryStore {
   ///
   /// A query that matches nothing, or is too short to search, returns an empty page rather than
   /// failing: no result is an answer, not an error.
-  public func searchHistory(_ query: String, limit: Int) async throws -> HistoryPage {
+  public func searchHistory(
+    _ query: String, limit: Int, after cursor: HistoryCursor? = nil
+  ) async throws -> HistoryPage {
     try Task.checkCancellation()
-    let page = try await database.read { db in try Self.readSearch(query, limit: limit, in: db) }
+    let page = try await database.read { db in
+      try Self.readSearch(query, limit: max(0, limit), after: cursor, in: db)
+    }
     try Task.checkCancellation()
     return page
   }
 
-  /// SQLite rejects a statement with too many bound values on older builds. Every `IN` list here is
-  /// read in slices well under that.
-  private static let sliceSize = 500
-
-  private static func readSearch(_ query: String, limit: Int, in db: Database) throws -> HistoryPage {
+  private static func readSearch(
+    _ query: String, limit: Int, after cursor: HistoryCursor?, in db: Database
+  ) throws -> HistoryPage {
     guard isSearchable(query) else { return HistoryPage(sessions: [], totalCount: 0) }
 
     // Names, whole: a few hundred movements, a few dozen machines, a handful of gyms. Archived and
@@ -59,44 +61,43 @@ nonisolated extension HistoryStore {
     // exercise indexes), sets by machine (`loggedSets_on_machineID_sessionID`) and sessions by gym
     // (`sessions_on_gymID`). A session holding several matching sets appears once.
     var found = Set<UUID>()
-    for slice in slices(of: movementIDs) {
+    for slice in idSlices(movementIDs) {
       found.formUnion(try LoggedSet.where { $0.exerciseID.in(slice) }.select { $0.sessionID }.fetchAll(db))
     }
     // Both columns are nullable, so the values are widened to match.
-    for slice in slices(of: machineIDs) {
+    for slice in idSlices(machineIDs) {
       let wanted = slice.map { Optional($0) }
       found.formUnion(try LoggedSet.where { $0.machineID.in(wanted) }.select { $0.sessionID }.fetchAll(db))
     }
-    for slice in slices(of: gymIDs) {
+    for slice in idSlices(gymIDs) {
       let wanted = slice.map { Optional($0) }
       found.formUnion(try Session.where { $0.gymID.in(wanted) }.select { $0.id }.fetchAll(db))
     }
 
     // Only finished workouts are history, and the start time orders them, so both are read for
     // the matched ids alone, by primary key.
-    var finished: [(id: UUID, startedAt: Date)] = []
-    for slice in slices(of: Array(found)) {
-      let rows: [(UUID, Date)] = try Session
+    var finished: [HistoryCursor] = []
+    for slice in idSlices(Array(found)) {
+      let rows: [(UUID, String)] = try Session
         .where { $0.id.in(slice) && $0.finishedAt.isNot(nil) }
-        .select { ($0.id, $0.startedAt) }
+        .select { ($0.id, #sql("\($0.startedAt)", as: String.self)) }
         .fetchAll(db)
-      finished.append(contentsOf: rows.map { (id: $0.0, startedAt: $0.1) })
+      finished.append(contentsOf: rows.map { HistoryCursor(startedAt: $0.1, id: $0.0) })
     }
-    guard !finished.isEmpty else { return HistoryPage(sessions: [], totalCount: 0) }
-
-    // The list's order: newest start first, the id breaking a tie so a page boundary is stable.
-    finished.sort {
-      $0.startedAt != $1.startedAt
-        ? $0.startedAt > $1.startedAt
-        : $0.id.uuidString.lowercased() > $1.id.uuidString.lowercased()
-    }
-    let pageIDs = finished.prefix(max(limit, 0)).map(\.id)
+    let totalCount = finished.count
+    if let cursor { finished.removeAll { !$0.isOlder(than: cursor) } }
+    finished.sort { $1.isOlder(than: $0) }
+    let page = finished.prefix(limit)
+    let pageIDs = page.map(\.id)
     var byID: [UUID: Session] = [:]
-    for slice in slices(of: pageIDs) {
+    for slice in idSlices(pageIDs) {
       for session in try Session.where({ $0.id.in(slice) }).fetchAll(db) { byID[session.id] = session }
     }
     let sessions = pageIDs.compactMap { byID[$0] }
-    return HistoryPage(sessions: try summaries(of: sessions, in: db), totalCount: finished.count)
+    let hasMore = finished.count > page.count
+    return HistoryPage(
+      sessions: try summaries(of: sessions, in: db), totalCount: totalCount,
+      nextCursor: hasMore ? page.last : nil, hasMore: hasMore)
   }
 
   /// The ids whose name answers `query` by the movement picker's rules, best match first.
@@ -112,11 +113,5 @@ nonisolated extension HistoryStore {
         contributions: [])
     }
     return CatalogSearch.rank(entries, query: query).map(\.id.rawValue)
-  }
-
-  private static func slices(of ids: [UUID]) -> [[UUID]] {
-    stride(from: 0, to: ids.count, by: sliceSize).map {
-      Array(ids[$0..<min($0 + sliceSize, ids.count)])
-    }
   }
 }

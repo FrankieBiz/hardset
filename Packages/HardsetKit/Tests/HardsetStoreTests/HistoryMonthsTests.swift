@@ -235,13 +235,15 @@ struct HistoryMonthsTests {
     let july = try #require(try await f.history.loadMonths(calendar: utc).first {
       $0.start == date(2022, 7, 1, 0, in: utc)
     })
-    _ = try await f.history.loadHistory(limit: 50, startedBefore: july.end)
+    let first = try await f.history.loadHistory(limit: 1, startedBefore: july.end)
+    let cursor = try #require(first.nextCursor)
+    _ = try await f.history.loadHistory(limit: 50, startedBefore: july.end, after: cursor)
     _ = try await f.history.loadHistory(limit: 50)
 
     let emitted = statements.withLock { $0 }
     let sessionReads = emitted.filter { $0.contains("FROM \"sessions\"") && !$0.contains("\"loggedSets\"") }
-    // The month list, the bounded page and its count, the unbounded page and its count.
-    #expect(sessionReads.count == 5, "reads: \(sessionReads)")
+    // The month list and three pages with their counts.
+    #expect(sessionReads.count == 7, "reads: \(sessionReads)")
 
     try await f.database.read { db in
       for query in sessionReads {

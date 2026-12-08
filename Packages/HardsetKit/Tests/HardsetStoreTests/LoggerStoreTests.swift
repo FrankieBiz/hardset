@@ -345,8 +345,8 @@ struct LoggerStoreTests {
     #expect(observedKinds == Set(PersonalRecordKind.allCases))
   }
 
-  @Test("Real record-comparison point queries use the rep index without sorting history")
-  func recordPointQueriesUseIndex() throws {
+  @Test("The one estimate benchmark statement uses the rep index without sorting history")
+  func groupedRecordComparisonUsesIndex() throws {
     let database = try migratedDatabase()
     let store = LoggerStore(database: database)
     let exercise = try seedExercise(database)
@@ -358,7 +358,7 @@ struct LoggerStoreTests {
     let statements = Mutex<[String]>([])
     try database.writeWithoutTransaction { db in
       db.trace { event in
-        if case .statement(let statement) = event, statement.sql.hasPrefix("SELECT") {
+        if case .statement(let statement) = event, statement.sql.hasPrefix("WITH RECURSIVE repCounts") {
           statements.withLock { $0.append(statement.expandedSQL) }
         }
       }
@@ -366,17 +366,14 @@ struct LoggerStoreTests {
     _ = try store.logSet(sessionID: session, exerciseID: exercise,
                          draft: SetEntryDraft(weightKg: 110, reps: 8),
                          recordIncrement: nil, at: start.addingTimeInterval(60))
-    let pointQueries = statements.withLock { $0.filter { $0.contains("\"reps\") =") } }
-    #expect(pointQueries.count == StrengthMath.maximumEstimableReps)
+    let queries = statements.withLock { $0 }
+    #expect(queries.count == 1)
+    let query = try #require(queries.first)
     try database.read { db in
-      for query in pointQueries {
-        let plan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + query)
-          .compactMap { $0["detail"] as String? }
-        let usesRepIndex = plan.contains { $0.contains("loggedSets_on_workingReps") }
-        let sortsHistory = plan.contains { $0.contains("TEMP B-TREE") }
-        #expect(usesRepIndex)
-        #expect(!sortsHistory)
-      }
+      let plan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + query)
+        .compactMap { $0["detail"] as String? }
+      #expect(plan.contains { $0.contains("loggedSets_on_workingReps") })
+      #expect(!plan.contains { $0.contains("TEMP B-TREE") })
     }
   }
 

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import HardsetCore
 import SQLiteData
 
@@ -367,14 +368,30 @@ public nonisolated struct LoggerStore: Sendable {
     if estimatesOneRepMax,
       StrengthMath.estimatedOneRepMax(weightKg: candidate.weightKg, reps: candidate.reps).value != nil
     {
-      for reps in 1...StrengthMath.maximumEstimableReps {
-        let bestAtReps = try history
-          .where { $0.reps.eq(reps) }
-          .where { $0.weightKg > 0 && $0.weightKg <= StrengthMath.implausibleWeightKg }
-          .order { $0.weightKg.desc() }
-          .limit(1).fetchOne(db)
-        if let bestAtReps { comparisons.append(record(from: bestAtReps)) }
-      }
+      // One statement groups the answers by rep count. The working-reps index lets each
+      // lookup stop at the first eligible row, even with years of sets at the same rep count.
+      let rows = try Row.fetchAll(db, sql: """
+        WITH RECURSIVE repCounts(reps) AS (
+          VALUES (1) UNION ALL SELECT reps + 1 FROM repCounts WHERE reps < ?
+        )
+        SELECT best.reps, best.weightKg, best.completedAt
+        FROM repCounts
+        JOIN loggedSets AS best ON best.id = (
+          SELECT l.id FROM loggedSets AS l
+          WHERE l.exerciseID = ? AND l.machineID IS ? AND NOT l.isWarmup
+            AND l.reps = repCounts.reps AND l.weightKg > 0 AND l.weightKg <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM sessions WHERE sessions.id = l.sessionID AND sessions.notes LIKE 'Imported from %'
+            )
+          ORDER BY l.weightKg DESC LIMIT 1
+        )
+        """, arguments: [
+          StrengthMath.maximumEstimableReps, key.exerciseID.description, key.machineID?.description,
+          StrengthMath.implausibleWeightKg,
+        ])
+      comparisons.append(contentsOf: rows.map {
+        PriorSetRecord(weightKg: $0["weightKg"], reps: $0["reps"], completedAt: $0["completedAt"])
+      })
     }
     return comparisons
   }

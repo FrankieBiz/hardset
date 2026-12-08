@@ -224,7 +224,38 @@ struct RestoreJSONTests {
     #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 2)
   }
 
-  @Test("A failure part-way rolls the whole restore back, and a retry succeeds")
+  @Test("A metadata-only restore is counted and replaces the latest undo batch", arguments: [true, false])
+  func restoreOnlyBodyMassOrMachineAssignment(bodyMass: Bool) async throws {
+    let (source, fixture) = try await RestoreFixture.populated()
+    let destination = try RestoreFixture.freshInstall()
+    let original = try await RestoreFixture.exportJSON(source)
+    _ = try await restore(original, into: destination)
+    if bodyMass {
+      try await destination.write { try $0.execute(sql: "DELETE FROM bodyweightEntries") }
+    } else {
+      try await source.write { db in
+        try MachineExercise.insert {
+          MachineExercise.Draft(id: UUID(), machineID: fixture.machineA, exerciseID: fixture.fly)
+        }.execute(db)
+      }
+    }
+
+    let updated = try await RestoreFixture.exportJSON(source)
+    let result = try await restore(updated, into: destination)
+    #expect(result.importedWorkouts == 0 && result.importedSets == 0)
+    #expect(result.restoredBodyweightEntries == (bodyMass ? 1 : 0))
+    #expect(result.restoredMachineExercises == (bodyMass ? 0 : 1))
+    #expect(result.addedAnything)
+    #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 2)
+    await #expect(throws: WorkoutImportUndoError.addedNoWorkouts) {
+      try await DataTransferStore(database: destination).lastImportUndo()
+    }
+    let repeated = try await restore(updated, into: destination)
+    #expect(!repeated.addedAnything)
+    #expect(try await RestoreFixture.count(destination, "deviceImportBatches") == 2)
+  }
+
+  @Test("A rejected row uses plain copy, rolls back the whole restore, and can be retried")
   func failedRestoreWritesNothing() async throws {
     let (source, _) = try await RestoreFixture.populated()
     let destination = try RestoreFixture.freshInstall()
@@ -232,7 +263,9 @@ struct RestoreJSONTests {
     try await destination.write { db in
       try db.execute(sql: "CREATE TRIGGER failRestore BEFORE INSERT ON loggedSets WHEN NEW.reps = 6 BEGIN SELECT RAISE(ABORT, 'full'); END")
     }
-    await #expect(throws: (any Error).self) { try await restore(text, into: destination) }
+    await #expect(throws: WorkoutImportError.unreadable("The rows in this file do not fit together")) {
+      try await restore(text, into: destination)
+    }
     for table in ["gyms", "machines", "workoutTemplates", "sessions", "loggedSets", "bodyweightEntries", "deviceImportBatches"] {
       #expect(try await RestoreFixture.count(destination, table) == 0, "\(table)")
     }

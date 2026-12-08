@@ -62,13 +62,15 @@ public struct HistoryRow: Hashable, Sendable, Identifiable {
 /// into it never rebuilds it and the keyboard stays up while the list below changes from the whole
 /// history to a search's matches and back.
 public struct HistoryView: View {
-  private let rows: [HistoryRow]
+  private let grouped: GroupedRows
+  private var rows: [HistoryRow] { grouped.rows }
   private let unit: WeightUnit
   private let title: String?
   private let subtitle: String?
   private let onSelect: ((HistoryRow) -> Void)?
   private let onShowOlder: (() -> Void)?
   private let isLoadingOlder: Bool
+  private let olderPageFailed: Bool
   private let onDelete: ((HistoryRow) -> Void)?
   private let onShowSettings: (() -> Void)?
   private let search: HistorySearch?
@@ -85,13 +87,33 @@ public struct HistoryView: View {
     onDelete: ((HistoryRow) -> Void)? = nil,
     onShowSettings: (() -> Void)? = nil
   ) {
-    self.rows = rows
+    self.init(
+      grouped: GroupedRows(rows), unit: unit, title: title, subtitle: subtitle, search: search,
+      onSelect: onSelect, onShowOlder: onShowOlder, isLoadingOlder: isLoadingOlder,
+      olderPageFailed: false, onDelete: onDelete, onShowSettings: onShowSettings)
+  }
+
+  package init(
+    grouped: GroupedRows,
+    unit: WeightUnit,
+    title: String?,
+    subtitle: String?,
+    search: HistorySearch?,
+    onSelect: ((HistoryRow) -> Void)?,
+    onShowOlder: (() -> Void)?,
+    isLoadingOlder: Bool,
+    olderPageFailed: Bool,
+    onDelete: ((HistoryRow) -> Void)?,
+    onShowSettings: (() -> Void)?
+  ) {
+    self.grouped = grouped
     self.unit = unit
     self.title = title
     self.subtitle = subtitle
     self.onSelect = onSelect
     self.onShowOlder = onShowOlder
     self.isLoadingOlder = isLoadingOlder
+    self.olderPageFailed = olderPageFailed
     self.onDelete = onDelete
     self.onShowSettings = onShowSettings
     self.search = search
@@ -109,10 +131,11 @@ public struct HistoryView: View {
         if let search {
           HistorySearchBar(search: search)
         }
-        if rows.isEmpty {
+        if rows.isEmpty || searchFailed {
           emptyContent
-        } else {
-          ForEach(Self.monthGroups(rows)) { group in
+        }
+        if !rows.isEmpty {
+          ForEach(grouped.groups) { group in
             Section {
               ForEach(group.rows) { row in
                 card(for: row)
@@ -189,9 +212,15 @@ public struct HistoryView: View {
       .padding(.top, Tokens.Spacing.loose)
   }
 
+  private var searchFailed: Bool {
+    if case .failed = search?.state { return true }
+    return false
+  }
+
   /// "Show older matches" when the rows are a search's answer, so the control does not claim the
   /// whole history is being paged.
   private var olderTitle: String {
+    if olderPageFailed && !isLoadingOlder { return "Retry loading older workouts" }
     if let state = search?.state, case .answered = state {
       return isLoadingOlder ? HistoryCopy.readingOlderMatches : HistoryCopy.showOlderMatches
     }
@@ -232,9 +261,20 @@ public struct HistoryView: View {
 
   // MARK: - Grouping
 
+  /// Prepared when a history snapshot changes, so typing and loading states reuse its sections.
+  package nonisolated struct GroupedRows: Sendable {
+    package let rows: [HistoryRow]
+    fileprivate let groups: [MonthGroup]
+
+    package init(_ rows: [HistoryRow]) {
+      self.rows = rows
+      self.groups = HistoryView.monthGroups(rows)
+    }
+  }
+
   /// One calendar month of sessions, in the order the rows arrived. `nonisolated` for the same
   /// reason as `HardsetSegment`: its `id` is computed.
-  nonisolated struct MonthGroup: Identifiable {
+  nonisolated struct MonthGroup: Identifiable, Sendable {
     let start: Date
     var rows: [HistoryRow]
     var id: Date { start }
@@ -247,7 +287,7 @@ public struct HistoryView: View {
   /// Groups rows by the month they started in, keeping the caller's order within and between
   /// months. Keyed on the month rather than on adjacency, so rows that arrive slightly out of order
   /// cannot produce two sections for the same month.
-  static func monthGroups(_ rows: [HistoryRow], calendar: Calendar = .current) -> [MonthGroup] {
+  nonisolated static func monthGroups(_ rows: [HistoryRow], calendar: Calendar = .current) -> [MonthGroup] {
     var order: [Date] = []
     var buckets: [Date: [HistoryRow]] = [:]
     for row in rows {
@@ -288,10 +328,10 @@ public struct HistoryView: View {
       volume.workingSets == 1 ? "1 set" : "\(volume.workingSets) sets",
       volume.reps == 1 ? "1 rep" : "\(volume.reps) reps",
     ]
-    if volume.volumeKg > 0 {
+    let displayed = unit.fromKilograms(volume.volumeKg).rounded()
+    if displayed > 0 {
       // Named as volume, so weight times reps is never read as the load on the bar.
-      let displayed = unit.fromKilograms(volume.volumeKg)
-      parts.append("\(Int(displayed.rounded())) \(unit.abbreviation) volume")
+      parts.append("\(Int(displayed)) \(unit.abbreviation) volume")
     }
     if volume.warmupSets > 0 {
       parts.append(volume.warmupSets == 1 ? "1 warm-up" : "\(volume.warmupSets) warm-ups")
@@ -435,11 +475,9 @@ private struct HistoryRowContent: View {
         figure(volume.workingSets.formatted(), volume.workingSets == 1 ? "set" : "sets")
         figure(volume.reps.formatted(), volume.reps == 1 ? "rep" : "reps")
         // Labelled "volume": "1 set 8 reps 800 lb" read as an 800 lb set.
-        if volume.volumeKg > 0 {
-          figure(
-            Int(unit.fromKilograms(volume.volumeKg).rounded()).formatted(),
-            "\(unit.abbreviation) volume"
-          )
+        let displayed = unit.fromKilograms(volume.volumeKg).rounded()
+        if displayed > 0 {
+          figure(Int(displayed).formatted(), "\(unit.abbreviation) volume")
         }
         if volume.warmupSets > 0 {
           figure(volume.warmupSets.formatted(), "warm-up")

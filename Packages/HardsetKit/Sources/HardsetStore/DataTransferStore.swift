@@ -17,12 +17,14 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
   public let restoredGyms: Int
   public let restoredMachines: Int
   public let restoredMovements: Int
+  public let restoredBodyweightEntries: Int
+  public let restoredMachineExercises: Int
 
   public init(
     importedWorkouts: Int, importedSets: Int, skippedWorkouts: Int,
     restoredSavedWorkouts: Int = 0,
     leftOutUnfinishedWorkouts: Int = 0, restoredGyms: Int = 0, restoredMachines: Int = 0,
-    restoredMovements: Int = 0
+    restoredMovements: Int = 0, restoredBodyweightEntries: Int = 0, restoredMachineExercises: Int = 0
   ) {
     self.importedWorkouts = importedWorkouts
     self.importedSets = importedSets
@@ -32,6 +34,8 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
     self.restoredGyms = restoredGyms
     self.restoredMachines = restoredMachines
     self.restoredMovements = restoredMovements
+    self.restoredBodyweightEntries = restoredBodyweightEntries
+    self.restoredMachineExercises = restoredMachineExercises
   }
 
   /// Whether anything at all was added: a restore of a file whose every row is already here is
@@ -39,7 +43,7 @@ public nonisolated struct WorkoutImportResult: Sendable, Equatable {
   public var addedAnything: Bool {
     importedSets > 0 || importedWorkouts > 0 || restoredSavedWorkouts > 0
       || restoredGyms > 0 || restoredMachines > 0
-      || restoredMovements > 0
+      || restoredMovements > 0 || restoredBodyweightEntries > 0 || restoredMachineExercises > 0
   }
 }
 
@@ -63,7 +67,8 @@ public nonisolated enum WorkoutImportUndoError: Error, LocalizedError, Equatable
   public var errorDescription: String? {
     switch self {
     case .addedNoWorkouts:
-      "The last import added no workouts, only movements, gyms, machines, body mass or saved workouts. Those stay, as they do after any import, so no training data was removed and no older import was undone."
+      "The last import added no workouts. Movements, gyms, machines, machine assignments, body mass "
+        + "and saved workouts stay after an import, so no training data was removed and no older import was undone."
     case .changed:
       "The last import changed. Review the current session and set counts before undoing."
     case .containsLaterChanges:
@@ -151,8 +156,8 @@ public nonisolated struct DataTransferStore: Sendable {
       Set(rows.sessions).count == rows.sessions.count,
       Set(rows.plans).count == rows.plans.count, Set(rows.sets).count == rows.sets.count
     else { throw WorkoutImportUndoError.unidentified }
-    // A restore that added only movements, gyms, machines, body mass or saved workouts is the
-    // latest import. It is refused here rather than undone through an older batch.
+    // A restore that added only supporting rows is still the latest import.
+    // Refuse to undo it here so an older batch cannot be removed in its place.
     guard !rows.sessions.isEmpty else { throw WorkoutImportUndoError.addedNoWorkouts }
     let sessionIDs = try jsonIDs(rows.sessions)
     let setIDs = try jsonIDs(rows.sets)

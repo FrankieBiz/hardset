@@ -140,6 +140,7 @@ struct WorkoutLengthTextTests {
     #expect(Duration.seconds(0).workoutLengthText == nil)
     #expect(Duration.seconds(44).workoutLengthText == nil)
     #expect(Duration.seconds(59.4).workoutLengthText == nil)
+    #expect(Duration.seconds(59.5).workoutLengthText == nil)
     #expect(Duration.seconds(-30).workoutLengthText == nil)
     #expect(Duration.seconds(44).workoutLengthSpoken == nil)
   }
@@ -149,9 +150,11 @@ struct WorkoutLengthTextTests {
     #expect(Duration.seconds(60).workoutLengthText == "1 min")
     #expect(Duration.seconds(104).workoutLengthText == "2 min")  // 1:44
     #expect(Duration.seconds(89).workoutLengthText == "1 min")
+    #expect(Duration.seconds(89.5).workoutLengthText == "1 min")
+    #expect(Duration.seconds(89.5).workoutLengthSpoken == "1 minute")
     #expect(Duration.seconds(90).workoutLengthText == "2 min")
     #expect(Duration.seconds(45 * 60).workoutLengthText == "45 min")
-    #expect(Duration.seconds(59 * 60 + 29).workoutLengthText == "59 min")
+    #expect(Duration.seconds(59 * 60 + 29.5).workoutLengthText == "59 min")
   }
 
   @Test("From an hour up it is hours and minutes")

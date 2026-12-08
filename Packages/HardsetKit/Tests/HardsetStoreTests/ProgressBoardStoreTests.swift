@@ -67,6 +67,74 @@ struct ProgressBoardStoreTests {
     try store.finishSession(id, at: date.addingTimeInterval(3600))
   }
 
+  @Test("Board benchmark aggregation preserves the full working-set trend")
+  func benchmarkAggregationParity() async throws {
+    let database = try migratedDatabase()
+    let press = try exercise(database, "Press", modality: "barbell")
+    try train(database, press, sets: [(100, 1), (100, 1), (80, 6), (70, 22)], daysAgo: 42)
+    try train(database, press, sets: [(90, 3), (90, 3), (90.005, 7)], daysAgo: 20)
+    try train(database, press, sets: [(95, 7), (95, 7), (91, 10)], daysAgo: 11)
+    try train(database, press, sets: [(100, 5), (100, 5), (110, 1)], daysAgo: 0)
+    let samples = try ProgressionStore(database: database).samples(for: press)
+
+    let board = try await ProgressBoardStore(database: database).loadBoard()
+    let row = try #require(board.sections.first?.rows.first)
+    let expected = ProgressTrendAnalyzer.trend(
+      key: ProgressionKey(exerciseID: press), samples: samples, incrementKg: nil, estimatesOneRepMax: true)
+    #expect(row.trend == expected)
+  }
+
+  @Test("Board benchmarks and change working agree across a submillisecond boundary", arguments: [true, false])
+  func benchmarkTimestampPrecision(insideBand: Bool) async throws {
+    let database = try migratedDatabase()
+    let press = try exercise(database, "Press", modality: "barbell")
+    let baselineFraction = insideBand ? "000850" : "000950"
+    try await database.write { db in
+      for (timestamp, weightKg) in [
+        ("2026-05-15 12:00:00.\(baselineFraction)", 80.0),
+        ("2026-06-19 12:00:00.000900", 100.0),
+      ] {
+        let session = SessionID()
+        let date = try #require(StoredDate.date(timestamp))
+        try Session.insert {
+          Session.Draft(id: session.rawValue, startedAt: date - 300, finishedAt: date + 300)
+        }.execute(db)
+        // Restore inserts the original text, which can carry more precision than a native write.
+        try db.execute(sql: """
+          INSERT INTO loggedSets (sessionID, exerciseID, weightKg, reps, completedAt)
+          VALUES (?, ?, ?, 1, ?)
+          """, arguments: [session.description, press.description, weightKg, timestamp])
+      }
+    }
+
+    let key = ProgressionKey(exerciseID: press)
+    let samples = try ProgressionStore(database: database).samples(for: press)
+    let expected = try #require(ProgressTrendAnalyzer.trend(
+      key: key, samples: samples, incrementKg: nil, estimatesOneRepMax: true))
+    #expect(expected.sixWeekChange == (insideBand ? 0.25 : nil))
+
+    let store = ProgressBoardStore(database: database)
+    let board = try await store.loadBoard()
+    let row = try #require(board.sections.first?.rows.first)
+    #expect(row.trend == expected)
+    let working = try await store.loadChangeWorking(for: key, format: WorkedFromFormat(unit: .kilograms))
+    #expect((working != nil) == insideBand)
+  }
+
+  @Test("Reading the progress board leaves its generation unchanged and writes advance it")
+  func generationChangesOnWrite() async throws {
+    let database = try migratedDatabase()
+    let store = ProgressBoardStore(database: database)
+    let empty = try await store.generation()
+    _ = try await store.loadBoard()
+    #expect(try await store.generation() == empty)
+    let press = try exercise(database, "Press")
+    let catalogChange = try await store.generation()
+    #expect(catalogChange != empty)
+    try train(database, press, sets: [(80, 8)], daysAgo: 0)
+    #expect(try await store.generation() != catalogChange)
+  }
+
   @Test("Movements are grouped by their body part, with untagged ones last")
   func boardGroupsByBodyPart() async throws {
     let database = try migratedDatabase()

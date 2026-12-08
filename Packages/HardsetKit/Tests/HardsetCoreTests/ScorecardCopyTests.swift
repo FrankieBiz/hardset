@@ -41,6 +41,13 @@ struct ScorecardCopyTests {
     #expect(ScorecardCopy.gainText(card(entries: [], beaten: 0, compared: 1, records: 0)) == nil)
   }
 
+  @Test func invisibleGainHasNoDisplayOrShareText() {
+    let scorecard = card(
+      entries: [], beaten: 1, compared: 1, records: 0, gain: ("Press", 0.004, .estimatedMax))
+    #expect(ScorecardCopy.gainText(scorecard) == nil)
+    #expect(ScorecardCopy.gainShareText(scorecard) == nil)
+  }
+
   @Test("A movement's mark is what grew, 'Record' when only a record applies, or its plain status")
   func entryMarks() {
     let beat = WorkoutScorecard.Outcome.beat(.beat(addedKg: 0, addedReps: 1))
