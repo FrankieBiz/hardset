@@ -19,8 +19,15 @@ public enum RetiredAlarmDisposition: Equatable, Sendable {
 }
 
 public enum RestAlarmLedger {
-  /// `found` is `nil` when the OS could not say whether the alarm exists.
-  public static func disposition(authorized: Bool, found: Bool?) -> RetiredAlarmDisposition {
+  /// `found` is `nil` when the OS could not say whether the alarm exists. `wasScheduled` is the
+  /// journal's own record of whether the alarm was ever handed to the OS (see
+  /// `RestCheckpoint.RetiredAlarm`): an alarm that never was has nothing to cancel, so the OS's
+  /// silence about it, which a denied app cannot read either way, is no reason to keep its ID. An
+  /// alarm the OS does show is still canceled, whatever the journal says.
+  public static func disposition(
+    authorized: Bool, found: Bool?, wasScheduled: Bool = true
+  ) -> RetiredAlarmDisposition {
+    if !wasScheduled && found != true { return .drop }
     if authorized {
       // An absent alarm is already gone. A present one, or one the OS would not describe, is
       // canceled, and a failure to do so is reported rather than forgotten.

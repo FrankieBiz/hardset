@@ -1,4 +1,5 @@
 import HardsetCore
+import Observation
 import SwiftUI
 
 /// The live workout screen.
@@ -72,8 +73,13 @@ public struct SessionView: View {
   @State private var keypad: KeypadTarget?
   /// The last target, kept so the keypad still names its set while it slides away.
   @State private var shownKeypad: KeypadTarget?
-  /// What is being typed, in the display unit. Written back to the targeted draft on every key.
-  @State private var keypadBuffer = NumericEntryBuffer()
+  /// What is being typed, in the display unit, held in an object of its own so that a key
+  /// re-evaluates only the views that read the digits: the pad, and the one card being edited
+  /// (`KeypadTypedText`). At ordinary sizes the digits are written to the targeted draft when the
+  /// lifter leaves the figure (`commitKeypadDraft`), not on every key, so a keystroke does not rebuild
+  /// the other cards and the workout's totals. At accessibility sizes the real bound row sits above
+  /// the pad and must show and validate what is typed as it is typed, so each key still writes through.
+  @State private var keypadEdit = KeypadEditState()
   /// The keypad's measured height, so the sheet is exactly as tall as its keys. Seeded with a
   /// close estimate so the first presentation does not visibly resize.
   @State private var padHeight: CGFloat = 500
@@ -83,8 +89,13 @@ public struct SessionView: View {
   /// Keep the covered session's bottom reservation unchanged during the AX logger.
   @State private var sessionBottomInsetHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
-  /// be refused or queued while the keypad is still presented.
-  @State private var afterKeypadCloses: (() -> Void)?
+  /// be refused or queued while the keypad is still presented. A request waits for the dismissal of the
+  /// keypad it was made on, the latest one wins, and it is dropped when the lifter puts the keypad on a
+  /// figure again (`PendingAfterDismiss`).
+  @State private var afterDismiss = PendingAfterDismiss<() -> Void>()
+  /// The rest control last pressed, so the rest's end can be spoken by this screen: the rest bar is
+  /// removed in the same update that ends the rest, and cannot speak it itself.
+  @State private var restIntent: RestSpeechCopy.Intent?
   @State private var scrollRequest: ScrollRequest?
   /// Counts taps on the rest controls, so each is felt. Kept here rather than in the rest bar,
   /// which leaves the hierarchy the moment a −15 or Skip ends the rest.
@@ -401,7 +412,7 @@ public struct SessionView: View {
           guard keypad == nil, let next = firstUnloggedSlot else { return }
           beginEditing(exerciseID: next.exerciseID, slotID: next.slotID, field: .weight)
         } else if keypad != nil {
-          keypad = nil
+          closeKeypadState()
         }
       }
       // A row the keypad is on can change underneath it: logged from its own check, removed, moved
@@ -412,19 +423,32 @@ public struct SessionView: View {
         // A saved figure's keystrokes live in the keypad's buffer until they are written, so the
         // row is not reseeded from under them. Only the row going away, or being undone, ends it.
         if target.isCorrection {
-          if slot?.isLogged != true { keypad = nil }
+          if slot?.isLogged != true { closeKeypadState() }
           return
         }
         guard let slot, !slot.isLogged else {
-          keypad = nil
+          closeKeypadState()
           return
         }
+        // The digits typed at ordinary sizes are not in the draft until they are written, and the
+        // row beside the pad is shown them (`typedDraftBinding`), so a step on the row steps from
+        // them and arrives here as a draft that differs from the buffer. It is the newer figure.
         if !Self.buffer(keypadBuffer, agreesWith: slot.draft, field: target.field, unit: unit) {
           keypadBuffer = Self.buffer(for: slot.draft, field: target.field, unit: unit)
         }
       }
       // The buffer is in the display unit; a unit change mid-entry would write pounds as kilograms.
-      .onChange(of: unit) { keypad = nil }
+      .onChange(of: unit) { closeKeypadState() }
+      // The pad changes between a sheet that writes on leaving a figure and a full-screen logger that
+      // writes on every key, so what was typed under the first is written before the second takes it.
+      .onChange(of: dynamicTypeSize) {
+        if keypad != nil { commitKeypadDraft() }
+      }
+      // Digits typed and not yet written are not lost if the screen goes while the keypad is up.
+      .onDisappear { commitKeypadDraft() }
+      // A request that waits for the keypad to leave runs at the latest after a bounded wait, for a
+      // dismissal the system never reports, as when the sheet becomes a full-screen cover.
+      .task(id: afterDismiss.generation) { await flushStalledClose() }
   }
 
   /// What the phone says and feels: the clank engine, and every announcement a lifter cannot see.
@@ -450,8 +474,27 @@ public struct SessionView: View {
         Self.restEndedByDeadline(from: old, to: new, alarmless: restEndsSilently) ? Tokens.Haptic.warning : nil
       }
       .onChange(of: restState) { old, new in
-        if let announcement = Self.restAnnouncement(from: old, to: new, alarmless: restEndsSilently) {
+        if let announcement = Self.restAnnouncement(
+          from: old, to: new, alarmless: restEndsSilently, intent: restIntent)
+        {
           AccessibilityNotification.Announcement(announcement).post()
+        }
+        // The press has been answered, or never will be: it is not the cause of the next change.
+        restIntent = nil
+      }
+      // The finish question is about the workout as it was when it was asked, so it goes when a set is
+      // logged or taken back, when the keypad opens, and when a failure or a record arrives.
+      .onChange(of: bottomStackState) { old, new in
+        guard isConfirmingFinish,
+          !SessionBottomStackPolicy.keepsFinishQuestion(from: old, to: new)
+        else { return }
+        setConfirming(false)
+      }
+      // The working's failure is drawn under a control the lifter just pressed, away from where focus
+      // is, so it is said as well as drawn.
+      .onChange(of: recordsWorkingError) { _, message in
+        if let message {
+          AccessibilityNotification.Announcement(message).post()
         }
       }
       .onChange(of: records) { _, records in
@@ -660,16 +703,28 @@ public struct SessionView: View {
     return nil
   }
 
+  /// A movement's card. The digits being typed are read inside `KeypadTypedText`'s own body and only
+  /// for the card the keypad is on, so a key re-evaluates that one card, not this screen's body and
+  /// every card in it.
   private func card(for exercise: Binding<ExerciseLogState>) -> some View {
+    let editsThisCard = keypad?.exerciseID == exercise.wrappedValue.id
+    return KeypadTypedText(edit: keypadEdit, isEditing: editsThisCard) { typedText in
+      cardContent(for: exercise, editingText: typedText)
+    }
+  }
+
+  private func cardContent(for exercise: Binding<ExerciseLogState>, editingText: String?)
+    -> some View
+  {
     let id = exercise.wrappedValue.id
     let index = exercises.firstIndex { $0.id == id }
     let isFirst = index == exercises.indices.first
     let isLast = index == exercises.indices.last
     let editsThisCard = keypad?.exerciseID == id
     return ExerciseSectionView(
-      state: exercise,
+      state: editsThisCard ? typedDraftBinding(exercise) : exercise,
       unit: unit,
-      onLogSet: { slot in onLogSet(id, slot) },
+      onLogSet: { slot in logFromRow(id, slot) },
       onStartRest: onStartRest.map { start in { duration in start(id, duration) } },
       onSelectMachine: machineChipAction(for: exercise.wrappedValue),
       machineNeedsGym: machineChipNeedsGym && exercise.wrappedValue.canChooseMachine,
@@ -684,7 +739,7 @@ public struct SessionView: View {
       allowsCorrection: onCorrectSet != nil,
       editingSlotID: editsThisCard ? keypad?.slotID : nil,
       editingField: editsThisCard ? keypad?.field : nil,
-      editingText: editsThisCard ? keypadBuffer.displayText : nil,
+      editingText: editingText,
       relocatedSlotID: dynamicTypeSize.isAccessibilitySize && editsThisCard ? keypad?.slotID : nil,
       onBeginEditing: { slot, field in
         beginEditing(exerciseID: id, slotID: slot.id, field: field)
@@ -781,55 +836,62 @@ public struct SessionView: View {
         .frame(height: max(0, padHeight + Self.homeIndicatorAllowance - outerBottomInset))
         .accessibilityHidden(true)
     } else {
+      let visibility = SessionBottomStackPolicy.visibility(
+        isConfirmingFinish: isConfirmingFinish, loggedSetCount: loggedSetCount,
+        hasError: errorMessage != nil, hasRecords: !records.isEmpty,
+        wantsCorrectionHint: isShowingCorrectionHint, restIsActive: !isRestIdle)
       VStack(spacing: Tokens.Spacing.snug) {
-        // The finish question replaces every transient: it is the one thing that must be read
+        // A failed write is stated, not swallowed, and never hidden: the finish question stands in for
+        // the records, the hint and the rest bar below, but not for this. The row it belongs to is
+        // still unlogged, so the user can retry rather than discovering the gap days later.
+        if visibility.showsError, let errorMessage {
+          HardsetBanner(.error, message: errorMessage, onDismiss: onDismissError)
+            .padding(.horizontal, Tokens.Spacing.regular)
+            .hardsetArrival()
+        }
+        // The finish question replaces the other transients: it is the one thing that must be read
         // and answered now, and the rest bar returns when the lifter keeps training.
-        if !isConfirmingFinish {
-          if let errorMessage {
-            // A failed write is stated, not swallowed. The row it belongs to is still unlogged,
-            // so the user can retry rather than discovering the gap days later.
-            HardsetBanner(.error, message: errorMessage, onDismiss: onDismissError)
-              .padding(.horizontal, Tokens.Spacing.regular)
-              .hardsetArrival()
-          }
-          if !records.isEmpty {
-            recordsNotice
-              .reachTarget(.recordNotice)
-              .padding(.horizontal, Tokens.Spacing.regular)
-              .hardsetArrival(beat: .follow)
-          }
-          if isShowingCorrectionHint {
-            correctionHint
-              .padding(.horizontal, Tokens.Spacing.regular)
-              .hardsetArrival(beat: .follow)
-          }
-          // The log moment's follow beat: the bar is inserted when a rest begins, and fades in just
-          // after the stamp lands instead of cutting in at full strength on a clock of its own.
-          // Idle draws nothing, so it is not in the hierarchy then, which is also what lets its
-          // arrival be an insertion. It leaves at once, as every message does.
-          if !isRestIdle {
-            RestBarView(
-              state: restState,
-              metadata: restMetadata,
-              nextRest: restExerciseID.flatMap { lastRest[$0] },
-              restChoices: ExerciseSectionView.restChoices,
-              onChooseNextRest: restChooser,
-              onAdjust: { delta in
-                restControlTaps += 1
-                onAdjustRest(delta)
-              },
-              onPauseResume: {
-                restControlTaps += 1
-                onPauseResumeRest()
-              },
-              onSkip: {
-                restControlTaps += 1
-                onSkipRest()
-              }
-            )
-            .reachTarget(.restBar)
+        if visibility.showsRecords {
+          recordsNotice
+            .reachTarget(.recordNotice)
+            .padding(.horizontal, Tokens.Spacing.regular)
             .hardsetArrival(beat: .follow)
-          }
+        }
+        if visibility.showsCorrectionHint {
+          correctionHint
+            .padding(.horizontal, Tokens.Spacing.regular)
+            .hardsetArrival(beat: .follow)
+        }
+        // The log moment's follow beat: the bar is inserted when a rest begins, and fades in just
+        // after the stamp lands instead of cutting in at full strength on a clock of its own.
+        // Idle draws nothing, so it is not in the hierarchy then, which is also what lets its
+        // arrival be an insertion. It leaves at once, as every message does.
+        if visibility.showsRestBar {
+          RestBarView(
+            state: restState,
+            metadata: restMetadata,
+            nextRest: restExerciseID.flatMap { lastRest[$0] },
+            restChoices: ExerciseSectionView.restChoices,
+            onChooseNextRest: restChooser,
+            onAdjust: { delta in
+              restControlTaps += 1
+              restIntent = RestSpeechCopy.Intent(control: .adjust(delta), at: Date())
+              onAdjustRest(delta)
+            },
+            onPauseResume: {
+              restControlTaps += 1
+              restIntent = RestSpeechCopy.Intent(control: .pauseResume, at: Date())
+              onPauseResumeRest()
+            },
+            onSkip: {
+              restControlTaps += 1
+              // The bar leaves with the rest, before it could say so: this screen says it.
+              restIntent = RestSpeechCopy.Intent(control: .skip, at: Date())
+              onSkipRest()
+            }
+          )
+          .reachTarget(.restBar)
+          .hardsetArrival(beat: .follow)
         }
         finishControls
           .padding(.horizontal, Tokens.Spacing.regular)
@@ -876,17 +938,26 @@ public struct SessionView: View {
     return end <= now.addingTimeInterval(1)
   }
 
-  /// What VoiceOver is told when a rest starts or runs out on its own. The bar's countdown is not
-  /// focused when it appears, so without this a rest began and ended in silence.
+  /// What VoiceOver is told when a rest starts, runs out on its own, or is ended by a control. The
+  /// bar's countdown is not focused when it appears, so without this a rest began and ended in
+  /// silence. The bar is removed in the same update that ends the rest, so a skip, or a minus 15 that
+  /// reaches zero, cannot be spoken by the bar; `intent`, the control last pressed, says which of them
+  /// ended it. A rest that ran out on its own has no press behind it and is never reported as a skip.
   static func restAnnouncement(
-    from old: RestTimerState, to new: RestTimerState, alarmless: Bool, now: Date = Date()
+    from old: RestTimerState, to new: RestTimerState, alarmless: Bool,
+    intent: RestSpeechCopy.Intent? = nil, now: Date = Date()
   ) -> String? {
     if case .idle = old, case .running(let end) = new {
       let seconds = max(0, end.timeIntervalSince(now)).rounded()
       return "Resting, \(ExerciseSectionView.spoken(.seconds(seconds)))"
     }
+    if old != .idle, new == .idle,
+      let spoken = RestSpeechCopy.endAnnouncement(for: intent, now: now)
+    {
+      return spoken
+    }
     if restEndedByDeadline(from: old, to: new, alarmless: alarmless, now: now) {
-      return "Rest over"
+      return RestSpeechCopy.over
     }
     return nil
   }
@@ -1315,11 +1386,13 @@ public struct SessionView: View {
         value: String(volume.workingSets)),
       StatLedger.Item(label: volume.reps == 1 ? "Rep" : "Reps", value: String(volume.reps)),
     ]
-    if volume.volumeKg > 0 {
-      let displayed = Int(unit.fromKilograms(volume.volumeKg).rounded())
+    // Rounded in the unit the lifter reads before the test for nothing, as every other screen does:
+    // 0.4 kg is "0 kg", and a line that says so claims a volume nobody lifted.
+    let displayedVolume = unit.fromKilograms(volume.volumeKg).rounded()
+    if displayedVolume > 0 {
       items.append(
         StatLedger.Item(
-          label: "Volume", value: displayed.formatted(.number), unit: unit.abbreviation
+          label: "Volume", value: Int(displayedVolume).formatted(.number), unit: unit.abbreviation
         )
       )
     }
@@ -1338,13 +1411,13 @@ public struct SessionView: View {
   private var volumeDescription: String {
     let volume = SessionVolume(exercises: exercises)
     guard !volume.isEmpty else { return "No sets logged yet" }
-    let displayed = unit.fromKilograms(volume.volumeKg)
+    let displayedVolume = unit.fromKilograms(volume.volumeKg).rounded()
     var parts = [
       volume.workingSets == 1 ? "1 set" : "\(volume.workingSets) sets",
       volume.reps == 1 ? "1 rep" : "\(volume.reps) reps",
     ]
-    if volume.volumeKg > 0 {
-      parts.append("\(Int(displayed.rounded())) \(unit.abbreviation) volume")
+    if displayedVolume > 0 {
+      parts.append("\(Int(displayedVolume)) \(unit.abbreviation) volume")
     }
     if volume.warmupSets > 0 {
       parts.append(volume.warmupSets == 1 ? "1 warm-up" : "\(volume.warmupSets) warm-ups")
@@ -1353,6 +1426,28 @@ public struct SessionView: View {
   }
 
   // MARK: - Keypad
+
+  /// The digits being typed. A view of `keypadEdit`, so the screen's own code reads and writes it as
+  /// it always has while the storage is the isolated object.
+  private var keypadBuffer: NumericEntryBuffer {
+    get { keypadEdit.buffer }
+    nonmutating set { keypadEdit.buffer = newValue }
+  }
+
+  /// Refuses a "Log set" tap that lands too soon after the keypad moved to a field, with nothing
+  /// typed: Next and Log set are drawn in the same place, and the reps Next opens are prefilled. Kept
+  /// in `keypadEdit`, outside the screen's state, because every key notes an entry in it.
+  private var keypadLogGuard: KeypadLogGuard {
+    get { keypadEdit.logGuard }
+    nonmutating set { keypadEdit.logGuard = newValue }
+  }
+
+  /// What the finish question depends on (`SessionBottomStackPolicy`).
+  private var bottomStackState: SessionBottomStackPolicy.State {
+    SessionBottomStackPolicy.State(
+      loggedSetCount: loggedSetCount, isKeypadOpen: keypad != nil, hasError: errorMessage != nil,
+      errorEvent: errorEvent, records: records)
+  }
 
   private var isKeypadPresented: Binding<Bool> {
     Binding(get: { keypad != nil }, set: { if !$0 { dismissKeypad() } })
@@ -1395,19 +1490,45 @@ public struct SessionView: View {
     guard let opened = slot(exerciseID: exerciseID, slotID: slotID) else { return }
     let isCorrection = opened.isLogged
     guard !isCorrection || onCorrectSet != nil else { return }
+    // The lifter is putting the keypad on a figure, so whatever was asked for while the last one was
+    // leaving is stale and must not fire later, over this one.
+    if afterDismiss.hasPending { afterDismiss.discard() }
     // Opening a saved figure is what the hint teaches, so there is nothing left to teach.
     if isCorrection { onDismissCorrectionHint?() }
     let target = KeypadTarget(
       exerciseID: exerciseID, slotID: slotID, field: field, isCorrection: isCorrection)
-    if keypad != target {
+    let retargets = keypad != target
+    if retargets {
+      // Digits typed into the figure being left are written to its row before the keypad moves on,
+      // so Next carries the weight to the reps and a tap on another figure keeps what was typed.
+      commitKeypadDraft()
       guard commitCorrection() else { return }
       // Read again: writing the correction changed the row it came from.
       guard let current = slot(exerciseID: exerciseID, slotID: slotID) else { return }
       keypadBuffer = Self.buffer(for: current.draft, field: field, unit: unit)
     }
     keypadBuffer.replaceOnFirstEntry = !keypadBuffer.isEmpty
+    // A keypad that was not up is a new presentation, numbered, so a late report from the sheet that
+    // just left cannot run what is asked of this one.
+    if keypad == nil { afterDismiss.presentationBegan() }
     keypad = target
     shownKeypad = target
+    // Every retarget starts the guard again: the figure the keypad opened on is not one the lifter
+    // has confirmed yet, whatever they typed on the last one.
+    if retargets { keypadLogGuard.arm() }
+  }
+
+  /// Writes the digits typed into an unsaved row's figure to its draft, when they differ from what
+  /// the draft holds. At ordinary sizes this is the only write: the digits live in the keypad's own
+  /// state until the lifter leaves the figure, so a key does not rebuild the screen. It runs on Next,
+  /// on a tap on another figure, on Done and every other way the keypad closes, and before a set is
+  /// logged from the pad or from the row's own check. The comparison is what keeps an untouched
+  /// figure from being written through a rounded pounds display: only typed digits are written.
+  private func commitKeypadDraft() {
+    guard let target = keypad, !target.isCorrection, let slot = targetedSlot, !slot.isLogged,
+      !Self.buffer(keypadBuffer, agreesWith: slot.draft, field: target.field, unit: unit)
+    else { return }
+    writeKeypadValue()
   }
 
   /// Writes the correction typed into a saved figure, if one was typed. `true` when there was
@@ -1439,7 +1560,18 @@ public struct SessionView: View {
   /// Closes the keypad, writing a correction typed into a saved figure first. A failed write still
   /// closes it: the row reads what it was saved with and the banner says the correction was not.
   private func dismissKeypad() {
+    commitKeypadDraft()
     commitCorrection()
+    keypadLogGuard.disarm()
+    closeKeypadState()
+  }
+
+  /// Clears the keypad, and marks the dismissal as begun when a keypad was up: the sheet takes a moment
+  /// to leave, and whatever the lifter taps in that moment waits for it (`PendingAfterDismiss`). Every
+  /// way the keypad goes, Done, a swipe, a set logged from the pad or the row, a unit change, comes
+  /// through here, so none of them leaves a request free to run into the sheet as it leaves.
+  private func closeKeypadState() {
+    if keypad != nil { afterDismiss.dismissalBegan() }
     keypad = nil
   }
 
@@ -1453,9 +1585,25 @@ public struct SessionView: View {
 
   /// "Log set" on the keypad logs the row it names. The keypad closes when, and only when, the
   /// row is marked logged, which happens after the write succeeds.
+  ///
+  /// A tap that lands within half a second of the keypad moving to this figure, with nothing typed
+  /// since, is a double tap on Next and not a decision: Log set is where Next was, and the reps Next
+  /// opens are already prefilled. It is refused (`KeypadLogGuard`), and the lifter's next tap logs.
   private func logFromKeypad() {
+    guard keypadLogGuard.permitsLog else { return }
+    commitKeypadDraft()
     guard let target = keypad, let slot = targetedSlot else { return }
     onLogSet(target.exerciseID, slot)
+  }
+
+  /// A tap on a row's own check. While the keypad is on that row, the digits typed and not yet
+  /// written are written first, so the set that is saved is the set the lifter sees. The row is read
+  /// again afterwards: the one the row's check was drawn from holds the figures from before.
+  private func logFromRow(_ exerciseID: UUID, _ slot: SetSlot) {
+    if let target = keypad, target.exerciseID == exerciseID, target.slotID == slot.id {
+      commitKeypadDraft()
+    }
+    onLogSet(exerciseID, self.slot(exerciseID: exerciseID, slotID: slot.id) ?? slot)
   }
 
   private var keypadBinding: Binding<NumericEntryBuffer> {
@@ -1463,9 +1611,52 @@ public struct SessionView: View {
       get: { keypadBuffer },
       set: { buffer in
         keypadBuffer = buffer
-        writeKeypadValue()
+        // At accessibility sizes the real row above the pad is bound to the draft and says what it
+        // holds as it is typed, so the draft is written on every key. At ordinary sizes the digits
+        // stay here until the figure is left (`commitKeypadDraft`).
+        if dynamicTypeSize.isAccessibilitySize { writeKeypadValue() }
       }
     )
+  }
+
+  /// Whether Log set can log the row the keypad is on with `buffer` typed into it: the draft as it
+  /// would be written. Asked from inside the pad's own body, so the digits are read there and a key
+  /// does not re-evaluate the screen. A saved set being corrected has no Log set, and its draft is
+  /// complete.
+  private func keypadLogsWith(_ buffer: NumericEntryBuffer) -> Bool {
+    guard let target = keypad, let slot = targetedSlot else { return false }
+    if target.isCorrection { return slot.draft.isLoggable }
+    return KeypadTypedDraft.applying(
+      buffer, to: slot.draft, figure: target.field.keypadFigure, unit: unit
+    ).isLoggable
+  }
+
+  /// The binding the card the keypad is on is given, so the row sees what has been typed. At ordinary
+  /// sizes the digits are written to the draft only when the figure is left, and a row that was shown
+  /// the draft would step a stale figure, replacing the digits, and keep a blank weight's steps dimmed
+  /// however much had been typed. This one reads as the stored state with the typed digits applied to
+  /// the unsaved row being edited (`KeypadTypedDraft`), and writes straight through, so a step on the
+  /// row carries the digits with it. It is read inside the edited card's own body, so a key
+  /// re-evaluates that card and nothing else.
+  private func typedDraftBinding(_ exercise: Binding<ExerciseLogState>) -> Binding<ExerciseLogState> {
+    Binding(
+      get: { stateShowingTypedDigits(exercise.wrappedValue) },
+      set: { exercise.wrappedValue = $0 }
+    )
+  }
+
+  private func stateShowingTypedDigits(_ state: ExerciseLogState) -> ExerciseLogState {
+    guard let target = keypad, !target.isCorrection, target.exerciseID == state.id,
+      let index = state.slots.firstIndex(where: { $0.id == target.slotID }),
+      !state.slots[index].isLogged
+    else { return state }
+    let stored = state.slots[index].draft
+    let shown = KeypadTypedDraft.shown(
+      stored, typing: keypadBuffer, figure: target.field.keypadFigure, unit: unit)
+    guard shown != stored else { return state }
+    var result = state
+    result.slots[index].draft = shown
+    return result
   }
 
   /// Writes only the field being edited. Editing reps must never round-trip an untouched
@@ -1477,28 +1668,48 @@ public struct SessionView: View {
       let slotIndex = exercises[exerciseIndex].slots.firstIndex(where: { $0.id == target.slotID }),
       !exercises[exerciseIndex].slots[slotIndex].isLogged
     else { return }
-    switch target.field {
-    case .weight:
-      exercises[exerciseIndex].slots[slotIndex].draft.weightKg = keypadBuffer.value.map(unit.toKilograms)
-    case .reps:
-      exercises[exerciseIndex].slots[slotIndex].draft.reps = keypadBuffer.value.flatMap { Int(exactly: $0) }
-    }
+    exercises[exerciseIndex].slots[slotIndex].draft = KeypadTypedDraft.applying(
+      keypadBuffer, to: exercises[exerciseIndex].slots[slotIndex].draft,
+      figure: target.field.keypadFigure, unit: unit)
   }
 
   /// Closes the keypad, then runs `action` once it has gone. Runs it at once when no keypad is up.
+  ///
+  /// A request made while the keypad is still leaving, including one made just after Done, waits for
+  /// that sheet instead of running into it. Only the latest request runs: two would set this screen's
+  /// sheet state twice in one pass, and the lifter never saw the first.
   private func closeKeypad(then action: @escaping () -> Void) {
-    guard keypad != nil else {
+    switch afterDismiss.request(action, keypadIsPresented: keypad != nil) {
+    case .runNow:
       action()
-      return
+    case .beginDismissal:
+      dismissKeypad()
+    case .waitForDismissal:
+      break
     }
-    afterKeypadCloses = action
-    dismissKeypad()
   }
 
+  /// The system reported a keypad sheet has gone. It does not say which sheet, and the `onDismiss` it
+  /// calls is the screen's latest, not the closure the sheet was presented with, so the report cannot
+  /// carry a presentation number. `PendingAfterDismiss` takes reports in the order the dismissals
+  /// began, runs only what was asked of that presentation or an older one, and treats the next report
+  /// after the fallback has retired a presentation as that presentation's own, arriving late.
   private func keypadDidDismiss() {
-    let action = afterKeypadCloses
-    afterKeypadCloses = nil
-    action?()
+    afterDismiss.finishDismissal()?()
+  }
+
+  /// The bounded fallback for a dismissal the system never reports, as when the sheet swaps for a
+  /// full-screen cover while the text size changes with the keypad up. It waits for the newest
+  /// dismissal that is owed, then finishes it as a report would, once, unless that keypad is the one
+  /// still up. Without a request waiting it still clears the in-flight mark, so a report that never
+  /// came cannot hold every later request for ever. It names the presentation it retires, and that
+  /// presentation's report, if it does arrive late, is not taken for a newer sheet's.
+  private func flushStalledClose() async {
+    guard let presentation = afterDismiss.latestLeaving else { return }
+    try? await Task.sleep(for: PendingAfterDismissTiming.fallbackDelay)
+    guard !Task.isCancelled else { return }
+    afterDismiss
+      .flushStalled(through: presentation, keypadIsPresented: keypad != nil)?()
   }
 
   /// "Leg Press · Set 2": which set the keypad is writing to, since the row may be under it.
@@ -1552,7 +1763,7 @@ public struct SessionView: View {
         exercise: exercise, slot: $exercises[exerciseIndex].slots[slotIndex], unit: unit,
         accentOverride: false, allowsCorrection: onCorrectSet != nil,
         editingField: target.field, editingText: keypadBuffer.displayText,
-        onLog: { onLogSet(target.exerciseID, slot) },
+        onLog: { logFromRow(target.exerciseID, slot) },
         onBeginEditing: { field in
           beginEditing(exerciseID: target.exerciseID, slotID: target.slotID, field: field)
         },
@@ -1576,7 +1787,9 @@ public struct SessionView: View {
       // The keypad covers the bottom of the screen where errors are shown, so a set that fails
       // to log from here says so here.
       if let errorMessage {
-        HardsetBanner(.error, message: errorMessage)
+        // Dismissible here as it is below: at accessibility sizes this banner is tall, in the logger's
+        // scroll, and without a way to put it away it would stay over the pad until the keypad closed.
+        HardsetBanner(.error, message: errorMessage, onDismiss: onDismissError)
           .padding(.horizontal, Tokens.Spacing.regular)
           .padding(.top, Tokens.Spacing.loose)
       }
@@ -1590,7 +1803,8 @@ public struct SessionView: View {
         onNext: field == .weight ? { advanceToReps() } : nil,
         // A correction has no "Log set": the set is already logged, and Done writes the change.
         onLog: field == .reps && target?.isCorrection != true ? { logFromKeypad() } : nil,
-        canLog: targetedSlot?.draft.isLoggable ?? false,
+        canLogBuffer: { buffer in keypadLogsWith(buffer) },
+        onEntry: { keypadLogGuard.noteEntry() },
         weightSteps: QuickSteps.weight(machineIncrementKg: machineIncrementKg, unit: unit)
       )
       .reachTarget(.keypad)
@@ -1653,21 +1867,12 @@ public struct SessionView: View {
   }
 
   /// Whether the keypad's text already says what the draft holds. The keypad's own writes always
-  /// agree; a disagreement means the draft was changed by something else.
+  /// agree; a disagreement means digits were typed, or the draft was changed by something else.
   static func buffer(
     _ buffer: NumericEntryBuffer, agreesWith draft: SetEntryDraft, field: SetRowField,
     unit: WeightUnit
   ) -> Bool {
-    switch field {
-    case .weight:
-      let typed = buffer.value.map(unit.toKilograms)
-      if let saved = draft.weightKg, let typed {
-        return abs(saved - typed) <= unit.toKilograms(0.005) + 1e-10
-      }
-      return draft.weightKg == typed
-    case .reps:
-      return buffer.value.flatMap { Int(exactly: $0) } == draft.reps
-    }
+    KeypadTypedDraft.agrees(buffer, with: draft, figure: field.keypadFigure, unit: unit)
   }
 
   // MARK: - Shared
@@ -1694,6 +1899,44 @@ public struct SessionView: View {
 
   static func setCount(_ count: Int) -> String {
     count == 1 ? "1 set" : "\(count) sets"
+  }
+}
+
+extension SetRowField {
+  /// The same figure, named for Core, which does not know the row.
+  fileprivate var keypadFigure: KeypadFigure {
+    switch self {
+    case .weight: .weight
+    case .reps: .reps
+    }
+  }
+}
+
+/// The digits being typed into the keypad, in an object of their own.
+///
+/// Held in `@State` as a reference, so replacing the digits does not change the screen's state. Only
+/// a view that reads `buffer` inside its own body depends on it, which is the point: a key then
+/// re-evaluates the pad and the one card being edited, and not the screen around them.
+@MainActor
+@Observable
+private final class KeypadEditState {
+  var buffer = NumericEntryBuffer()
+  /// Noted on every key and read only when Log set is tapped, so nothing observes it: a change must
+  /// not re-evaluate anything.
+  @ObservationIgnored var logGuard = KeypadLogGuard()
+}
+
+/// A card that reads the digits being typed from inside its own body, and only when it is the card
+/// the keypad is on. The screen builds the card through `content`, which is called here, so the read
+/// belongs to this view and a key invalidates it and nothing above it. Every card is wrapped, edited
+/// or not, so a card keeps its identity when the keypad opens on it and closes again.
+private struct KeypadTypedText<Content: View>: View {
+  let edit: KeypadEditState
+  let isEditing: Bool
+  let content: (String?) -> Content
+
+  var body: some View {
+    content(isEditing ? edit.buffer.displayText : nil)
   }
 }
 

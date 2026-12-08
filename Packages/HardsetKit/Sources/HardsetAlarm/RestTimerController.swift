@@ -191,10 +191,16 @@ public final class RestTimerController {
 
   /// Writes the desired state, and changes what the lifter sees only once it is durable.
   private func transition(to state: RestTimerState, metadata: RestMetadata?) async {
-    var retired = checkpoint.retiredAlarmIDs
-    if let old = checkpoint.alarmID { retired.append(old) }
+    var retired = checkpoint.retiredAlarms
+    // Whether the OS was ever asked for the alarm being retired: the journal records the attempt
+    // before the request (`scheduledAlarmID`), so an alarm that may exist reads as scheduled. One
+    // that was never asked for, which is every rest's alarm while alarms are denied, has nothing to
+    // cancel, and is forgotten at the next reconciliation instead of piling up for ever.
+    if let old = checkpoint.alarmID {
+      retired.append(.init(id: old, wasScheduled: checkpoint.scheduledAlarmID == old))
+    }
     let updated = RestCheckpoint(state: state, metadata: metadata,
-      alarmID: state.isRunning ? UUID() : nil, retiredAlarmIDs: Array(Set(retired)))
+      alarmID: state.isRunning ? UUID() : nil, retiredAlarms: Self.merged(retired))
     do {
       guard configured, let save else { throw RestControllerError.journalUnavailable }
       try await save(updated)
@@ -209,6 +215,18 @@ public final class RestTimerController {
       if configured { pendingTransition = (state, metadata) }
       lastError = error
     }
+  }
+
+  /// One entry per alarm ID, in the order first retired. An ID that was ever scheduled stays
+  /// scheduled: the flag only ever says "might exist", never takes that back.
+  private static func merged(_ alarms: [RestCheckpoint.RetiredAlarm]) -> [RestCheckpoint.RetiredAlarm] {
+    var order: [UUID] = []
+    var scheduled: [UUID: Bool] = [:]
+    for alarm in alarms {
+      if scheduled[alarm.id] == nil { order.append(alarm.id) }
+      scheduled[alarm.id] = (scheduled[alarm.id] ?? false) || alarm.wasScheduled
+    }
+    return order.map { RestCheckpoint.RetiredAlarm(id: $0, wasScheduled: scheduled[$0] ?? true) }
   }
 
   /// Alarms that are off stay reported while a rest is on screen, so the caveat does not flicker
@@ -252,23 +270,26 @@ public final class RestTimerController {
       if !authorized, case .running(let end) = desired.state, end > .now {
         authorized = try await operations.requestAuthorization()
       }
-      var retained: [UUID] = []
-      for id in desired.retiredAlarmIDs {
+      var retained: [RestCheckpoint.RetiredAlarm] = []
+      for alarm in desired.retiredAlarms {
         // The OS may hide a denied app's alarms or refuse to describe them. `RestAlarmLedger` says
-        // what each answer means; a failed cancel is an error only while permission is granted.
-        let found: Bool? = try? operations.contains(id)
-        switch RestAlarmLedger.disposition(authorized: authorized, found: found) {
+        // what each answer means, including for an alarm the journal says was never scheduled; a
+        // failed cancel is an error only while permission is granted.
+        let found: Bool? = try? operations.contains(alarm.id)
+        switch RestAlarmLedger.disposition(
+          authorized: authorized, found: found, wasScheduled: alarm.wasScheduled)
+        {
         case .drop: break
-        case .keep: retained.append(id)
+        case .keep: retained.append(alarm)
         case .cancel:
-          do { try operations.cancel(id) } catch {
+          do { try operations.cancel(alarm.id) } catch {
             if authorized { throw error }
-            retained.append(id)
+            retained.append(alarm)
           }
         }
       }
       try await persist(RestCheckpoint(state: desired.state, metadata: desired.metadata,
-        alarmID: desired.alarmID, scheduledAlarmID: desired.scheduledAlarmID, retiredAlarmIDs: retained))
+        alarmID: desired.alarmID, scheduledAlarmID: desired.scheduledAlarmID, retiredAlarms: retained))
       if case .running(let end) = desired.state {
         if authorized, let id = desired.alarmID {
           let exists = try operations.contains(id)
@@ -283,6 +304,11 @@ public final class RestTimerController {
           // owed to the lifter. Cancelling it here would end a rest that has time left.
           if end > .now, let metadata = desired.metadata {
             if !exists {
+              // The attempt is journalled before the OS is asked. A crash between the two would
+              // otherwise leave an alarm the OS holds that the journal says was never requested,
+              // which is the one alarm the bounded cleanup of unscheduled IDs must never forget.
+              try await persist(RestCheckpoint(state: desired.state, metadata: desired.metadata,
+                alarmID: id, scheduledAlarmID: id, retiredAlarms: retained))
               try await operations.schedule(id, .seconds(max(0, end.timeIntervalSinceNow)), metadata)
             }
             try await persist(RestCheckpoint(state: desired.state, metadata: desired.metadata,
