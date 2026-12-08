@@ -114,6 +114,27 @@ struct PickerFailuresTests {
     #expect(failures.spoken == removal)
   }
 
+  @Test("A re-read the lifter's own tap caused is spoken again; one the screen made on its own is not")
+  func tappedRereadIsSpokenAgainAndPassiveIsNot() {
+    var failures = PickerFailures()
+    // The sheet opens and reads: a failure, spoken once.
+    failures.ownFailed(unreadable)
+    // The search, or the picker appearing, reads again and fails the same way: not news.
+    failures.ownFailed(unreadable)
+    #expect(failures.spokenCount == 1)
+
+    // The lifter taps "Add a machine" or "Add a gym", and the re-read after it fails with the words
+    // already on screen. They asked again, so they are told again.
+    failures.ownFailed(unreadable, speakingAgain: true)
+    #expect(failures.spokenCount == 2)
+    failures.ownFailed(unreadable, speakingAgain: true)
+    #expect(failures.spokenCount == 3)
+
+    // And the screen's own reads afterwards are quiet again.
+    failures.ownFailed(unreadable)
+    #expect(failures.spokenCount == 3)
+  }
+
   @Test("A read that failed, then succeeded, then failed again is spoken each time")
   func recoveredThenFailedAgain() {
     var failures = PickerFailures()
@@ -134,6 +155,27 @@ struct PickerFailuresTests {
     failures.readSucceeded()
 
     #expect(failures.banner == nil)
+  }
+
+  @Test("A read that recovers takes back what the sheet had waiting to say, and keeps counting")
+  func readSuccessWithdrawsWhatWasWaiting() {
+    var failures = PickerFailures()
+    // The picker opened on a failed read, so the sheet has it waiting to be spoken as it appears,
+    // a moment after the screen's own announcement. The read then succeeds inside that moment.
+    failures.ownFailed(unreadable)
+    #expect(failures.spoken == unreadable)
+    let counted = failures.spokenCount
+
+    failures.readSucceeded()
+
+    // Nothing is left to speak, so the pending announcement of the old failure has nothing to say.
+    #expect(failures.banner == nil)
+    #expect(failures.spoken == nil)
+    // The count is not rewound: a failure that comes back with the same words is still a new one.
+    #expect(failures.spokenCount == counted)
+    failures.ownFailed(unreadable)
+    #expect(failures.spokenCount == counted + 1)
+    #expect(failures.spoken == unreadable)
   }
 
   @Test("A choice that succeeds clears the refusal and keeps the list's own failure")

@@ -63,10 +63,14 @@ public nonisolated struct PickerFailures: Equatable, Sendable {
     if !sessionSpeaksIt { speak(message) }
   }
 
-  /// A read that worked starts the sheet over: whatever it was showing is no longer the case.
+  /// A read that worked starts the sheet over: whatever it was showing is no longer the case, and
+  /// whatever the sheet had waiting to say about it is withdrawn. A picker that opens on a failure
+  /// speaks it a moment after it appears, so a read that recovers inside that moment must leave
+  /// nothing to speak. `spokenCount` is not rewound, so the same failure coming back is still new.
   public mutating func readSucceeded() {
     ownFailure = nil
     choiceFailure = nil
+    spoken = nil
   }
 
   /// A choice that went through. The sheet's own failure is still true and stays.

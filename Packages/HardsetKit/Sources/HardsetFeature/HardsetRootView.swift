@@ -242,15 +242,7 @@ public struct HardsetRootView: View {
               await refreshLastWorkout()
               await refreshSavedWorkouts()
             }
-            do {
-              try model.refreshGyms()
-            } catch {
-              gymError = "Your gyms could not be re-read. Close and reopen the list to try again."
-              // Counted, so the gym picker speaks it if it is up. It usually is not, Settings being
-              // open, and then the picker speaks what is waiting for it when the lifter opens the
-              // list, which closing the list clears.
-              gymFailures += 1
-            }
+            rereadGyms()
           }
         ) { isShowingSettings = false }
           .hardsetSheet()
@@ -1047,6 +1039,11 @@ public struct HardsetRootView: View {
         onAddGym: { isAddingGym = true }
       )
       .hardsetNavigationTitle("Choose a gym")
+      // Opening the list reads the gyms again. The failure's own words say to close and reopen the
+      // list to try again, so reopening has to be the retry; and a failure raised while the list
+      // was closed, from Settings, is then either confirmed here or cleared, never kept to be
+      // shown and spoken after the gyms have been read fine.
+      .task { rereadGyms() }
       // Tapping a row is the choice, so this button only closes: "Cancel", in the cancellation
       // slot, as in the workout's own gym picker and every other picker.
       .toolbar {
@@ -1082,6 +1079,26 @@ public struct HardsetRootView: View {
   /// read `@State` written by a `TextField` inside an `.alert` received an empty string every
   /// time, so no gym was ever created even though the field visibly held text.
   ///
+  /// What the gym list says when the gyms could not be read again. It tells the lifter to close and
+  /// reopen the list, which `gymSheet` makes the retry.
+  private static let gymsUnreadable =
+    "Your gyms could not be re-read. Close and reopen the list to try again."
+
+  /// Reads the gyms again for the picker, and says what happened. A read that works clears
+  /// `gymError`: whatever an earlier read raised, from Settings or from opening the list, is no
+  /// longer the case, and left standing it would be shown and spoken as if it were. A read that
+  /// fails raises it and counts it, so the picker speaks it if it is up and speaks what is waiting
+  /// for it when it opens.
+  private func rereadGyms() {
+    do {
+      try model.refreshGyms()
+      gymError = nil
+    } catch {
+      gymError = Self.gymsUnreadable
+      gymFailures += 1
+    }
+  }
+
   /// The name sheet closes only once the gym exists. When the write fails it stays up with the
   /// reason inside it, so the name the lifter typed is still there to try again.
   private func addGym(named name: String) {
