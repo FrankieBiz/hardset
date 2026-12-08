@@ -86,7 +86,8 @@ public nonisolated struct ProgressBoardStore: Sendable {
   private static func benchmarkSamples(
     of byExercise: [UUID: Exercise], in db: Database
   ) throws -> [ProgressionKey: [ProgressionSample]] {
-    let rows = try Row.fetchCursor(db, sql: """
+    // Use the same typed Date decoder as the full-set read, including fractional seconds.
+    let rows = try #sql("""
       SELECT b.exerciseID, b.machineID, b.sessionID, b.weightKg, b.reps, b.completedAt,
         s.notes LIKE 'Imported from %' AS isImported
       FROM (
@@ -97,15 +98,12 @@ public nonisolated struct ProgressBoardStore: Sendable {
         GROUP BY l.exerciseID, l.machineID, l.sessionID, l.weightKg, l.reps
       ) AS b
       JOIN sessions AS s ON s.id = b.sessionID
-      """)
+      """, as: (UUID, UUID?, UUID, Double, Int, Date, Bool).self).fetchCursor(db)
     var grouped: [ProgressionKey: [ProgressionSample]] = [:]
-    while let row = try rows.next() {
-      let exerciseID: UUID = row["exerciseID"]
-      let machineID: UUID? = row["machineID"]
-      let imported: Bool = row["isImported"]
+    while let (exerciseID, machineID, sessionID, weightKg, reps, completedAt, imported) = try rows.next() {
       appendSample(
-        exerciseID: exerciseID, machineID: machineID, sessionID: row["sessionID"],
-        weightKg: row["weightKg"], reps: row["reps"], completedAt: row["completedAt"],
+        exerciseID: exerciseID, machineID: machineID, sessionID: sessionID,
+        weightKg: weightKg, reps: reps, completedAt: completedAt,
         isImported: imported, exercises: byExercise, to: &grouped)
     }
     return grouped
