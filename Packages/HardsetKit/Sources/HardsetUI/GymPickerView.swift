@@ -31,12 +31,25 @@ public struct GymPickerView: View {
   private let onSelect: (GymID?) -> Void
   private let onAddGym: () -> Void
   private let errorMessage: String?
+  private let errorEvent: Int?
+  private let spokenError: String?
   private let isLoading: Bool
   private let onCancel: (() -> Void)?
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// - Parameters:
+  ///   - errorMessage: A failed read or save, in the lifter's words, shown as an error banner. It is
+  ///     also spoken to VoiceOver as it appears, because the banner lands above the list and not
+  ///     where focus is.
+  ///   - errorEvent: With `nil`, the picker speaks the message whenever it changes, and speaks one
+  ///     already showing when it first appears. With a count, the host chooses what is spoken: the
+  ///     picker speaks `spokenError` each time the count changes, a retry that fails with the same
+  ///     words included, and says nothing when the message changes alone. A failure the host speaks
+  ///     itself, as the live session does for the ones its coordinator records, is then never said
+  ///     twice. `PickerFailures` keeps that routing for the live session.
+  ///   - spokenError: With a count, the words to speak for it, which may be only part of what the
+  ///     banner shows. Nothing is spoken for a count while this is `nil`.
   ///   - isLoading: The saved gyms are still being read. The list says so in place of "No saved
   ///     gyms yet", which would claim an empty list the read has not confirmed. "Not recorded"
   ///     stays selectable meanwhile.
@@ -46,6 +59,8 @@ public struct GymPickerView: View {
     gyms: [GymOption],
     selected: GymID?,
     errorMessage: String? = nil,
+    errorEvent: Int? = nil,
+    spokenError: String? = nil,
     isLoading: Bool = false,
     onSelect: @escaping (GymID?) -> Void,
     onAddGym: @escaping () -> Void,
@@ -54,6 +69,8 @@ public struct GymPickerView: View {
     self.gyms = gyms
     self.selected = selected
     self.errorMessage = errorMessage
+    self.errorEvent = errorEvent
+    self.spokenError = spokenError
     self.isLoading = isLoading
     self.onSelect = onSelect
     self.onAddGym = onAddGym
@@ -159,6 +176,9 @@ public struct GymPickerView: View {
     }
     .background(Tokens.Color.canvas)
     .pickerCancelAction(onCancel)
+    // A failure lands beside the choices, away from where VoiceOver's focus is, so it is spoken
+    // (see `speaksPickerError`), as it arrives and, if one is already showing, when the picker does.
+    .speaksPickerError(banner: visibleErrorMessage, spoken: spokenError, event: errorEvent)
   }
 }
 

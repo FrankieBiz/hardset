@@ -1,6 +1,8 @@
 import Foundation
+import GRDB
 import HardsetCore
 import SQLiteData
+import Synchronization
 
 /// Writes the curated catalogue into the database, and answers queries against it.
 ///
@@ -14,10 +16,17 @@ import SQLiteData
 /// the user archived. Re-running it on every launch is therefore safe and is the intended usage.
 public nonisolated struct CatalogSeeder: Sendable {
   private let database: any DatabaseWriter
+  /// The decoded picker list, shared by every copy of this value and kept until the `exercises`
+  /// table changes. See `SelectableCatalogCache`.
+  private let selectableCache = SelectableCatalogCache()
 
   public init(database: any DatabaseWriter) {
     self.database = database
   }
+
+  /// How many times `selectableExercises` has actually read the table. A search served from the
+  /// cache does not count, which is what the cache tests assert.
+  var cacheLoadCount: Int { selectableCache.loadCount }
 
   /// Inserts anything missing and refreshes catalogue-owned fields on what exists.
   ///
@@ -244,8 +253,14 @@ public nonisolated struct CatalogSeeder: Sendable {
   /// and earn no volume for them. Their history stays visible in History and progress screens,
   /// which read sets directly, and the Library lists them through `libraryExercises` so they can
   /// be given a body part and equipment.
+  ///
+  /// The decoded list is kept between calls, because the picker searches on every pause in typing
+  /// and each search used to read and decode every row. It is dropped by any committed write to the
+  /// `exercises` table, whoever made it: this seeder, another store, an import or a sync, so the
+  /// list is never older than the database. A write that is rolled back, or to another table,
+  /// leaves it alone.
   public func selectableExercises() throws -> [CatalogEntry] {
-    try database.read { db in
+    try selectableCache.entries(in: database) { db in
       try Exercise
         .where { !$0.isArchived }
         .where { !$0.notes.like(Self.importedNotesPattern) }
@@ -395,6 +410,104 @@ public nonisolated struct CatalogSeeder: Sendable {
   static func isSameName(_ stored: String, _ cleaned: String) -> Bool {
     normalized(stored).compare(cleaned, options: [.caseInsensitive, .diacriticInsensitive])
       == .orderedSame
+  }
+}
+
+/// The decoded list `selectableExercises` returns, held until the `exercises` table changes.
+///
+/// It is its own transaction observer, so nothing that writes an exercise has to remember to tell
+/// it. The custom-movement methods on `CatalogSeeder`, a workout import, an archive from another
+/// store and a CloudKit merge all go through the same database writer, and every committed change to
+/// the table drops the list. That is deliberately broader than listing the call sites: a new writer
+/// added later is covered without anyone editing this file.
+///
+/// Three rules keep it honest:
+/// - It observes only `exercises`. A logged set or a gym does not cost the picker a re-read.
+/// - A change counts when the transaction commits, not when the row is touched, so a rolled-back
+///   write is never shown and never evicts a correct list.
+/// - A read stores its result only if no change committed while it ran. A search that started on
+///   the old rows cannot put them back after the write that replaced them.
+///
+/// The observer is registered on first use, not at construction: a seeder is built while a view is
+/// being made, and registering waits for the database writer.
+nonisolated final class SelectableCatalogCache: TransactionObserver, Sendable {
+  private struct State {
+    var entries: [CatalogEntry]?
+    /// Bumped by every commit that changed the table, so a read can tell it was overtaken.
+    var generation = 0
+    /// A change to the table is waiting on its transaction's outcome.
+    var hasPendingChange = false
+    var loadCount = 0
+  }
+
+  /// Taken by the observer callbacks, which run on the database writer's queue. Nothing that waits
+  /// on the database is ever done while holding it.
+  private let state = Mutex(State())
+  /// Taken only to register, which does wait on the writer. Kept apart from `state` so a commit
+  /// being observed can never wait on a registration that is waiting on that commit.
+  private let registration = Mutex(false)
+
+  init() {}
+
+  var loadCount: Int { state.withLock { $0.loadCount } }
+
+  /// The cached list, or `read`'s answer when there is none, which is then kept.
+  ///
+  /// Must not be called from inside a write on `database`: registering the observer is itself a
+  /// write access and the database is not re-entrant. Searches are made from the screens, outside
+  /// any transaction.
+  func entries(
+    in database: any DatabaseWriter, read: (Database) throws -> [CatalogEntry]
+  ) throws -> [CatalogEntry] {
+    if let cached = state.withLock({ $0.entries }) { return cached }
+    observe(database)
+    // After registering, so a commit from here on bumps the generation; before reading, so a
+    // commit during the read makes this result unfit to keep.
+    let generation = state.withLock { $0.generation }
+    let loaded = try database.read(read)
+    state.withLock { state in
+      state.loadCount += 1
+      if state.generation == generation { state.entries = loaded }
+    }
+    return loaded
+  }
+
+  private func observe(_ database: any DatabaseWriter) {
+    registration.withLock { isRegistered in
+      guard !isRegistered else { return }
+      // `observerLifetime` is the default: the database holds this weakly, so a seeder that goes
+      // away takes its observer with it instead of leaving one on the writer for good.
+      database.add(transactionObserver: self)
+      isRegistered = true
+    }
+  }
+
+  // MARK: TransactionObserver
+
+  func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
+    eventKind.tableName == "exercises"
+  }
+
+  func databaseDidChange(with event: DatabaseEvent) {
+    state.withLock { $0.hasPendingChange = true }
+  }
+
+  /// A change made without a row event, which GRDB reports when told of changes it could not see.
+  func databaseDidChange() {
+    state.withLock { $0.hasPendingChange = true }
+  }
+
+  func databaseDidCommit(_ db: Database) {
+    state.withLock { state in
+      guard state.hasPendingChange else { return }
+      state.hasPendingChange = false
+      state.generation &+= 1
+      state.entries = nil
+    }
+  }
+
+  func databaseDidRollback(_ db: Database) {
+    state.withLock { $0.hasPendingChange = false }
   }
 }
 

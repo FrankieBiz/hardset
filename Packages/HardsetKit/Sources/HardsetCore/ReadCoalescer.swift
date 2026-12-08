@@ -24,6 +24,11 @@ public struct ReadSequence: Sendable {
     applied = token
     return true
   }
+
+  /// A direct StoreKit result supersedes reads already underway.
+  public mutating func invalidateOutstandingReads() {
+    applied = started
+  }
 }
 
 /// Runs one read at a time per kind, and joins a caller to a read of the same kind that is already

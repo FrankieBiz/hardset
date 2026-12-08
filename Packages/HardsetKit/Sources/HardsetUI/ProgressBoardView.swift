@@ -152,6 +152,15 @@ public struct ProgressBoardView: View {
       .padding(.bottom, Tokens.Spacing.block)
     }
     .background(Tokens.Color.canvas)
+    // The failure is drawn under the row whose control was tapped, away from where VoiceOver's focus
+    // is, and nothing else says a tap did nothing, so it is spoken as it arrives. The host clears
+    // it when a request starts and sets it after the read, so a retry that fails with the same
+    // words still passes through "none" and is spoken again; a failure on another row differs in
+    // its key and is spoken too.
+    .onChange(of: workingFailure) { _, failure in
+      guard let message = failure?.message, !message.isEmpty else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
   }
 
   /// The movement the screen leads with and the strip it heads: the first of "Most improved", the

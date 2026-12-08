@@ -84,6 +84,43 @@ struct ProgressBoardStoreTests {
     #expect(row.trend == expected)
   }
 
+  @Test("Board benchmarks and change working agree across a submillisecond boundary", arguments: [true, false])
+  func benchmarkTimestampPrecision(insideBand: Bool) async throws {
+    let database = try migratedDatabase()
+    let press = try exercise(database, "Press", modality: "barbell")
+    let baselineFraction = insideBand ? "000850" : "000950"
+    try await database.write { db in
+      for (timestamp, weightKg) in [
+        ("2026-05-15 12:00:00.\(baselineFraction)", 80.0),
+        ("2026-06-19 12:00:00.000900", 100.0),
+      ] {
+        let session = SessionID()
+        let date = try #require(StoredDate.date(timestamp))
+        try Session.insert {
+          Session.Draft(id: session.rawValue, startedAt: date - 300, finishedAt: date + 300)
+        }.execute(db)
+        // Restore inserts the original text, which can carry more precision than a native write.
+        try db.execute(sql: """
+          INSERT INTO loggedSets (sessionID, exerciseID, weightKg, reps, completedAt)
+          VALUES (?, ?, ?, 1, ?)
+          """, arguments: [session.description, press.description, weightKg, timestamp])
+      }
+    }
+
+    let key = ProgressionKey(exerciseID: press)
+    let samples = try ProgressionStore(database: database).samples(for: press)
+    let expected = try #require(ProgressTrendAnalyzer.trend(
+      key: key, samples: samples, incrementKg: nil, estimatesOneRepMax: true))
+    #expect(expected.sixWeekChange == (insideBand ? 0.25 : nil))
+
+    let store = ProgressBoardStore(database: database)
+    let board = try await store.loadBoard()
+    let row = try #require(board.sections.first?.rows.first)
+    #expect(row.trend == expected)
+    let working = try await store.loadChangeWorking(for: key, format: WorkedFromFormat(unit: .kilograms))
+    #expect((working != nil) == insideBand)
+  }
+
   @Test("Reading the progress board leaves its generation unchanged and writes advance it")
   func generationChangesOnWrite() async throws {
     let database = try migratedDatabase()

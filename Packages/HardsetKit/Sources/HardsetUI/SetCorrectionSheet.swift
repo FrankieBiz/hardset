@@ -80,8 +80,8 @@ public struct SetCorrectionSheet: View {
           .foregroundStyle(Tokens.Color.chalkDim)
           .fixedSize(horizontal: false, vertical: true)
 
-          if let errorMessage, !errorMessage.isEmpty {
-            HardsetBanner(.error, message: errorMessage)
+          if let visibleErrorMessage {
+            HardsetBanner(.error, message: visibleErrorMessage)
               .hardsetArrival()
           }
 
@@ -113,6 +113,23 @@ public struct SetCorrectionSheet: View {
     }
     // Typed figures survive a brushed swipe; Cancel is the explicit way out.
     .interactiveDismissDisabled(entry.changesFigures || isSaving)
+    // The sheet staying up is the only other sign the save failed, and the banner sits above the pad
+    // and not where VoiceOver's focus is, so it is spoken, as `NameEntrySheet` does for a name. A
+    // retry that fails with the same words changes neither the message nor, by itself, anything
+    // else the sheet can see, so the end of a save is part of what is watched.
+    .onChange(of: CorrectionOutcome(message: visibleErrorMessage, isSaving: isSaving)) { old, new in
+      guard let message = new.message, !new.isSaving else { return }
+      // Newly shown, or a save that has just finished and left the failure showing.
+      guard old.message != new.message || old.isSaving else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
+  }
+
+  /// The failure to show, or `nil` when there is none or it is blank, so a blank message draws and
+  /// speaks nothing.
+  private var visibleErrorMessage: String? {
+    guard let errorMessage, !errorMessage.isEmpty else { return nil }
+    return errorMessage
   }
 
   // MARK: - Pieces
@@ -185,6 +202,13 @@ public struct SetCorrectionSheet: View {
     .accessibilityLabel("\(name), \(buffer.isEmpty ? "empty" : buffer.displayText)")
     .accessibilityAddTraits(isActive ? .isSelected : [])
   }
+}
+
+/// What the correction sheet's failure announcement watches: the words, and whether a save is in
+/// flight. A failed retry leaves the words as they were and only the end of the save changes.
+private struct CorrectionOutcome: Equatable {
+  let message: String?
+  let isSaving: Bool
 }
 
 #if DEBUG

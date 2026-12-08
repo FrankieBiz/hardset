@@ -70,20 +70,26 @@ public struct LiveSessionScreen: View {
   @State private var pickerQuery = ""
   @State private var pickerEntries: [CatalogEntry] = []
   @State private var pickerRecent: [CatalogEntry] = []
-  @State private var pickerError: String?
+  /// What each picker sheet shows and says about a failure. A sheet's own failure (a list that could
+  /// not be read, a machine that could not be removed) is spoken by the sheet; a failure the
+  /// coordinator recorded on a choice (a movement not added, a machine not changed, a gym not set) is
+  /// shown by the sheet and spoken by `SessionView`, on `failedCommands`. They are kept apart, so
+  /// both failing in one tap is two announcements and two sentences on screen, never one failure
+  /// said twice with the other lost. See `PickerFailures`.
+  @State private var pickerFailures = PickerFailures()
   /// The name typed in the picker for a movement that is not on the list. Non-nil presents the
   /// editor that asks which body part it trains, in place of adding it untagged on the spot.
   @State private var newMovement: NewMovementName?
   @State private var newMovementError: String?
   @State private var machineOptions: (recent: [MachineOption], others: [MachineOption]) = ([], [])
-  @State private var machineError: String?
+  @State private var machineFailures = PickerFailures()
   /// The gym's machines could not be read, so adding one would risk a duplicate of a machine the
   /// lifter already has.
   @State private var machineLoadFailed = false
   @State private var machineNameError: String?
   @State private var isAddingGym = false
   @State private var gymOptions: [GymOption] = []
-  @State private var gymError: String?
+  @State private var gymSheetFailures = PickerFailures()
   @State private var gymNameError: String?
   /// The set whose records the lifter dismissed, so the card stays gone for those records and comes
   /// back for the next set that earns one.
@@ -254,12 +260,12 @@ public struct LiveSessionScreen: View {
   private func sheetDismissed() {
     // A swipe-down dismissal used to leave the last search behind for the next visit.
     pickerQuery = ""
-    pickerError = nil
+    pickerFailures.reset()
     clearError(from: .addMovement)
-    machineError = nil
+    machineFailures.reset()
     machineLoadFailed = false
     clearError(from: .changeMachine)
-    gymError = nil
+    gymSheetFailures.reset()
     clearError(from: .setGym)
     workingPresentation = nil
   }
@@ -272,7 +278,9 @@ public struct LiveSessionScreen: View {
         query: $pickerQuery,
         entries: pickerEntries,
         recent: pickerRecent,
-        errorMessage: pickerError,
+        errorMessage: pickerFailures.banner,
+        errorEvent: pickerFailures.spokenCount,
+        spokenError: pickerFailures.spoken,
         onCancel: { presented = nil },
         onCreate: catalog == nil ? nil : { name in newMovement = NewMovementName(name: name) },
         onSelect: { entry in addMovement(entry) }
@@ -295,8 +303,15 @@ public struct LiveSessionScreen: View {
     .hardsetSheet()
     // Searching hits the database, so it happens here rather than inside the picker, which
     // stays free of storage. The query is re-run on change instead of filtering in memory so a
-    // user-created movement shows up without reopening the sheet.
-    .task(id: pickerQuery) { refreshPicker() }
+    // user-created movement shows up without reopening the sheet. A typed query waits for a pause,
+    // and the next letter cancels the wait, so a word is searched once and not once per letter;
+    // an empty one (opening the sheet, clearing the field) is answered at once.
+    .task(id: pickerQuery) {
+      if !pickerQuery.isEmpty {
+        do { try await Task.sleep(for: ExercisePickerView.searchDebounce) } catch { return }
+      }
+      refreshPicker()
+    }
   }
 
   private func machineSheet(forExercise target: UUID) -> some View {
@@ -306,7 +321,9 @@ public struct LiveSessionScreen: View {
         others: machineOptions.others,
         selected: coordinator.exercises.first { $0.id == target }?.machineID,
         unit: unit,
-        errorMessage: machineError,
+        errorMessage: machineFailures.banner,
+        errorEvent: machineFailures.spokenCount,
+        spokenError: machineFailures.spoken,
         onSelect: { machineID in
           // Closed only when the change was saved. On a failure the picker stays, saying why,
           // and the lifter's next tap is the retry.
@@ -335,7 +352,7 @@ public struct LiveSessionScreen: View {
                   for index in coordinator.exercises.indices where coordinator.exercises[index].machineID == machine.id {
                     coordinator.exercises[index].updateMachineIncrement(increment)
                   }
-                  refreshMachines(forExercise: target)
+                  refreshMachines(forExercise: target, afterTap: true)
                   machineSubsheet = nil
                   return true
                 } catch { return false }
@@ -439,7 +456,9 @@ public struct LiveSessionScreen: View {
       GymPickerView(
         gyms: gymOptions,
         selected: coordinator.gymID,
-        errorMessage: gymError,
+        errorMessage: gymSheetFailures.banner,
+        errorEvent: gymSheetFailures.spokenCount,
+        spokenError: gymSheetFailures.spoken,
         onSelect: { id in chooseGym(id) },
         onAddGym: { isAddingGym = true }
       )
@@ -509,6 +528,14 @@ public struct LiveSessionScreen: View {
     return succeeded
   }
 
+  /// Whether `SessionView` is announcing a failure right now. It announces `errorMessage` and plays
+  /// the error haptic on every failed command, so any failure the coordinator recorded is spoken
+  /// there, and the picker sheet that shows the same words must not speak them as well. Every
+  /// coordinator failure leaves an error, so today this is always true after one; it is asked, and
+  /// not assumed, so a failure the session somehow stayed silent about is spoken by the sheet and
+  /// not by nobody.
+  private var sessionSpeaksFailure: Bool { errorMessage != nil }
+
   // MARK: - Logging
 
   /// The record card stays dismissed for the records the lifter dismissed. A later set that earns
@@ -533,7 +560,8 @@ public struct LiveSessionScreen: View {
     } else {
       // The picker stays open with the reason, rather than closing as if the movement had been
       // added and leaving the explanation somewhere behind it.
-      pickerError = failureMessage(for: .addMovement)
+      pickerFailures.choiceFailed(
+        failureMessage(for: .addMovement), sessionSpeaksIt: sessionSpeaksFailure)
     }
   }
 
@@ -576,12 +604,13 @@ public struct LiveSessionScreen: View {
       let recent = try pickerQuery.isEmpty ? catalog.recent(limit: 8) : []
       pickerEntries = entries
       pickerRecent = recent
-      pickerError = nil
+      pickerFailures.readSucceeded()
     } catch {
       // An unreadable catalogue is not worth blocking a workout over, and it is not an empty
       // one either: the lists are left as they were and the picker says what happened. The
       // lifter can still log what is already on the plan.
-      pickerError = "Your movements could not be read. Close this and try again."
+      // Spoken once while it stands: the next search that fails the same way is not news.
+      pickerFailures.ownFailed("Your movements could not be read. Close this and try again.")
     }
   }
 
@@ -592,7 +621,12 @@ public struct LiveSessionScreen: View {
   /// Split here rather than in the view so `MachinePickerView` keeps no storage dependency, and so
   /// the ordering rule — the machine you last used this movement on is the one you are standing at
   /// — lives in one place.
-  private func refreshMachines(forExercise target: UUID) {
+  ///
+  /// - Parameter afterTap: Whether the lifter's own tap caused this read, to add a machine, remove
+  ///   one or save a load step. A read that fails again with the words already showing is then
+  ///   spoken again, because they asked again; a read the screen made on its own, opening the sheet
+  ///   or appearing, is not news a second time.
+  private func refreshMachines(forExercise target: UUID, afterTap: Bool = false) {
     guard let gyms, let gymID = coordinator.gymID,
       let exercise = coordinator.exercises.first(where: { $0.id == target })
     else { return }
@@ -602,14 +636,16 @@ public struct LiveSessionScreen: View {
       let others = try gyms.machines(at: gymID).filter { !recentIDs.contains($0.id) }
       machineOptions = (recent.map(Self.option(for:)), others.map(Self.option(for:)))
       machineLoadFailed = false
-      machineError = nil
+      machineFailures.readSucceeded()
     } catch {
       // An unreadable gym must not block logging. The picker offers "Not recorded", which is a
       // true statement about what can be offered, and says the list could not be read rather
       // than presenting an empty one as the lifter's machines.
       machineOptions = ([], [])
       machineLoadFailed = true
-      machineError = "This gym’s machines could not be read. You can still log without one."
+      machineFailures.ownFailed(
+        "This gym’s machines could not be read. You can still log without one.",
+        speakingAgain: afterTap)
     }
   }
 
@@ -635,10 +671,11 @@ public struct LiveSessionScreen: View {
     if noteOutcome(
       coordinator.changeMachine(to: machineID, machineName: resolvedName, inExercise: target)
     ) {
-      machineError = nil
+      machineFailures.choiceSucceeded()
       return true
     }
-    machineError = failureMessage(for: .changeMachine)
+    machineFailures.choiceFailed(
+      failureMessage(for: .changeMachine), sessionSpeaksIt: sessionSpeaksFailure)
     return false
   }
 
@@ -661,7 +698,7 @@ public struct LiveSessionScreen: View {
     // Selected immediately: adding one and then having to find it in a list is a second decision
     // for no reason. The stack step is left unknown rather than guessed — an invented increment
     // would licence progression suggestions the equipment cannot honour.
-    refreshMachines(forExercise: target)
+    refreshMachines(forExercise: target, afterTap: true)
     if selectMachine(machineID, forExercise: target, name: name) {
       // Dismissed, like choosing an existing machine does. Leaving the picker open after the
       // decision has been made asks the lifter to confirm something twice.
@@ -673,20 +710,25 @@ public struct LiveSessionScreen: View {
     guard let gyms else { return }
     do {
       try gyms.archiveMachine(id)
-      refreshMachines(forExercise: target)
+      refreshMachines(forExercise: target, afterTap: true)
     } catch {
-      machineError = "That machine could not be removed. Try again."
+      // The lifter tapped it, so a second failure with the same words is spoken again.
+      machineFailures.ownFailed("That machine could not be removed. Try again.", speakingAgain: true)
     }
   }
 
   // MARK: - Gym
 
-  private func refreshGyms() {
+  /// - Parameter afterTap: Whether the lifter's own tap, "Add a gym", caused this read. See
+  ///   `refreshMachines(forExercise:afterTap:)`.
+  private func refreshGyms(afterTap: Bool = false) {
     guard let gyms else { return }
     do {
       gymOptions = try gyms.gyms().map { GymOption(id: $0.id, name: $0.name) }
+      gymSheetFailures.readSucceeded()
     } catch {
-      gymError = "Your gyms could not be read. Close this and try again."
+      gymSheetFailures.ownFailed(
+        "Your gyms could not be read. Close this and try again.", speakingAgain: afterTap)
     }
   }
 
@@ -697,10 +739,11 @@ public struct LiveSessionScreen: View {
     }
     begin(.setGym)
     if noteOutcome(coordinator.setGym(id)) {
-      gymError = nil
+      gymSheetFailures.choiceSucceeded()
       presented = nil
     } else {
-      gymError = failureMessage(for: .setGym)
+      gymSheetFailures.choiceFailed(
+        failureMessage(for: .setGym), sessionSpeaksIt: sessionSpeaksFailure)
     }
   }
 
@@ -715,7 +758,7 @@ public struct LiveSessionScreen: View {
       return
     }
     isAddingGym = false
-    refreshGyms()
+    refreshGyms(afterTap: true)
     chooseGym(id)
   }
 

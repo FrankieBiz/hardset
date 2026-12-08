@@ -31,6 +31,44 @@ struct LifetimeEntitlementTests {
     #expect(entitlement.ownership != .notOwned)
   }
 
+  @Test("An unverified purchase withholds Unlock through empty entitlement reads")
+  func emptyReadsKeepUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    entitlement.record(.unverified)
+    entitlement.record(.notOwned)
+    entitlement.returnedToForeground(.notOwned)
+
+    #expect(entitlement.hasUnverified)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .unverified)
+  }
+
+  @Test("Verified ownership settles an unverified purchase")
+  func verifiedEntitlementSettlesUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.unverified)
+    entitlement.record(.owned)
+
+    #expect(entitlement.isOwned)
+    #expect(entitlement.productNotice(productLoaded: true, loadFailed: false) == .none)
+  }
+
+  @Test("A successful Restore can settle verification and only waiting approvals stay pending")
+  func successfulRestoreCanClearUnverifiedPurchase() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.unverified)
+    entitlement.record(.notOwned, afterSuccessfulRestore: true)
+
+    #expect(entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.noticeAfterRestore == .noPurchaseFound)
+
+    entitlement.purchaseIsPending()
+    entitlement.record(.notOwned, afterSuccessfulRestore: true)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+    #expect(entitlement.noticeAfterRestore == .pendingApproval)
+  }
+
   /// Finding 2: an approved purchase must not leave "pending" beside "active".
   @Test("Owning the product clears a pending purchase")
   func ownershipClearsPending() {
@@ -214,6 +252,19 @@ struct LifetimeEntitlementTests {
     entitlement.record(.notOwned)
     entitlement.purchaseIsPending()
     #expect(entitlement.noticeAfterCancelledRestore == .pendingApproval)
+    #expect(!entitlement.offersUnlock(productLoaded: true))
+  }
+
+  @Test("A failed Restore preserves pending approval in its retry guidance")
+  func failedRestoreKeepsPendingGuidance() {
+    var entitlement = LifetimeEntitlement()
+    entitlement.record(.notOwned)
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailed)
+
+    entitlement.purchaseIsPending()
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailedWhilePending)
+    entitlement.returnedToForeground(.notOwned)
+    #expect(entitlement.noticeAfterFailedRestore == .restoreFailedWhilePending)
     #expect(!entitlement.offersUnlock(productLoaded: true))
   }
 
