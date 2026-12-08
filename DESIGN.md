@@ -31,9 +31,10 @@ the code does yet, so a reader does not look for a screen that has not moved.
   figure and says which derivation explains it.
 - Not yet in code, so the bullets below that name these describe where they are going: whatever a
   screen draws for itself instead of through the kit. That is the onboarding surfaces. It also includes three private outlined-card button styles that each draw their own
-  stroke: the History row, the Settings disclosure row and the receipt's link row, plus the
-  methodology citation card. A screen that uses the kit picks up the new look with no change; one that draws its own
-  face or stroke keeps the old one until it is migrated.
+  stroke: the History row, the Settings disclosure row and the receipt's link row. A screen that uses
+  the kit picks up the new look with no change; one that draws its own face or stroke keeps the old one
+  until it is migrated. The methodology citation card is migrated (it is a `hardsetCard()`), and the
+  Licences list no longer uses the Settings disclosure row (see Licences).
 - The keypad keys keep their `controlEdge` outline until the keypad has had its device check; see
   Keys.
 
@@ -305,7 +306,15 @@ working, not a gap in it: every figure there is an estimate, and an estimate is 
 ## Materials and elevation
 
 - System glass is for the chrome the system draws: the tab bar and sheet toolbars. It is never
-  `.interactive()`.
+  `.interactive()`. What sits on that glass names its own colours rather than taking the glass's
+  adaptive foreground, which drew a light tab bar's items white on the near-white canvas. The tab
+  bar's selected item is `plateBlue` and the other three `chalkDim` (`RootTabBarTint`, set once on
+  the bar's appearance before the first bar exists, from the tokens' own dynamic colours). A sheet
+  toolbar's Cancel, Done or menu is `chalk`, through `hardsetToolbarAction()` on the button itself,
+  because a toolbar item does not inherit the tint the sheet's content sets; it is chrome, so it is
+  never `plateBlue`, and the sheet's one blue action stays in its content (a name sheet's Add, the
+  load-step pad's Save). A disabled toolbar action takes `disabledForeground`. Every sheet toolbar
+  action in the app uses the modifier.
 - Everything the lifter reads to do the work is opaque: rows, cards, figures, and the rest bar,
   whose countdown is the one number read at arm's length under gym glare. Text on glass cannot be
   gated by `Tools/check_contrast.py`, which measures opaque pairs and could only model glass, so a
@@ -400,7 +409,7 @@ Selection rows, the unit switch and pickers stay silent.
 - **Buttons** (`HardsetButtonStyle`): `primary` (plate blue fill), `secondary` (`steelRaised` on a
   card, `controlFillOnCanvas` on canvas), `quiet` (plate blue text, no fill), `destructive` (red text
   on the error surface, dimmed to 60% while pressed). Sizes `logger` (56 pt) and `regular` (44 pt).
-  States: default, pressed, disabled (40% opacity), focused (system focus ring). One `primary` per
+  States: default, pressed, disabled, focused (system focus ring). One `primary` per
   state: the thing the lifter came here to do. A secondary button is a flat fill with a `chalk`
   label and no stroke; pressed, it swaps to `steelPressed` and scales to 0.97. Under Increase
   Contrast or Button Shapes every role but `primary` (a fill of about 8:1 needs none), `quiet` and
@@ -408,6 +417,19 @@ Selection rows, the unit switch and pickers stay silent.
   never disappears under a finger. A button takes the fill of the surface it sits on, through
   `ControlSurface`: `hardsetCard()` sets `steel` for everything inside it, a steel panel that is not
   a card (the keypad) sets it with `hardsetControlSurface(_:)`, and anything else is on the canvas.
+- **Disabled** (`Tokens.Color.disabledForeground`): a control that cannot be used yet changes face and
+  is never faded. The 40% fade it replaced left a disabled primary's label at about 2:1. A disabled
+  `primary`, `secondary` or `destructive` button takes the neutral control face a secondary button
+  wears (`ControlFaceModifier`, `steelRaised` on `steel` and `controlFillOnCanvas` on `canvas`), and
+  every role's label, `quiet` included, takes `disabledForeground`: no blue, no red surface and no
+  `chalk`, so the state is plain at a glance. `disabledForeground` is not a new colour; it names the
+  `chalkDim` values for this use, so `Tools/check_contrast.py` holds it to 7:1 on every surface a
+  control sits on. A disabled `quiet` button keeps no face, as it never had one, and under Increase
+  Contrast or Button Shapes the neutral face wears its `controlEdge` outline like any other. A
+  selection card (see Selection), the Settings disclosure row and a sheet's toolbar action follow
+  the same rule: the hue and the selected ring go, the words step down to `disabledForeground`, and
+  nothing fades. Keys, and inline controls whose caller asks for it, still dim to 40%, because they have
+  no face to change.
 - **Keys** (`HardsetKeyStyle`): a key is its figure or glyph in `chalk` in a 56 pt cell a third of
   the pad's width: no face, no fill and no outline. Pressed, it sinks to 0.96 and dims to 80% on
   `Motion.press` (Reduce Motion drops the scale), as every control with no face of its own does;
@@ -440,9 +462,13 @@ Selection rows, the unit switch and pickers stay silent.
     a trip back to the row's check. Type a weight, Next, type the reps, Log set: no cursor and no
     second tap on the reps field. A set that is already right is one tap on its check.
   - **Accessibility sizes use a full-screen logger.** The real `SetRowView`, with the same slot
-    binding, last-time figures, machine steps and correction actions, sits above `NumericPad` in
-    one scroll view. Its whole row is on screen when the logger opens; the keys and footer scroll
-    into reach below it. The session keeps an empty spacer at the row's measured height and retains
+    binding, last-time figures and correction actions, sits above `NumericPad` in one scroll view,
+    which holds the pad's footer too. The row's own −/+ steps are not drawn there
+    (`showsStepButtons: false`), because the pad's quick steps are the same machine steps and the
+    pair put one control twice between the row and the keys; they stay named VoiceOver actions on
+    the row. Its whole row is on screen when the logger opens; the keys and footer scroll into reach
+    below it, and the system's scroll indicator flashes as the logger opens and as Next retargets
+    it, so the scroll is visible before it is needed. The session keeps an empty spacer at the row's measured height and retains
     its bottom reservation, so Done returns to the same scroll position without a duplicate row.
     Ordinary sizes retain the measured sheet and background interaction. The full-screen logger
     reuses the existing steel surface, typography, spacing and controls; it adds no motion or tokens.
@@ -469,7 +495,7 @@ Selection rows, the unit switch and pickers stay silent.
   | Type a weight or reps | Ordinary sizes: pad at the bottom. Accessibility sizes: row and pad in a full-screen logger | Ordinary pad top at or below 40%; AX logger opens on the whole edited row and scrolls to every key |
   | Weight to reps, Log set, Done | The pad's footer: Next, Log set and Done, 56 pt | Bottom of the pad, the bottom of the screen |
   | Step the load | The pad's quick steps, and −/+ under the next row where the machine's step is recorded | Pad; the next row, wherever the list has put it |
-  | Rest: −15, +15, pause, skip, next rest | The rest bar, pinned at the bottom; the next-rest row at ordinary sizes only | At or below 60% of the screen |
+  | Rest: −15, +15, pause, skip, next rest | The rest bar, pinned at the bottom: the next-rest row at ordinary sizes, a "Next rest" control beside the countdown at accessibility sizes | At or below 60% of the screen |
   | Machine, movement options, add a set | The card's own header and footer, in the list | Scrolls into reach |
   | Finish the workout | The end of the list, and Workout options in the header | The end of the list is a flick away; the header menu is a convenience, never the only way |
   | Change gym, Settings | The gym line in the list, and the header | Not needed to log a set |
@@ -479,11 +505,22 @@ Selection rows, the unit switch and pickers stay silent.
   the screen on its own, stacked on the rest bar covered about eighty percent of it and left a sliver
   of the list to log in; that grew worse when the figure scale grew. So at accessibility sizes the
   notice collapses to one line (a trophy, "2 records" and a close mark, a 56 pt control) that opens
-  its detail, and the rest bar keeps only the countdown and the four controls (see Record notice and
-  Rest bar), and the one-time correction hint waits for the rest to end. The rule is that the two
-  together cover at most half the screen, so the upper half always holds the list and the set being
-  logged can be seen and reached; `SingleThumbReachTests` hosts the session with a notice and a running
-  rest at accessibility3 and accessibility5 and asserts it.
+  its detail, and the rest bar keeps only the countdown, a compact "Next rest" control beside it and
+  the four controls (see Record notice and Rest bar), and the one-time correction hint waits for the
+  rest to end. The rule is that the two together cover at most half the screen, so the upper half
+  always holds the list and the set being logged can be seen and reached; `SingleThumbReachTests`
+  hosts the session with a notice and a running rest at accessibility3 and accessibility5 and
+  asserts it.
+
+  **A log brings the next set clear of the stack.** The inset that reserves the stack's height moves
+  nothing on screen, which is right for every row the lifter is reading, but the row the stack covers
+  is usually the next one to log. So after a set is logged the workout's next set, the one with the
+  accent, is scrolled into view by the least amount, the request the keypad makes for the row it
+  opens on, and not at all when it is already in view. It runs once per logged set: as soon as the
+  stack has grown, or, when it did not grow (a rest bar already up restarts at the same height), once
+  `SessionView.revealWindow` has passed, after the log moment has settled. Never while the keypad is
+  up, never on an undo, a correction or the keypad closing, and on `Motion.state`, which Reduce
+  Motion replaces. It adds no token.
 
   The pinned figures are measured and not assumed: `SingleThumbReachTests` hosts the live session at
   402 by 874 pt, asks where the keypad and the rest bar actually are, and asserts them, writing every
@@ -522,7 +559,11 @@ Selection rows, the unit switch and pickers stay silent.
   card stays whole, because collapsing would hide the records. Neither form adds a token or a motion
   beyond the follow beat.
 - **Chips** (`HardsetChip`): capsule, raised fill, no stroke; selected uses `plateBlueFill` with
-  `onPlateBlue` text.
+  `onPlateBlue` text. One line at ordinary sizes, where a rail of chips reads as one control; at
+  accessibility sizes a long chip wraps between words instead of truncating and takes the control
+  radius, as a wrapping tag does. The exercise picker's region rail scrolls sideways, and says it goes
+  on in two quiet ways: its trailing edge fades the chips under it (a static mask, no motion) and the
+  system's scroll indicator flashes once as the picker opens.
 - **Inline control** (`InlineControlStyle`): a control that is only its label, for a screen that has
   dropped its containers: words, a symbol or both, with no fill, no outline and no shape. The
   caller sets the font and colour; the style supplies a rectangular hit region, 44 pt tall in
@@ -538,13 +579,20 @@ Selection rows, the unit switch and pickers stay silent.
   is still drawn: "Choose machine" with "Set a gym first" in `chalkDim` beside it, spoken as "No
   machine recorded", and a tap opens the choice of gym. Hiding it would leave a lifter who left the
   gym blank at setup never meeting per-machine history until the receipt says none was recorded.
+  The machine line is one line at ordinary sizes; at accessibility sizes the name takes the full width
+  with its chevron, wrapping rather than truncating, and the machine's step ("10 kg steps") is its own
+  line under it.
 - **Tags** (`HardsetTag`): the public name of the non-interactive label on a row (modality,
   "Recent", "Custom"). Flat `steelRaised`, no outline, no edge light. It stays on one line at
   ordinary sizes and wraps at accessibility sizes, never truncating the word it carries.
 - **Segmented control** (`HardsetSegmentedControl`): replaces the system segmented picker; the
   selection indicator slides with `Motion.state`. The indicator is a `matchedGeometryEffect`, a
   documented exception to "only transform and opacity animate": it moves a shape between two
-  segments inside one container and never changes the container's layout.
+  segments inside one container and never changes the container's layout. When the options cannot
+  each be read whole side by side, measured at the size the lifter reads, the control stacks them one
+  to a full-width line, so "Estimated one-rep max" is never "Estimated one-rep…"; short options such as
+  "kg" and "lb" keep sharing a row. A stacked option may wrap between words; a side-by-side one is one
+  line.
 - **Screen header** (`ScreenHeader`): display title, one context line, optional trailing action.
 - **Banner** (`HardsetBanner`): record, caveat, and error messages on their tinted surfaces. The
   `info` kind stays as a neutral note and is listed for deletion in the final phase if nothing
@@ -580,7 +628,8 @@ Selection rows, the unit switch and pickers stay silent.
   of text, not a spinner. An empty slot is drawn with a dashed outline, the app's one mark for
   "nothing here yet": the empty-state socket, the workout editor's "Add movement" slot and the rule
   under "Not evaluated". The live session draws none: its "Add movement" is an inline control, a
-  warm-up's ordinal is a plain "W", and an incomplete set's log control is an empty square. A screen
+  warm-up's ordinal is a plain "W", an incomplete set's log control is an empty square, and an empty
+  figure that can be typed into is a blank on a 1 pt `controlEdge` rule (see Set row). A screen
   that has dropped its containers asks `HardsetEmptyState` for `.quiet`, the same symbol and words
   with no socket, and Train's "No sessions yet" is plain left-aligned type with no symbol.
 - **Tags versus chips**: a chip can be tapped and is a raised fill with an action label; a tag
@@ -607,7 +656,10 @@ Selection rows, the unit switch and pickers stay silent.
   not open the editor, so nothing that looks tappable does nothing. The footer lists every body part, zeros
   included, in `figure` against `chalkDim` for a zero, each row under a `hairline`. It reads what is
   there: loading is a quiet line, a failed read says so in `HardsetEmptyState` with the quiet style, and
-  neither draws an empty library. The one accent on the screen is the "New movement" plus in the bar,
+  neither draws an empty library. An empty library offers "New movement" in its empty state as an
+  inline control in `chalk`, the same action as the bar's plus within thumb reach, not a second primary.
+  At accessibility sizes a row reads name, what it trains with its equipment and whose it is, then its
+  usage line. The one accent on the screen is the "New movement" plus in the bar,
   which is the screen's primary action. It adds no token and no motion.
 - **Library usage line** (`LibraryUsage`, `CatalogSeeder.libraryUsage`): under a movement's muscles and
   equipment, a dim `provenance` line says how many working sets the lifter has logged on it and when it
@@ -620,8 +672,10 @@ Selection rows, the unit switch and pickers stay silent.
   was logged, never a target, a judgement or a nudge, and it adds no token, control or motion.
 - **Movement editor** (`MovementEditorSheet`, `MovementEditorDraft`): a name field in `entryFieldChrome`,
   body-part chips, a `SelectionRow` per muscle where the body part has more than one, up to three optional
-  secondary muscles chosen from chips (each counts half a set), and the equipment as chips. Chips wrap
-  into rows at ordinary sizes and stack one to a line at accessibility sizes; five segments could not hold
+  secondary muscles chosen from chips (each counts half a set), and the equipment as chips. Chips sit in
+  aligned columns at ordinary sizes and flow at accessibility sizes, as many to a line as their words
+  allow, never narrowed to share one, each keeping its 44 pt target; one to a line put eleven body
+  parts in a column taller than the screen and pushed Save below it. Five segments could not hold
   "Bodyweight" at a phone's width, so equipment is chips, not a `HardsetSegmentedControl`. Save is the one
   `primary` 56 pt button and waits until there is a name and a primary muscle, saying which is missing in
   `provenance` under it. A failed save is a native alert, because the sheet scrolls and a banner at the
@@ -679,7 +733,9 @@ Selection rows, the unit switch and pickers stay silent.
   for the rotation, the last-done day, "last time" and "Repeat last workout" alike, only when it
   finished with a working set: an accidental Start finished with nothing logged,
   or with warm-ups only, leaves all of them where they were. At accessibility sizes a row's controls
-  stack under its text. It adds no token and no motion.
+  stack under its text, one verb to a line with `regular` space between their 44 pt regions, so "Start",
+  "History" and "Edit" never read as one run of words; at ordinary sizes they sit side by side only
+  where each word fits whole. It adds no token and no motion.
 - **Workout editor** (`WorkoutEditorView`, `WorkoutEditorScreen`, `WorkoutDraft`): a name field in
   `entryFieldChrome` and a card per movement. Each card has Sets and, once added, a rep range as large
   44 pt minus and plus controls around a `figure` value, so a plan made sitting down cannot hold a number
@@ -773,7 +829,10 @@ Selection rows, the unit switch and pickers stay silent.
   own sets, the load and reps the lifter typed, are `figureXL` with the unit and the multiply sign
   as the quiet words between them, because they are measurements; the scorecard's headline and its
   estimated gain are sentences in `title` and `label`, so on the receipt too the estimates are the
-  smaller type. It has no monument. It adds no token and no motion.
+  smaller type. At accessibility sizes the card's inner margin, the gaps between its parts and the record
+  band's padding step down one place on the spacing scale, and the trophy runs inside the record's words
+  instead of holding a column of its own; every word, colour and mark is kept. It has no monument. It
+  adds no token and no motion.
 - **Save as workout** (receipt): a `secondary` button under the share actions, offered for a workout with
   sets and not for an imported one, whose movements are kept apart from the catalogue's. It asks for a
   name in `NameEntrySheet`, builds the plan from the workout's movements in their order with the number
@@ -820,7 +879,9 @@ Selection rows, the unit switch and pickers stay silent.
   workouts by movement, machine or gym. Its prompt is "Movement, machine or gym", short enough to be read whole
   on one line beside the calendar button; the full sentence ("Searches movement, machine and gym names.") is the
   field's accessibility hint at every size, and at accessibility sizes, where no placeholder holds the three on one
-  line, the prompt is "Search" and the sentence is a wrapping `provenance` line in `chalkDim` under the field.
+  line, the prompt is "Search" and the sentence is a wrapping `provenance` line in `chalkDim` under the field
+  while nothing is typed or a search is still being read; once a search has answered or failed the line
+  goes, because the answer, or the no-match message that names the three scopes, says it already.
   Typing waits for a pause before anything is
   read, and the results are the same month-grouped cards, opening the same receipt, with a subtitle that names
   the words ("7 workouts match “bench”, newest first"). A search that finds nothing is a `HardsetEmptyState`
@@ -833,11 +894,53 @@ Selection rows, the unit switch and pickers stay silent.
   the list at that month's last workout and pages older; the subtitle says "from March 2023 and earlier", and a
   quiet "Back to latest workouts" button returns. A search spans all of history, so the calendar button is
   hidden while one is showing. It adds no token and no motion.
+- **Methodology sheet** (`MethodologySheet`, `ProseChunks`): a document, not a form, read top down in
+  the order a lifter asks: what the rule is, how far to trust it, where it stops applying, and where it
+  comes from. "How this is calculated" leads with the method's first sentence, which states the rule
+  itself, in `title` with tabular digits; the rest of the method follows in `label` and `chalkDim`, then
+  "How far to trust it" and the limits in `label` and `chalk`. Every passage is the source's own sentences
+  in their own order, broken at sentence ends into paragraphs of at most two (`ProseChunks`, which does
+  not break after an abbreviation or an initial, so a citation stays whole), selectable, and never
+  reworded, so no statement or limit is lost. The citation sits last on a `hardsetCard()`, `steel` with no
+  border and a `hairline` border under Increase Contrast, in monospaced `provenance` so a DOI can be read
+  back and copied; it used to draw its own `steelRaised` face and stroke. It adds no token and no motion.
+- **Refusals** (`RefusalsSheet`, "What it won't say"): each row is the refusal in `headline`, what the app
+  does instead in `label`, then the source's title and its stated limit in `caption` and `chalkDim`. A
+  limit of one or two sentences is shown in full; a longer one opens folded under the source's title,
+  with an inline control in `provenance` and `chalk`, "Show where this applies" and a chevron, that
+  reveals the whole limit word for word in place on the insertion-only reveal, and then reads "Hide
+  where this applies". It folds to nothing rather than to a first sentence, because a long limit's first
+  sentence need not be about the row's rule. The row's words are one accessibility element and the
+  control is its own button beside it, so the words never become a button. It adds no token.
+- **Licences** (`LicencesScreen`): one list on the canvas, rows separated by a `hairline` and nothing else;
+  a column of outlined boxes drew a control border per row. Each row is the package in `headline`, its
+  version and licence in `caption` and `chalkDim` and a chevron that says it opens, inside a 56 pt full-width
+  `InlineControlStyle` region that is outlined only under Increase Contrast or Button Shapes, as every
+  inline control is. The licence text itself is `provenance`, not `caption`, because it is read rather
+  than glanced at; every word is kept. It adds no token and no motion.
+- **Settings data facts** (`SettingsSheet`): a build with no sync heads the data section "Saved on this
+  iPhone only", and each local-only fact under it takes a short `sectionHeader` heading in `chalk` ("If
+  you delete Hardset", "Keeping a copy", "Updating") over its words in `provenance` and `chalkDim`, so each
+  can be found at a glance instead of read out of one block. The headings are matched to
+  `DataSafetyCopy`'s own paragraphs, whose words are unchanged, and a paragraph they do not know is shown
+  with no heading rather than under a wrong one. The disclosure rows below keep their own outlined face
+  for now (see Status), and their title takes its colour from the row style, which steps it down to
+  `disabledForeground` when disabled. It adds no token and no motion.
+- **Gyms and machines** (`GymManagementScreen`): a card per gym and, inset under it, a card per machine,
+  each with visible Rename and Remove buttons. A machine's detail is `MachineUsageLine`, two lines in
+  `caption` and `chalkDim`: when it was last used and how much work it holds, then its heaviest working
+  load on a line of its own with tabular digits, so the figure a lifter looks for is never the stray end
+  of a wrapped line. A machine with no working sets says so in one line and invents no zero. VoiceOver
+  hears the two lines as the one sentence they came from. It adds no token and no motion.
 - **Selection** (`SelectionRow`, `SelectionCardButtonStyle`, `SelectionIndicator`): selected choices
   take the plate blue ring and `plateBlueSurface`, and the trailing indicator swaps an empty ring
   for a filled check, so the choice is carried by shape as well as colour. A pressed selection
-  card scales to 0.97 (not 0.98, to match every other pressed face). A disabled selection row
-  dims to 0.4, as a disabled control does; saved logger values are never dimmed.
+  card scales to 0.97 (not 0.98, to match every other pressed face). A disabled selection row is
+  not faded: it keeps the plain unselected card, drops the selected ring, `plateBlueSurface` and the
+  blue check and icon, and its title takes `disabledForeground`, as a disabled button does (see
+  Disabled); saved logger values are never dimmed. At accessibility sizes the selection mark, and the
+  icon where a row has one, sit on a line above a full-width title, on every selection row and on the
+  machine picker's hero, because beside them a long gym or machine name wrapped a word to a line.
 - **Rest bar** (`RestBarView`): keeps its `ViewThatFits`: the countdown and the four controls (−15,
   +15, pause, skip) share one row when they fit, and otherwise the controls drop to their own
   single row under the countdown; the four controls never split across rows. The countdown is
@@ -849,11 +952,15 @@ Selection rows, the unit switch and pickers stay silent.
   inline controls identified by their label or glyph, with no key face; Increase Contrast and
   Button Shapes outline them. "Resting" and "Paused" are `chalkDim`, and the next rest's lengths
   are figures: the chosen one in `chalk` with a 2 pt rule under it, the others `chalkDim`.
-  At accessibility sizes the bar is the countdown and the four controls and nothing else: "Resting",
-  the movement and set it follows and the "Next rest" row (and its drag) are dropped, because pinned over
-  the list they would cover the set being logged. The movement and set are still read aloud, the card's
-  rest control still sets the next rest, and "Paused" is kept, since a frozen number is otherwise
-  indistinguishable from a running one.
+  At accessibility sizes the bar is the countdown, a compact "Next rest" control beside it and the four
+  controls: "Resting", the movement and set it follows, the inline row of lengths and the drag are
+  dropped, because pinned over the list they would cover the set being logged. "Next rest" shows the
+  chosen length under its words in `caption` and `chalkDim` with a chevron, in a 44 pt region, and
+  opens the lengths in a sheet of their own (a `title` heading, the lengths one to a line at full
+  width, and an inline Cancel), so the next rest can be changed at every size without the pinned bar
+  growing. The movement and set are still read aloud, the card's rest control still sets the next
+  rest, and "Paused" is kept, since a frozen number is otherwise indistinguishable from a running
+  one.
   Under "Resting" the bar names the movement and, only when a set was logged, which one ("Chest press,
   set 2 of 4"). A rest started from the card before any set is the movement alone, and is spoken "for"
   the movement and never "after" a set that does not exist (`RestMetadata.barContext`).
@@ -868,15 +975,28 @@ Selection rows, the unit switch and pickers stay silent.
   a loaded plate returns it. The total is in `hero` with its unit. After four idle seconds the bar
   loads one 20 kg plate per side on its own, and any touch takes over. Reduce Motion draws it
   already loaded and swaps the stack instantly. The shaft is the one place the knurl is drawn as a
-  texture, because it carries no text.
+  texture, because it carries no text. On the first page the `display` wordmark is followed by the
+  promise in `title` and `chalk`, "A calibrated log for the lifts you actually do.", and under it one
+  `provenance` line in `chalkDim` that says what the plates are for, "Tap a plate to load the bar.",
+  and becomes "That’s a set logged in one tap." once the lifter has loaded one. It is the page's only
+  invitation; the bar itself draws none under its tray, so the words are not said twice.
 - **Pitch pages** (`PitchPage`, `PitchSetRowPage`, `PitchEstimatePage`, `PitchRestPage`): three
   pages with one anatomy, a `title` headline, two lines in `label` and one live element that is the
-  real component, never a picture. "One tap per set" is a real set row prefilled from last time; its
-  tap plays the log moment, the stamp and the one `clank`. "Honest numbers" is the engine's estimate for the
+  real component, never a picture. Each live element has a cue that says it is there to be tried, in
+  words and never in colour, so a demo does not read as a setting already made or a set already done.
+  "One tap per set" is a real set row prefilled from last time; its
+  tap plays the log moment, the stamp and the one `clank`. Above the row a `provenance` line in
+  `chalkDim` with a `hand.tap` glyph says "Try it: tap the check at the end of the row." and then what
+  happened ("Logged. The next set is filled in the same way.", "Both sets logged." with a check).
+  "Honest numbers" is the engine's estimate for the
   same 60 kg set at 1, 3, 12 and 15 reps, so the badge walks high (the single, which is measured and
-  the only High), moderate, low and not evaluated because `StrengthMath` says so. "Rest that keeps
+  the only High), moderate, low and not evaluated because `StrengthMath` says so; at 15 reps no figure
+  is drawn, and in its place is the rule that withholds it, `HonestyCopy.repsCeilingLine()` in `title`
+  and `chalkDim`, which says it once where "Not evaluated" and a range sentence used to repeat the badge.
+  The rep counts sit under a `sectionHeader` "Try another rep count". "Rest that keeps
   time" is the real rest bar over a `DemoRestTimer`,
-  an in-memory timer with no alarm, whose controls give the selection haptic. The first-launch pager
+  an in-memory timer with no alarm, whose controls give the selection haptic, under its own cue, "Try
+  it: add 15 seconds, pause or skip.". The first-launch pager
   shows three short segments above the primary button, the active one `plateBlue` and the others
   `gaugeTrack`, sliding on `Motion.state`; like the segmented control's indicator it is one shape moved
   between two places inside its row. The segments are information (they say how much of the
@@ -909,11 +1029,24 @@ Selection rows, the unit switch and pickers stay silent.
   row, since it has no column header and its labels need the width. The ordinal is small and dim
   (`caption`, `chalkDim`) in a fixed column with no tile behind it; a warm-up's is a plain "W", and
   at accessibility sizes it is spelled "Set 2" or "Warm-up". Last time is a small dim pair in its own
-  fixed column. Nothing is boxed, tinted or outlined: there is no wash on a logged row, and a
-  hairline exists only between two rows, inset past the ordinal column.
+  fixed column. At accessibility sizes it is instead one line of words directly above the set's figures,
+  "Last time 100 kg × 10" in `caption` with the load in `unit`, all `chalkDim`, and the figures share one
+  line, "100 kg × 10 reps", whenever they fit at the chosen size, stacking only when they do not; nothing
+  shrinks to fit. Last time borrowed from another machine is not squeezed into the column: its note
+  ("Borrowed from another machine") is a `provenance` line in the low-certainty colour under the row at
+  its full width, under the last-time figures it qualifies. Nothing is boxed, tinted or outlined: there
+  is no wash on a logged row, and a hairline exists only between two rows, inset past the ordinal column.
   Weight and reps have no box because the keypad is the input surface and the row is never a form.
   A figure still to be logged is dimmed to `chalkDim`, which clears 7:1 on every surface; once the
-  set is logged it reads in full `chalk`. While the keypad types into a field its figure is `chalk`
+  set is logged it reads in full `chalk`. A rule under a field at rest says what can be typed into,
+  colourless and still: an empty field that can be typed into is a blank on a 1 pt `controlEdge` rule,
+  an input with nothing in it that keeps its 3:1 boundary as every empty input does, never "0" and no
+  longer an em dash; a proposed figure not yet saved sits on a 1 pt `hairline` rule; a saved or
+  read-only figure has none, and a read-only empty field shows an em dash, the absence of a value.
+  Under Increase Contrast or Button Shapes the field's outline returns instead, so the two are never
+  drawn together. The first unlogged row of a movement with no history, when it is next and holds
+  nothing, says what it wants under the row: "Tap the blanks to enter weight and reps" in `provenance`
+  and `chalkDim`, with no colour, so the screen's accent stays with the set that can be logged. While the keypad types into a field its figure is `chalk`
   with a still caret after it and a 2 pt `chalk` underline, and nothing else changes; the caret does
   not blink. Each field's hit region is the row's 64 pt tall and its whole column wide,
   and the ordinal and last time are a button into the weight, so no part of the row left of the
@@ -1020,7 +1153,10 @@ Selection rows, the unit switch and pickers stay silent.
   controls "Earlier" and "Later" and "How sets are counted" are inline controls in `chalk`, with "Later"
   dimmed to 40% on the newest window; the two window controls stack one above the other when they
   cannot sit side by side, because a word that says what the control does is never truncated;
-  "Muscle history" is a pinned row under a hairline, words and a chevron, a 56 pt control. It adds no
+  "Muscle history" is a pinned row under a hairline, words and a chevron, a 56 pt control. The rows
+  lead: the notes on how to read them, each its own short passage, come after the rows rather than
+  between the section label and the first muscle, and the lower-bound note is two passages, the cause
+  and where it is fixed, with its Library link directly under the second. It adds no
   token and no motion.
 - **Certainty on a muscle's count**: the badge beside a weekly count is about the research, not the
   count: whether published studies of weekly sets reach that muscle at that many sets. It is moderate
@@ -1063,7 +1199,8 @@ Selection rows, the unit switch and pickers stay silent.
   marked on its line with a `star.fill` in `plateYellow`, drawn over the machine's own point, and the
   legend says what the star means, so colour is never the only carrier. Beneath the chart a "Best at
   each weight" table lists, per machine, the most reps at each weight and the day they were first
-  reached ("90 lb · 12 reps · Nov 4"): facts from the sets, so it carries no certainty badge.
+  reached ("90 lb · 12 reps · Nov 4"): facts from the sets, so it carries no certainty badge. At
+  accessibility sizes its three fields stack one to a line, each figure held on one line with its unit.
 
 ## Accessibility floor
 
@@ -1116,7 +1253,8 @@ components rather than native spinners.
   scheduling failure. No countdown state is stored or animated by a custom loop. The rest bar's
   "Next rest" row, and a drag up on the bar, open a row of lengths for the movement's next rest; it
   appears by an insertion-only opacity reveal like any message, because a height that animated would
-  slide the set rows above it.
+  slide the set rows above it. At accessibility sizes the same lengths open in a sheet from the bar's
+  compact "Next rest" control instead (see Rest bar).
 - Settings adds file import/export and a StoreKit Lifetime section. Reuse existing spacing, typography, buttons and semantic error colours.
   Import previews state unknown equipment and unit/time-zone interpretation before
   saving. Busy operations disable their controls and expose native progress.
