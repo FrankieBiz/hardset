@@ -125,18 +125,19 @@ struct CertaintyPhrase: View {
     [context, level.label].compactMap { $0 }.joined(separator: " · ")
   }
 
+  /// The glyph is set inside the text, after the last word, so when the phrase wraps it follows the
+  /// words to their last line instead of floating beside the first. The `+` between them is not used:
+  /// interpolation keeps the phrase one text run with one baseline.
+  private var glyph: Text {
+    Text(Image(systemName: "info.circle")).font(Tokens.Text.caption)
+  }
+
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.tight) {
-      Text(phrase)
-        .hardsetText(.provenance)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-      Image(systemName: "info.circle")
-        .hardsetText(.caption)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .accessibilityHidden(true)
-    }
+    Text("\(phrase)\u{00A0}\(glyph)")
+      .hardsetText(.provenance)
+      .foregroundStyle(Tokens.Color.chalkDim)
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -323,10 +324,16 @@ struct CertaintyDetailContent: View {
         .font(Tokens.Text.headline)
         .foregroundStyle(Tokens.Color.chalk)
         .accessibilityAddTraits(.isHeader)
-      Text(methodology)
-        .font(Tokens.Text.label)
-        .foregroundStyle(Tokens.Color.chalk)
-        .fixedSize(horizontal: false, vertical: true)
+      // The method in short passages of two sentences, not one block: the first passage says what
+      // the figure is, and each caveat after it is a paragraph of its own. Every word is kept.
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+        ForEach(Array(ReadingPassages.split(methodology).enumerated()), id: \.offset) { _, passage in
+          Text(passage)
+            .font(Tokens.Text.label)
+            .foregroundStyle(Tokens.Color.chalk)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
       if let citation {
         Rectangle()
           .fill(Tokens.Color.hairline)
@@ -505,13 +512,70 @@ public struct UnevaluatedReadout: View {
         .accessibilityHidden(true)
       }
 
-      Text(explanation)
-        .font(Tokens.Text.provenance)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .fixedSize(horizontal: false, vertical: true)
+      // The limitation first, then what would change it, one sentence to a line: "Sets of more than
+      // twelve repetitions fall outside…" and, under it, "Log a heavier set…". The words are the
+      // caller's, in full.
+      VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+        ForEach(
+          Array(ReadingPassages.split(explanation, sentencesPerPassage: 1).enumerated()),
+          id: \.offset
+        ) { _, passage in
+          Text(passage)
+            .font(Tokens.Text.provenance)
+            .foregroundStyle(Tokens.Color.chalkDim)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
+  }
+}
+
+/// Long explanatory prose as short passages, for the screens that explain a figure: paragraphs the
+/// text already has, and within each, a passage every `sentencesPerPassage` sentences. Presentation
+/// only: joined with spaces, the passages of a paragraph are its words exactly, so no caveat is
+/// lost or reworded. A sentence ends at ".", "?" or "!" followed by a space and a capital letter,
+/// so "1.5%", "x (1 + reps / 30)" and a lower-case abbreviation never split a sentence.
+enum ReadingPassages {
+  static func split(_ text: String, sentencesPerPassage: Int = 2) -> [String] {
+    let size = max(sentencesPerPassage, 1)
+    var passages: [String] = []
+    for paragraph in text.components(separatedBy: "\n\n") {
+      let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { continue }
+      let parts = Self.sentences(in: trimmed)
+      var start = 0
+      while start < parts.count {
+        let end = min(start + size, parts.count)
+        passages.append(parts[start..<end].joined(separator: " "))
+        start = end
+      }
+    }
+    return passages.isEmpty ? [text] : passages
+  }
+
+  static func sentences(in text: String) -> [String] {
+    let characters = Array(text)
+    var found: [String] = []
+    var current = ""
+    var index = 0
+    while index < characters.count {
+      let character = characters[index]
+      current.append(character)
+      let endsSentence =
+        ".?!".contains(character) && index + 2 < characters.count
+        && characters[index + 1] == " " && characters[index + 2].isUppercase
+      if endsSentence {
+        found.append(current)
+        current = ""
+        index += 2
+        continue
+      }
+      index += 1
+    }
+    if !current.isEmpty { found.append(current) }
+    return found
   }
 }
 

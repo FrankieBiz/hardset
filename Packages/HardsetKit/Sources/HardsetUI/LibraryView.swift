@@ -33,6 +33,9 @@ public struct LibraryView: View {
   private let usage: [ExerciseID: LibraryUsage]
   private let now: Date
   private let onSelect: (CatalogEntry) -> Void
+  /// Opens the editor for a new movement, the same action as the screen's "New movement" button.
+  /// With it, the empty library offers that step as a control instead of only describing it.
+  private let onNewMovement: (() -> Void)?
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -44,13 +47,16 @@ public struct LibraryView: View {
   ///   - now: The moment the entries and usage were read, so "last done" is measured from the same
   ///     instant as the counts.
   ///   - onSelect: Called for a movement the lifter can edit. Never called for a curated one.
+  ///   - onNewMovement: Opens the new-movement editor from the empty state. Nil draws no control.
   public init(
     sections: [LibrarySection],
     counts: [(category: MuscleFilterCategory, count: Int)],
     usage: [ExerciseID: LibraryUsage],
     now: Date,
+    onNewMovement: (() -> Void)? = nil,
     onSelect: @escaping (CatalogEntry) -> Void
   ) {
+    self.onNewMovement = onNewMovement
     self.sections = sections
     self.counts = counts
     self.usage = usage
@@ -68,6 +74,19 @@ public struct LibraryView: View {
             systemImage: "books.vertical",
             style: .quiet
           )
+          if let onNewMovement {
+            // The next step as a control, not only a sentence. An inline control in `chalk`, not a
+            // primary button: the screen's one accent is already its "New movement" plus, and this
+            // is the same action within thumb reach.
+            Button(action: onNewMovement) {
+              Label("New movement", systemImage: "plus")
+                .labelStyle(.titleAndIcon)
+                .font(Tokens.Text.headline)
+                .foregroundStyle(Tokens.Color.chalk)
+            }
+            .buttonStyle(InlineControlStyle(alignment: .center, fullWidth: true))
+            .padding(.horizontal, Tokens.Spacing.loose)
+          }
         }
         ForEach(sections) { section in
           Section {
@@ -173,16 +192,20 @@ public struct LibraryView: View {
         Text(Self.detail(for: entry))
           .font(Tokens.Text.provenance)
           .foregroundStyle(Tokens.Color.chalkDim)
+        // What the movement is comes before what was done with it: at accessibility sizes the
+        // equipment and whose it is sit with the muscles, and the usage line closes the row.
+        if dynamicTypeSize.isAccessibilitySize {
+          HStack(spacing: Tokens.Spacing.regular) { marks(for: entry) }
+        }
         if let line = usage[entry.id]?.line(now: now) {
+          // Set off from the muscles by a little space, so a list of rows scans as name, what it
+          // trains, then its history; still the dim `provenance` line, and never a target.
           Text(line)
             .font(Tokens.Text.provenance.monospacedDigit())
             .foregroundStyle(Tokens.Color.chalkDim)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(usage[entry.id]?.spokenLine(now: now) ?? line)
-        }
-        if dynamicTypeSize.isAccessibilitySize {
-          HStack(spacing: Tokens.Spacing.regular) { marks(for: entry) }
             .padding(.top, Tokens.Spacing.tight)
+            .accessibilityLabel(usage[entry.id]?.spokenLine(now: now) ?? line)
         }
       }
       .multilineTextAlignment(.leading)

@@ -217,20 +217,23 @@ public struct VolumeReportView: View {
       // The lower-bound statement is not a footnote. If some sets could not be attributed, every
       // number below is a floor, and saying so is the whole point of the coverage field.
       if report.isLowerBound {
-        CaveatNote(
-          title: "Counts below are lower bounds",
-          message: Self.lowerBoundMessage(unattributed: report.unattributedHardSets)
-        )
-        if let onShowLibrary {
-          // The note says where the gap is fixed. This is the link to that place, so "Library, on
-          // the Train tab" is one tap rather than a name to go looking for.
-          Button(action: onShowLibrary) {
-            Label("Set it in Library", systemImage: "books.vertical")
-              .font(Tokens.Text.provenance)
-              .foregroundStyle(Tokens.Color.chalkDim)
+        // The note and its link are one group with no gap between them, so the route sits under
+        // the sentence that names it. The message is in two short passages, the cause and the way
+        // out, rather than one block; the words are `lowerBoundMessage`'s, unchanged.
+        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+          let parts = Self.lowerBoundParts(unattributed: report.unattributedHardSets)
+          CaveatNote(title: "Counts below are lower bounds", passages: [parts.cause, parts.route])
+          if let onShowLibrary {
+            // The note says where the gap is fixed. This is the link to that place, so "Library, on
+            // the Train tab" is one tap rather than a name to go looking for.
+            Button(action: onShowLibrary) {
+              Label("Set it in Library", systemImage: "books.vertical")
+                .font(Tokens.Text.provenance)
+                .foregroundStyle(Tokens.Color.chalkDim)
+            }
+            .buttonStyle(InlineControlStyle(alignment: .leading))
+            .accessibilityHint("Opens every movement, where a body part can be chosen")
           }
-          .buttonStyle(InlineControlStyle(alignment: .leading))
-          .accessibilityHint("Opens every movement, where a body part can be chosen")
         }
       }
 
@@ -257,12 +260,21 @@ public struct VolumeReportView: View {
   /// A movement the lifter made, or one a workout import created, gets its muscles from a body part
   /// set in Library, on the Train tab. The message points at that one place for both.
   static func lowerBoundMessage(unattributed: Int) -> String {
+    let parts = lowerBoundParts(unattributed: unattributed)
+    return parts.cause + " " + parts.route
+  }
+
+  /// The same message in its two halves: what is wrong and what it means for the counts, then where
+  /// it is fixed. Drawn as two passages; joined, they are `lowerBoundMessage` word for word.
+  static func lowerBoundParts(unattributed: Int) -> (cause: String, route: String) {
     let lead =
       unattributed == 1
       ? "1 working set is on a movement with no muscles recorded, so it counts toward no muscle."
       : "\(unattributed) working sets are on movements with no muscles recorded, so they count toward no muscle."
-    return lead + " Every count below is at least this much, not exactly this much. "
-      + "Set a body part for these movements in Library, on the Train tab. Imported movements are listed there too."
+    return (
+      cause: lead + " Every count below is at least this much, not exactly this much.",
+      route: "Set a body part for these movements in Library, on the Train tab. Imported movements are listed there too."
+    )
   }
 
   // MARK: - Trained
@@ -270,12 +282,22 @@ public struct VolumeReportView: View {
   private func trainedSection(_ rows: [Row]) -> some View {
     let maxSets = max(rows.first?.sets ?? 1, 1)
     return VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+      SectionLabel("Where the work went", count: rows.count)
+
+      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+        ForEach(rows, id: \.muscle) { row in
+          bar(for: row, maxSets: maxSets)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+
+      // How to read the rows, after them: the figures lead, and these three notes used to stand
+      // between the section label and the first muscle. Each is its own short passage.
       VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
         // The per-muscle figures are fractional credits (an indirect set counts 0.5), an adopted
         // convention rather than a measurement. The certainty is each muscle's own, below, from
         // where its count sits on the dose-response; the engine asserts nothing for the report as a
         // whole, so no badge speaks for it. The hero total above is an exact count and carries none.
-        SectionLabel("Where the work went", count: rows.count)
         // No goal line, so the scale is the report's own maximum. Stated in the caption rather than
         // left for the user to assume it means something absolute.
         Text("Bars are relative to your biggest muscle \(period). There is no target line, because no weekly set target is established.")
@@ -295,13 +317,7 @@ public struct VolumeReportView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
-
-      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-        ForEach(rows, id: \.muscle) { row in
-          bar(for: row, maxSets: maxSets)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, Tokens.Spacing.snug)
     }
   }
 
@@ -550,7 +566,8 @@ struct MuscleCertaintyBadge: View {
 /// The same shape as the live session's stale-workout notice, without its buttons.
 private struct CaveatNote: View {
   let title: String
-  let message: String
+  /// The message in short passages, each its own paragraph under the title.
+  let passages: [String]
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -572,10 +589,12 @@ private struct CaveatNote: View {
         Text(title)
           .font(Tokens.Text.headline)
           .foregroundStyle(Tokens.Color.chalk)
-        Text(message)
-          .font(Tokens.Text.provenance)
-          .foregroundStyle(Tokens.Color.chalk)
-          .fixedSize(horizontal: false, vertical: true)
+        ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in
+          Text(passage)
+            .font(Tokens.Text.provenance)
+            .foregroundStyle(Tokens.Color.chalk)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }

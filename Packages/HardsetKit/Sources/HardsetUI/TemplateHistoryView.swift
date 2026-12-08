@@ -66,16 +66,28 @@ public struct TemplateHistoryView: View {
     let detail = TemplateHistoryCopy.movementDetail(
       sets: movement.workingSetCount, volume: volumeText(movement.volumeKg))
 
-    return movementLayout {
-      Text(name)
-        .font(Tokens.Text.provenance)
-        .foregroundStyle(Tokens.Color.chalk)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text(detail)
-        .font(Tokens.Text.provenance)
-        .foregroundStyle(Tokens.Color.chalkDim)
-        .fixedSize(horizontal: false, vertical: true)
+    return Group {
+      if dynamicTypeSize.isAccessibilitySize {
+        stackedRow(name: name, detail: detail)
+      } else {
+        // Side by side only when the name and its figures each fit on one line; otherwise the
+        // figures drop under the name at the full width. Side by side at any cost, "3 working sets ·
+        // 2,160 kg volume" wrapped into a narrow column and split the unit from its number.
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
+            Text(name)
+              .font(Tokens.Text.provenance)
+              .foregroundStyle(Tokens.Color.chalk)
+              .fixedSize()
+            Spacer(minLength: Tokens.Spacing.regular)
+            Text(detail)
+              .font(Tokens.Text.provenance)
+              .foregroundStyle(Tokens.Color.chalkDim)
+              .fixedSize()
+          }
+          stackedRow(name: name, detail: detail)
+        }
+      }
     }
     .accessibilityElement(children: .ignore)
     // Read as one sentence, with the numbers the row draws and no percentage.
@@ -84,12 +96,20 @@ public struct TemplateHistoryView: View {
     )
   }
 
-  /// Side by side at ordinary sizes, stacked at accessibility sizes so a long movement name never
-  /// squeezes the figures into a narrow column.
-  private var movementLayout: AnyLayout {
-    dynamicTypeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.hairline))
-      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular))
+  /// The name, and its figures under it at the full width, so a long movement name never squeezes
+  /// the figures into a narrow column.
+  private func stackedRow(name: String, detail: String) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+      Text(name)
+        .font(Tokens.Text.provenance)
+        .foregroundStyle(Tokens.Color.chalk)
+        .fixedSize(horizontal: false, vertical: true)
+      Text(detail)
+        .font(Tokens.Text.provenance)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   /// The measured load in the lifter's unit, rounded the way display loads are, then grouped for

@@ -152,32 +152,56 @@ public struct WorkoutCardsView: View {
 
   /// History and Edit under the up-next workout's Start: one line when they fit, stacked when a
   /// long name or an accessibility size leaves them too little width.
-  private func secondaryVerbs(_ card: WorkoutCard) -> some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: Tokens.Spacing.regular) {
+  @ViewBuilder private func secondaryVerbs(_ card: WorkoutCard) -> some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      // Always stacked at accessibility sizes: side by side, "History" and "Edit" fit the width but
+      // read as one phrase with no gap between them.
+      stackedVerbs {
         historyButton(card)
         editButton(card)
       }
-      // A word never breaks to make the row fit: the line is measured at its real width, so when
-      // the words do not fit `ViewThatFits` takes the stacked layout instead of wrapping "History".
-      .fixedSize(horizontal: true, vertical: false)
-      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
-        historyButton(card)
-        editButton(card)
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Tokens.Spacing.regular) {
+          historyButton(card)
+          editButton(card)
+        }
+        // A word never breaks to make the row fit: the line is measured at its real width, so when
+        // the words do not fit `ViewThatFits` takes the stacked layout instead of wrapping "History".
+        .fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+          historyButton(card)
+          editButton(card)
+        }
       }
     }
   }
 
   /// A row's verbs: one line when they fit, stacked when they do not, so the third verb never
-  /// squeezes the words a lifter reads.
-  private func verbs<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(alignment: .center, spacing: Tokens.Spacing.regular) { content() }
-        // Without this the wrapping labels always report a width that fits, so "Start" splits into
-        // "Star t" rather than the column stacking. The words measure at their real width here.
-        .fixedSize(horizontal: true, vertical: false)
-      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) { content() }
+  /// squeezes the words a lifter reads. At accessibility sizes they are always stacked: "Start
+  /// History Edit" fitted the width there and read as one run of words, three controls with no
+  /// visible boundary between them.
+  @ViewBuilder private func verbs<Content: View>(
+    @ViewBuilder _ content: () -> Content
+  ) -> some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      stackedVerbs(content)
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .center, spacing: Tokens.Spacing.regular) { content() }
+          // Without this the wrapping labels always report a width that fits, so "Start" splits
+          // into "Star t" rather than the column stacking. The words measure at their real width.
+          .fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) { content() }
+      }
     }
+  }
+
+  /// Verbs one to a line at accessibility sizes, each keeping its 44 pt region, with `regular`
+  /// space between the regions so each word stands as its own control.
+  private func stackedVerbs<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.regular) { content() }
+      .padding(.top, Tokens.Spacing.tight)
   }
 
   private func historyButton(_ card: WorkoutCard) -> some View {

@@ -636,7 +636,15 @@ public struct ProgressionChartView: View {
     let weight = LoadText.entered(best.weightKg, in: unit)
     let reps = best.reps == 1 ? "1 rep" : "\(best.reps) reps"
     let date = best.achievedAt.formatted(.dateTime.month(.abbreviated).day().year())
-    return HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
+    // At accessibility sizes the three fields stack, one to a line, as a rung of the rep ladder
+    // does: side by side, the weight broke after its decimal point and the date into three lines.
+    // Each figure and its unit are held on one line, so "42.5 kg" never splits.
+    let isStacked = dynamicTypeSize.isAccessibilitySize
+    let layout =
+      isStacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.tight))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular))
+    return layout {
       HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.tight) {
         Text(weight)
           .font(Tokens.Text.figure)
@@ -645,14 +653,20 @@ public struct ProgressionChartView: View {
           .font(Tokens.Text.unit)
           .foregroundStyle(Tokens.Color.chalkDim)
       }
+      .fixedSize()
       Text(reps)
         .font(Tokens.Text.figure)
         .foregroundStyle(Tokens.Color.chalk)
-      Spacer(minLength: Tokens.Spacing.regular)
+        .fixedSize()
+      if !isStacked {
+        Spacer(minLength: Tokens.Spacing.regular)
+      }
       Text(date)
         .font(Tokens.Text.provenance)
         .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, Tokens.Spacing.snug)
     .overlay(alignment: .top) {
       Rectangle().fill(Tokens.Color.hairline).frame(height: Tokens.Stroke.hairline)

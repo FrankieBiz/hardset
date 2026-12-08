@@ -21,6 +21,14 @@ public struct WorkoutReceiptView: View {
   private let onExplainRecords: ((WorkoutReceipt.Line?) -> Void)?
   private let onExplainGain: (() -> Void)?
 
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  /// At accessibility sizes the scorecard gives back space it spends on frames rather than words:
+  /// the card's inner margin, the gaps between its parts and the record band's padding step down one
+  /// place on the spacing scale, and the trophy runs inside the record's words instead of holding a
+  /// column of its own. Every word, colour and mark is kept.
+  private var isCompactScorecard: Bool { dynamicTypeSize.isAccessibilitySize }
+
   /// - Parameter onExplainRecords: Opens the working behind a record: for one set when given a line,
   ///   for the whole workout when given `nil`. Like `onDeleteLine`, a screen passes it and the share
   ///   renderer never does, so the shared image holds no control.
@@ -138,7 +146,9 @@ public struct WorkoutReceiptView: View {
   /// first time and left out of the count; a movement that fell short is carried by the headline and
   /// not drawn as a failure. The same view is rendered into the shared image, so it holds no controls.
   private func scorecardBlock(_ card: WorkoutScorecard) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+    VStack(
+      alignment: .leading, spacing: isCompactScorecard ? Tokens.Spacing.snug : Tokens.Spacing.regular
+    ) {
       // A sentence that holds a figure is `title` with tabular digits; condensed is for the figure
       // alone, and the count here is prose.
       Text(card.headline)
@@ -148,11 +158,11 @@ public struct WorkoutReceiptView: View {
         .accessibilityAddTraits(.isHeader)
 
       if let records = ScorecardCopy.recordsText(card) {
-        Label(records, systemImage: "trophy.fill")
+        recordLine(records)
           .font(Tokens.Text.headline)
           .foregroundStyle(Tokens.Color.plateYellow)
-          .padding(.horizontal, Tokens.Spacing.regular)
-          .padding(.vertical, Tokens.Spacing.snug)
+          .padding(.horizontal, isCompactScorecard ? Tokens.Spacing.snug : Tokens.Spacing.regular)
+          .padding(.vertical, isCompactScorecard ? Tokens.Spacing.tight : Tokens.Spacing.snug)
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(
             Tokens.Color.plateYellowSurface,
@@ -199,9 +209,21 @@ public struct WorkoutReceiptView: View {
         }
       }
     }
-    .padding(Tokens.Spacing.loose)
+    .padding(isCompactScorecard ? Tokens.Spacing.regular : Tokens.Spacing.loose)
     .frame(maxWidth: .infinity, alignment: .leading)
     .hardsetCard()
+  }
+
+  /// The record line: the trophy and the words. At accessibility sizes the trophy is set inside the
+  /// text, so a wrapped line runs the band's full width rather than a column beside the glyph.
+  @ViewBuilder private func recordLine(_ records: String) -> some View {
+    if isCompactScorecard {
+      Text("\(Image(systemName: "trophy.fill")) \(records)")
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(records)
+    } else {
+      Label(records, systemImage: "trophy.fill")
+    }
   }
 
   /// One movement and what it earned. A win is `plateGreen` with an up arrow, a record `plateYellow`
@@ -214,12 +236,19 @@ public struct WorkoutReceiptView: View {
       case .matched: (Tokens.Color.chalkDim, "equal")
       case .firstTime, .notBeaten: (Tokens.Color.chalkDim, nil)
       }
-    return HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
+    // The mark under the name at accessibility sizes, so neither is squeezed into a column.
+    let layout =
+      isCompactScorecard
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.tight))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular))
+    return layout {
       Text(entry.exerciseName)
         .font(Tokens.Text.label)
         .fixedSize(horizontal: false, vertical: true)
-      Spacer(minLength: Tokens.Spacing.regular)
-      HStack(spacing: Tokens.Spacing.tight) {
+      if !isCompactScorecard {
+        Spacer(minLength: Tokens.Spacing.regular)
+      }
+      HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.tight) {
         if let symbol {
           Image(systemName: symbol).accessibilityHidden(true)
         }
