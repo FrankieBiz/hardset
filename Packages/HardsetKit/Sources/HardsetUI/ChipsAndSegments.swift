@@ -44,18 +44,27 @@ struct HardsetChipFace<Label: View>: View {
   private let isPressed: Bool
   private let label: Label
 
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
   init(isSelected: Bool, isPressed: Bool, @ViewBuilder label: () -> Label) {
     self.isSelected = isSelected
     self.isPressed = isPressed
     self.label = label()
   }
 
+  /// One line at ordinary sizes, where a rail of chips reads as one control. At accessibility sizes
+  /// a long chip wraps between words instead of truncating, and takes the control radius, as a
+  /// wrapping tag does, so the wrapped words stay inside the face.
+  private var wraps: Bool { dynamicTypeSize.isAccessibilitySize }
+
   var body: some View {
     surface(
       label
         .hardsetText(.caption, weight: .semibold)
         .foregroundStyle(isSelected ? Tokens.Color.onPlateBlue : Tokens.Color.chalk)
-        .lineLimit(1)
+        .lineLimit(wraps ? nil : 1)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Tokens.Spacing.regular)
         .padding(.vertical, Tokens.Spacing.snug)
     )
@@ -65,14 +74,25 @@ struct HardsetChipFace<Label: View>: View {
 
   @ViewBuilder
   private func surface<Content: View>(_ content: Content) -> some View {
+    if wraps {
+      surface(content, in: Tokens.Shape.control)
+    } else {
+      surface(content, in: Capsule())
+    }
+  }
+
+  @ViewBuilder
+  private func surface<Content: View, S: InsettableShape>(_ content: Content, in shape: S)
+    -> some View
+  {
     if isSelected {
       content.background(
         isPressed ? Tokens.Color.plateBlueFillPressed : Tokens.Color.plateBlueFill,
-        in: Capsule()
+        in: shape
       )
     } else {
       content.modifier(
-        ControlFaceModifier(shape: Capsule(), isPressed: isPressed, outline: .onRequest))
+        ControlFaceModifier(shape: shape, isPressed: isPressed, outline: .onRequest))
     }
   }
 }
@@ -139,6 +159,11 @@ public struct HardsetSegmentedControl<Value: Hashable>: View {
   @Namespace private var indicator
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  /// The width the segments' labels need on one line each, in the arrangement the size asks for,
+  /// and the width the control is given. Measured, not guessed, so the stack below is chosen by
+  /// what the words need at the size the lifter reads.
+  @State private var neededWidth: CGFloat = 0
+  @State private var givenWidth: CGFloat = .infinity
 
   /// - Parameter accessibilityColumns: How many segments share a row at accessibility sizes. `nil`
   ///   keeps every segment in one row at every size, where a segment wraps instead. A control whose
@@ -153,17 +178,29 @@ public struct HardsetSegmentedControl<Value: Hashable>: View {
     self.accessibilityColumns = accessibilityColumns
   }
 
+  /// The columns the size asks for: one row at ordinary sizes, `accessibilityColumns` at
+  /// accessibility sizes.
+  private var preferredColumns: Int? {
+    dynamicTypeSize.isAccessibilitySize ? accessibilityColumns : nil
+  }
+
+  /// One option to a line when the options cannot each be read whole side by side. A metric such as
+  /// "Estimated one-rep max" truncated to "Estimated one-rep…" in a half-width segment, and broke
+  /// mid-word at accessibility sizes; stacked, every option is its own full-width line and every
+  /// word of it shows. Short options, "kg" and "lb", keep sharing a row.
+  private var stacks: Bool { neededWidth > givenWidth }
+
   public var body: some View {
-    let rows = Self.rows(
-      segments, columns: dynamicTypeSize.isAccessibilitySize ? accessibilityColumns : nil)
+    let columns = stacks ? 1 : preferredColumns
+    let rows = Self.rows(segments, columns: columns)
     VStack(spacing: Tokens.Spacing.hairline) {
       ForEach(rows.indices, id: \.self) { rowIndex in
         HStack(spacing: Tokens.Spacing.hairline) {
           ForEach(rows[rowIndex]) { segment in
-            segmentButton(segment)
+            segmentButton(segment, wraps: stacks)
           }
           // A short last row keeps its segments the width of the rows above it.
-          if let columns = accessibilityColumns, rows.count > 1, rows[rowIndex].count < columns,
+          if let columns, columns > 1, rows.count > 1, rows[rowIndex].count < columns,
             dynamicTypeSize.isAccessibilitySize
           {
             ForEach(0..<(columns - rows[rowIndex].count), id: \.self) { _ in
@@ -175,15 +212,43 @@ public struct HardsetSegmentedControl<Value: Hashable>: View {
       }
     }
     .hardsetSegmentTrack()
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { givenWidth = $0 }
+    .background { widthProbe }
   }
 
-  private func segmentButton(_ segment: HardsetSegment<Value>) -> some View {
+  /// The preferred arrangement with every label on one line at its natural width, drawn nowhere,
+  /// measured once per size. It holds no indicator, so the sliding shape has one source.
+  private var widthProbe: some View {
+    let probeRows = Self.rows(segments, columns: preferredColumns)
+    return VStack(spacing: Tokens.Spacing.hairline) {
+      ForEach(probeRows.indices, id: \.self) { rowIndex in
+        HStack(spacing: Tokens.Spacing.hairline) {
+          ForEach(probeRows[rowIndex]) { segment in
+            Text(segment.title)
+              .font(Tokens.Text.label.weight(.semibold))
+              .lineLimit(1)
+              .fixedSize()
+              .padding(.horizontal, Tokens.Spacing.snug)
+          }
+        }
+      }
+    }
+    .padding(Tokens.Spacing.hairline)
+    .fixedSize()
+    .hidden()
+    .accessibilityHidden(true)
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { neededWidth = $0 }
+  }
+
+  private func segmentButton(_ segment: HardsetSegment<Value>, wraps: Bool) -> some View {
     Button {
       withAnimation(Tokens.Motion.adaptive(Tokens.Motion.state, reduceMotion: reduceMotion)) {
         selection = segment.value
       }
     } label: {
-      HardsetSegmentFace(isSelected: segment.value == selection, indicator: indicator) {
+      HardsetSegmentFace(
+        isSelected: segment.value == selection, indicator: indicator, wraps: wraps
+      ) {
         Text(segment.title)
       }
     }
@@ -211,21 +276,31 @@ public struct HardsetSegmentedControl<Value: Hashable>: View {
 struct HardsetSegmentFace<Label: View>: View {
   private let isSelected: Bool
   private let indicator: Namespace.ID?
+  private let wraps: Bool
   private let label: Label
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  init(isSelected: Bool, @ViewBuilder label: () -> Label) {
+  init(isSelected: Bool, wraps: Bool = false, @ViewBuilder label: () -> Label) {
     self.isSelected = isSelected
     self.indicator = nil
+    self.wraps = wraps
     self.label = label()
   }
 
-  init(isSelected: Bool, indicator: Namespace.ID, @ViewBuilder label: () -> Label) {
+  init(
+    isSelected: Bool, indicator: Namespace.ID, wraps: Bool = false,
+    @ViewBuilder label: () -> Label
+  ) {
     self.isSelected = isSelected
     self.indicator = indicator
+    self.wraps = wraps
     self.label = label()
   }
+
+  /// Wraps between words at accessibility sizes, and in a stacked control at any size, where each
+  /// option has the full width and wrapping costs nothing; otherwise one line.
+  private var allowsWrapping: Bool { wraps || dynamicTypeSize.isAccessibilitySize }
 
   var body: some View {
     label
@@ -233,11 +308,11 @@ struct HardsetSegmentFace<Label: View>: View {
       .foregroundStyle(isSelected ? Tokens.Color.onPlateBlue : Tokens.Color.chalk)
       // One line at ordinary sizes. At accessibility sizes a segment wraps instead of
       // truncating, because "Heaviest l…" no longer says which metric is selected.
-      .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+      .lineLimit(allowsWrapping ? nil : 1)
       .multilineTextAlignment(.center)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Tokens.Spacing.snug)
-      .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? Tokens.Spacing.tight : 0)
+      .padding(.vertical, allowsWrapping ? Tokens.Spacing.tight : 0)
       // As tall as the tallest segment, so a wrapped label never leaves its neighbour's
       // indicator shorter than its own.
       .frame(maxWidth: .infinity, minHeight: Tokens.minimumTapTarget, maxHeight: .infinity)

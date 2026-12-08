@@ -59,6 +59,10 @@ public struct SetRowView: View {
   private let showsInlineLabels: Bool
   private let unit: WeightUnit
   private let machineIncrementKg: Double?
+  /// Whether the −/+ machine steps are drawn under the row. The full-screen logger turns them off:
+  /// its pad offers the same machine steps, so drawing both put one control twice between the row
+  /// and the keys. The steps stay named VoiceOver actions either way.
+  private let showsStepButtons: Bool
   private let previous: PriorSetRecord?
   private let priorNote: String?
   private let comparison: SetComparison?
@@ -114,6 +118,7 @@ public struct SetRowView: View {
     showsInlineLabels: Bool = true,
     unit: WeightUnit,
     machineIncrementKg: Double? = nil,
+    showsStepButtons: Bool = true,
     previous: PriorSetRecord? = nil,
     priorNote: String? = nil,
     comparison: SetComparison? = nil,
@@ -136,6 +141,7 @@ public struct SetRowView: View {
     self.showsInlineLabels = showsInlineLabels
     self.unit = unit
     self.machineIncrementKg = machineIncrementKg
+    self.showsStepButtons = showsStepButtons
     self.previous = previous
     self.priorNote = priorNote
     self.comparison = comparison
@@ -170,12 +176,14 @@ public struct SetRowView: View {
       if isStacked {
         VStack(spacing: Tokens.Spacing.snug) {
           stackedLayout
+          borrowedNote
           targetOrBeatMark
           inlineAdjusters
         }
       } else {
         VStack(spacing: Tokens.Spacing.snug) {
           rowLayout
+          borrowedNote
           targetOrBeatMark
           inlineAdjusters
         }
@@ -335,19 +343,74 @@ public struct SetRowView: View {
       .accessibilityHidden(true)
   }
 
-  /// Accessibility sizes: a header line with the ordinal and last time, then the two values at
-  /// full width with their units, then the log control at full width.
+  /// Accessibility sizes: a header line with the ordinal and last time, then the two values with
+  /// their units, then the log control at full width.
+  ///
+  /// Last time is one line of words, "Last time 100 kg × 10", directly above this set's figures, so
+  /// the two pairs are read together; as a two-line column beside the ordinal it sat apart from
+  /// them and doubled the header's height. The figures share one line, "100 kg × 10 reps", the way
+  /// the ordinary row sets them, whenever they fit at the chosen size, and stack only when they do
+  /// not: a long pound figure at the largest sizes still takes a line each. Nothing shrinks to fit.
   private var stackedLayout: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
-      HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
-        ordinalLabel
-        previousColumn
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
+          ordinalLabel
+          stackedPrevious
+        }
+        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+          ordinalLabel
+          stackedPrevious
+        }
       }
-      valueField(.weight, suffix: unit.abbreviation, alignment: .leading)
-      valueField(.reps, suffix: "reps", alignment: .leading)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+          // Its own width, so the reps follow the weight and the pair reads as one set; the reps
+          // field takes the rest of the line as its tap region.
+          valueField(.weight, suffix: unit.abbreviation, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
+          multiplySign
+          valueField(.reps, suffix: "reps", alignment: .leading)
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          valueField(.weight, suffix: unit.abbreviation, alignment: .leading)
+          valueField(.reps, suffix: "reps", alignment: .leading)
+        }
+      }
       logButton
     }
     .padding(.vertical, Tokens.Spacing.tight)
+  }
+
+  /// Last time as one line of words at accessibility sizes: "Last time 100 kg × 10", the load in
+  /// the unit role and the rest in caption, all `chalkDim`. It wraps rather than truncating when
+  /// even its own line is too narrow.
+  private var stackedPrevious: some View {
+    let figures: String =
+      previous.map {
+        "\(LoadFigure.text(unit.fromKilograms($0.weightKg))) \(unit.abbreviation) × \($0.reps)"
+      } ?? "—"
+    return Text("Last time \(Text(figures).font(Tokens.Text.unit).monospacedDigit())")
+      .hardsetText(.caption)
+      .foregroundStyle(Tokens.Color.chalkDim)
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  /// Last time borrowed from another machine, under the row at its full width, in the low-certainty
+  /// colour and the words the column used to hold. Squeezed into the last-time column it broke
+  /// "Borrowed" across lines, a word a syllable at a time; under the columns it reads as a sentence
+  /// and still sits under the last-time figures it qualifies.
+  @ViewBuilder private var borrowedNote: some View {
+    if let priorNote {
+      // An assumption the user should be able to see, not a number presented as fact.
+      Text(priorNote)
+        .font(Tokens.Text.provenance)
+        .foregroundStyle(Tokens.Color.certainty(.low))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, markInset)
+    }
   }
 
   /// Where the line under the columns starts: under the last-time column at ordinary sizes, since
@@ -360,7 +423,17 @@ public struct SetRowView: View {
   /// says where its numbers came from, in the words of the rule, so a target is never read as
   /// history. A logged row says how it compares with last time, if it does.
   @ViewBuilder private var targetOrBeatMark: some View {
-    if !isLogged, let target = draft.target {
+    if showsEntryInvitation {
+      // A blank row with no history says what it wants, once per card, on the row a lifter fills
+      // first. Words in `provenance` and `chalkDim`, no colour: the screen's accent stays with the
+      // set that can be logged.
+      Text("Tap the blanks to enter weight and reps")
+        .hardsetText(.provenance)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, markInset)
+    } else if !isLogged, let target = draft.target {
       Text("Target · \(target.explanation)")
         .hardsetText(.provenance)
         .foregroundStyle(Tokens.Color.chalkDim)
@@ -372,6 +445,13 @@ public struct SetRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, markInset)
     }
+  }
+
+  /// The first unlogged row on a card holds nothing at all and can be typed into: the first set of
+  /// a movement with no history. Its empty check and blank figures alone did not say what to do.
+  private var showsEntryInvitation: Bool {
+    !isLogged && isNext && canEditFigures && editingField == nil
+      && draft.weightKg == nil && draft.reps == nil
   }
 
   /// A short mark, not a control and not a badge: a symbol and the figures of the set, in type, on
@@ -399,7 +479,7 @@ public struct SetRowView: View {
   /// neighbouring row's adjuster under the thumb. Every row keeps the same steps as named
   /// VoiceOver actions.
   @ViewBuilder private var inlineAdjusters: some View {
-    if !isLogged, isNext || editingField != nil,
+    if showsStepButtons, !isLogged, isNext || editingField != nil,
       let step = machineIncrementKg, step.isFinite, step > 0
     {
       ViewThatFits(in: .horizontal) {
@@ -466,7 +546,7 @@ public struct SetRowView: View {
   /// keep their size on a 375 pt phone.
   private var previousColumn: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if showsInlineLabels || isStacked {
+      if showsInlineLabels {
         Text("Last time")
           .hardsetText(.caption)
           .foregroundStyle(Tokens.Color.chalkDim)
@@ -490,12 +570,6 @@ public struct SetRowView: View {
         Text("—")
           .font(Tokens.Text.unit)
           .foregroundStyle(Tokens.Color.chalkDim)
-      }
-      if let priorNote {
-        // An assumption the user should be able to see, not a number presented as fact.
-        Text(priorNote)
-          .font(Tokens.Text.provenance)
-          .foregroundStyle(Tokens.Color.certainty(.low))
       }
     }
   }
@@ -688,8 +762,16 @@ enum SetRowFieldState: Sendable {
   case readOnly
 }
 
-/// A value field's content: the figure, or an em dash when empty, and its unit beside it. The live
-/// field and the catalogue draw the same view, so a sample cannot drift from the row.
+/// A value field's content: the figure, a blank when an editable field is empty, or an em dash when
+/// a read-only one is, and its unit beside it. The live field and the catalogue draw the same view,
+/// so a sample cannot drift from the row.
+///
+/// The underline says what can be typed into, from loud to quiet: the 2 pt `chalk` rule of the field
+/// being typed, a 1 pt `controlEdge` rule under an empty field, which is an input with nothing in it
+/// and keeps its 3:1 boundary as every empty input does, and a 1 pt `hairline` under a proposed
+/// figure that is not saved yet. A saved or read-only figure has none: it is a fact, not a blank.
+/// The rules are colourless and drawn still. Under Increase Contrast or Button Shapes the field's
+/// own outline returns instead, so the two are never drawn together.
 ///
 /// There is no box. A figure that has not been logged is dimmed to `chalkDim`, which still clears
 /// 7:1 on every surface it sits on; a saved figure is full `chalk`. While the keypad types into the
@@ -711,13 +793,34 @@ struct SetRowFieldValue: View {
   /// The field's tap region: 64 pt for the 44 pt figures, 56 pt for the compact row.
   var minHeight: CGFloat = SetRowMetrics.rowHeight
 
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.accessibilityShowButtonShapes) private var showsButtonShapes
+
   private var isEditing: Bool { state == .editing }
 
-  /// An empty field shows an em dash, never "0": a zero on screen reads as a value. While typing,
-  /// an empty field shows only its caret, so the first digit is plainly the first character.
+  /// An unsaved field the keypad can open, at rest or pressed.
+  private var isOpenField: Bool {
+    !isLogged && (state == .rest || state == .pressed)
+  }
+
+  /// An empty field never shows "0": a zero on screen reads as a value. An empty field that can be
+  /// typed into is a blank on its rule; one that cannot shows an em dash, the absence of a value.
+  /// While typing, an empty field shows only its caret, so the first digit is plainly the first
+  /// character.
   private var shown: String {
-    if isEditing { return text ?? "" }
+    if isEditing || (text == nil && isOpenField) { return text ?? "" }
     return text ?? "—"
+  }
+
+  /// An empty field at rest that can be typed into: a blank on its rule.
+  private var isBlank: Bool { !isEditing && shown.isEmpty }
+
+  /// The rule under a field at rest, or `nil` for none. See the type's documentation.
+  private var restingRule: Color? {
+    guard isOpenField,
+      !ControlEdgeRequest(contrast: contrast, showsButtonShapes: showsButtonShapes).isRequested
+    else { return nil }
+    return text == nil ? Tokens.Color.controlEdge : Tokens.Color.hairline
   }
 
   private var figureColor: Color {
@@ -730,9 +833,13 @@ struct SetRowFieldValue: View {
       HStack(alignment: .firstTextBaseline, spacing: 0) {
         // The largest thing on the card: the figure role, set tight and tabular, so a column of
         // weights lines up digit under digit.
-        Text(shown)
+        // A blank lays out one invisible digit, so it keeps the figure's line height and the row
+        // does not change height as it fills.
+        Text(isBlank ? "0" : shown)
           .hardsetText(role)
           .foregroundStyle(figureColor)
+          .opacity(isBlank ? 0 : 1)
+          .accessibilityHidden(isBlank)
           // Condensed tabular figures at 44 pt fit "227.5" in the weight column of a 402 pt phone,
           // and "132.28" with the floor below. The floor exists only so a long value shrinks a
           // little rather than truncating, as it does on a 375 pt phone: a number cut to "132.…"
@@ -748,12 +855,18 @@ struct SetRowFieldValue: View {
             .accessibilityHidden(true)
         }
       }
-      .frame(minWidth: isEditing ? Self.minimumRuleWidth : nil)
+      .frame(minWidth: isEditing || restingRule != nil ? Self.minimumRuleWidth : nil)
       .overlay(alignment: .bottom) {
         if isEditing {
           Rectangle()
             .fill(Tokens.Color.chalk)
             .frame(height: Tokens.Stroke.selected)
+            .offset(y: Tokens.Spacing.tight)
+            .accessibilityHidden(true)
+        } else if let restingRule {
+          Rectangle()
+            .fill(restingRule)
+            .frame(height: Tokens.Stroke.hairline)
             .offset(y: Tokens.Spacing.tight)
             .accessibilityHidden(true)
         }

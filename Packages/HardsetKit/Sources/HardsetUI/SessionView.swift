@@ -88,6 +88,9 @@ public struct SessionView: View {
   @State private var outerBottomInset: CGFloat = 0
   /// Keep the covered session's bottom reservation unchanged during the AX logger.
   @State private var sessionBottomInsetHeight: CGFloat = 0
+  /// A set was just logged, and the next set to log is to be brought clear of the bottom stack once
+  /// the stack has taken its new height. See `revealNextSetIfCovered()`.
+  @State private var revealsNextSet = false
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
   /// be refused or queued while the keypad is still presented. Requests wait their turn in order, and
   /// are dropped when the lifter puts the keypad on a figure again (`PendingAfterDismiss`).
@@ -340,7 +343,9 @@ public struct SessionView: View {
         } else {
           bottomInset
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+              let grew = height > sessionBottomInsetHeight
               sessionBottomInsetHeight = height
+              revealNextSetIfCovered(stackGrew: grew)
             }
         }
       }
@@ -348,6 +353,18 @@ public struct SessionView: View {
         geometry.safeAreaInsets.bottom
       } action: { inset in
         outerBottomInset = inset
+      }
+      // Only a set going from unlogged to logged asks; an undo, a correction and the keypad closing
+      // do not, so they never move the list.
+      .onChange(of: loggedSetCount) { old, new in
+        guard new > old else { return }
+        revealsNextSet = true
+        // The stack grows in the update that logs the set. If it did not grow, nothing new is
+        // covered, and the request must not wait to fire on some later, unrelated change.
+        Task {
+          try? await Task.sleep(for: Self.revealWindow)
+          revealsNextSet = false
+        }
       }
       .onChange(of: scrollRequest) { _, request in
         guard let request else { return }
@@ -917,6 +934,22 @@ public struct SessionView: View {
           .accessibilityHidden(true)
       }
     }
+  }
+
+  /// Brings the workout's next set, and its log control, clear of the bottom stack after a log.
+  ///
+  /// Logging a set inserts the rest bar and often the record notice under the rows. The inset moves
+  /// nothing on screen, which is right for every row the lifter is reading, but the row it grew over
+  /// is usually the next one to log: at accessibility sizes, where the pair covers up to half the
+  /// screen, the set and the check the thumb was moving to went under it. So once the stack has its
+  /// new height, the next set is scrolled into view by the least amount, the same request the keypad
+  /// makes for the row it opens on, and not at all when it is already in view. It runs once per
+  /// logged set, never while the keypad is up, and on `Motion.state`, which Reduce Motion replaces.
+  private func revealNextSetIfCovered(stackGrew: Bool) {
+    guard revealsNextSet else { return }
+    revealsNextSet = false
+    guard stackGrew, keypad == nil, let next = accentSlotID else { return }
+    scrollRequest = ScrollRequest(target: .view(next), anchor: nil)
   }
 
   /// The rest bar's chooser, when the caller offers one and a movement's rest is running.
@@ -1703,6 +1736,11 @@ public struct SessionView: View {
       }
     }
     .scrollBounceBehavior(.basedOnSize)
+    // The keys, Next and Done continue below the first screen at these sizes. The indicator flashes
+    // as the logger opens, so the scroll is visible before it is needed; it is the system's own
+    // indicator, and Reduce Motion is the system's to honour.
+    .scrollIndicatorsFlash(onAppear: true)
+    .scrollIndicatorsFlash(trigger: keypad?.field)
     .background(Tokens.Color.steel)
     .hardsetControlSurface(.steel)
     .accessibilityIdentifier("accessibility-set-logger")
@@ -1722,6 +1760,9 @@ public struct SessionView: View {
         exercise: exercise, slot: $exercises[exerciseIndex].slots[slotIndex], unit: unit,
         accentOverride: false, allowsCorrection: onCorrectSet != nil,
         editingField: target.field, editingText: keypadBuffer.displayText,
+        // The pad below carries the machine's steps; the row's own pair said the same thing twice
+        // and pushed the keys and Next further down the logger.
+        showsStepButtons: false,
         onLog: { logFromRow(target.exerciseID, slot) },
         onBeginEditing: { field in
           beginEditing(exerciseID: target.exerciseID, slotID: target.slotID, field: field)
@@ -1875,6 +1916,11 @@ public struct SessionView: View {
   /// On a phone without one this reserves a little more than needed, which only scrolls a row
   /// slightly higher.
   static let homeIndicatorAllowance: CGFloat = 34
+
+  /// How long after a log the bottom stack's growth still counts as that log's. The rest bar and
+  /// the record notice are inserted in the update that marks the set logged, so this only has to
+  /// outlast one layout pass; it is not an animation and nothing waits on it.
+  static let revealWindow: Duration = .milliseconds(500)
 
   /// "today at 18:04", "yesterday at 18:04", "Monday 3 November at 18:04", with the year only when
   /// it is not this year, so an old workout is never read as a recent one.
