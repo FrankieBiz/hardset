@@ -27,7 +27,7 @@ and the code that ships must agree, and one of them currently needs a release de
 | Copyright | `© 2026 Frankie Bisignano` | App Store Connect "Copyright" field. |
 | Operator | Frankie Bisignano, `frankabisignano@gmail.com` | Public support and privacy contact. |
 | Price | Free download | The one-time Lifetime In-App Purchase is the only paid item. |
-| Availability | All territories except the EU | 1.0 does not distribute in the EU. Apple still requires the account-level trader-status declaration even when no apps are distributed in the EU. See `RELEASE-RUNBOOK.md` §11. |
+| Availability | All territories except the EU | 1.0 does not distribute in the EU. The account-level Digital Services Act section in App Store Connect (Business → Agreements → Compliance) is still opened and answered; see `RELEASE-RUNBOOK.md` §11. |
 | Pre-order | No | The app is submitted when the membership and the build are ready. |
 | What's New (1.0) | `First release.` | App Store Connect shows this only for an update; harmless to fill. |
 | Demo account | Not required | There is no account or login. |
@@ -60,7 +60,7 @@ A local-only training log for evidence-based lifters. Honest certainty on estima
 
 ## 3. Description
 
-Limit: 4000 characters. This is 3,485. Plain text; the blank lines are intentional.
+Limit: 4000 characters. This is 3,649. Plain text; the blank lines are intentional.
 
 ```text
 Hardset is a local-only training log for evidence-based lifters. It keeps your workouts on your iPhone, shows where every number comes from, and refuses to invent a target when the research has not settled one.
@@ -87,7 +87,7 @@ BUILT FOR THE GYM FLOOR
 - A figure scale that makes measurements large and estimates small: size is earned by being a measurement.
 
 YOUR DATA, YOUR COPY
-Export every finished workout as CSV, JSON, or SQLite. JSON is the complete restorable copy, including saved workouts and body mass. CSV restores workouts. SQLite is the database itself, for keeping and inspecting, and cannot be read back in. There is no account and no cloud copy. Deleting the app deletes local history, so export first.
+Export every finished workout as CSV, JSON, or SQLite. JSON is the complete restorable copy, including workouts, movements, gyms, machines, and saved workouts. CSV restores workouts. SQLite is the database itself, for keeping and inspecting, and cannot be read back in. There is no account and no cloud copy. Deleting the app deletes local history, so export first.
 
 HARDSET LIFETIME
 The app is free. Logging, history, CSV import, and every export are free. An optional one-time In-App Purchase, Hardset Lifetime, unlocks muscle history: when each muscle was last trained, the last four weeks against the four before, your lifetime total, and the shape of your last twelve weeks. It does not unlock your own history and there is no subscription. $19.99 at launch; $29.99 after the launch period. One purchase, no recurring fee.
@@ -124,7 +124,7 @@ No spaces after commas; App Store Connect counts the commas and the string as ty
 
 | Field | Value | Reason |
 | --- | --- | --- |
-| Primary category | Health & Fitness | The app is a training and body-composition log. |
+| Primary category | Health & Fitness | The app is a strength-training log. |
 | Secondary category | Sports | Strength training is the subject; Sports is the closest second bucket. |
 | Age rating | 4+ | No objectionable content of any kind. |
 
@@ -242,9 +242,12 @@ chosen again under "Restore or bring in workouts".
 
 Hardset Lifetime is one non-consumable In-App Purchase. It unlocks muscle history
 on the Volume tab. Logging, history, imports and exports stay free. Use a sandbox Apple
-Account to buy it; then use Settings → Hardset Lifetime → Restore purchases to verify
-restore. A development build includes muscle history and says "Nothing was purchased"; an App
-Store build does not.
+Account to buy it; once purchased, Settings → Hardset Lifetime displays "Lifetime access
+active" and hides the purchase and restore buttons. On launch (including after reinstall),
+the app automatically checks existing entitlements; when muscle history is locked,
+Settings → Hardset Lifetime → Restore purchases runs AppStore.sync() to restore an
+existing purchase. A development build includes muscle history and says "Nothing was
+purchased"; an App Store build does not.
 
 The app stores history on the device only. Deleting the app deletes the history, which
 the app states in Settings and on a finished workout's receipt. There is no iCloud sync
@@ -384,14 +387,17 @@ confirm which product exists in App Store Connect and make the account and the c
 Do not change the constant in this kit; that is an app-code change and belongs to the
 release branch that fixes the account.
 
-### 9.5 There is no in-app privacy policy link on this branch
+### 9.5 Settings already links Privacy policy and Support
 
-`docs/release/PRIVACY_POLICY_DRAFT.md` asks for a visible Privacy Policy link in Settings.
-No such link exists in `HardsetFeature` on this branch. App Store Connect only requires
-the public Privacy Policy URL; the in-app link is a product choice, not a submission
-blocker. Adding it is an app-code change outside this kit. If the owner wants the draft's
-promise kept, add a link from Settings to the published `privacy.html` in a release
-branch and note the URL in that build's review notes.
+`DataPortabilitySection` (`Packages/HardsetKit/Sources/HardsetFeature/DataPortabilitySection.swift`)
+already renders `Privacy policy` and `Support` rows under **Settings → Your data**, reading
+`HardsetLinks.privacyPolicyURL` and `HardsetLinks.supportURL` (`HardsetLinks.swift`). Those
+point to `https://frankiebiz.github.io/hardset/privacy.html` and
+`https://frankiebiz.github.io/hardset/support.html`, matching the GitHub Pages URLs in §8
+(alongside the Marketing URL `https://frankiebiz.github.io/hardset/`). Both rows open in the
+system browser via `openURL` (there is no in-app web view), satisfying
+`docs/release/PRIVACY_POLICY_DRAFT.md` without further code changes once GitHub Pages is
+deployed.
 
 ### 9.6 Movement count
 
@@ -447,6 +453,6 @@ is expected, because it is a brand asset rather than a screen.
 - [ ] Icon: the interim asset is the deliberate 1.0 choice; no replacement in this kit.
 - [ ] Screenshots uploaded from `docs/release/screenshots/` (see its README).
 - [ ] In-App Purchase created and attached (see `RELEASE-RUNBOOK.md`).
-- [ ] EU storefronts deselected; 1.0 does not distribute in the EU. Account-level trader-status declaration completed as Apple requires even when no apps are distributed in the EU (see `RELEASE-RUNBOOK.md` §11).
+- [ ] EU storefronts deselected; 1.0 does not distribute in the EU. The account-level Digital Services Act section is opened and answered as `RELEASE-RUNBOOK.md` §11 describes, keeping any personal trader contact details outside this repository.
 - [ ] §9.1's Health evidence re-checked on the archived tree.
 - [ ] The bundle ID / product ID trap in §9.4 closed.

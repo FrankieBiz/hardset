@@ -54,10 +54,10 @@ Honest answer, usable verbatim:
 
 > Yes, if you do nothing. There is no account and no server, so the phone is the only copy, and
 > deleting the app deletes the history on it. The protection is the export: Settings writes your
-> history as JSON, CSV or SQLite, and JSON restores everything Hardset can restore, including saved
-> workouts and body mass. CSV restores workouts. SQLite is a full copy you can open yourself, but
-> Hardset cannot read it back. The trade is real: privacy and no account in exchange for you
-> remembering to export.
+> history as JSON, CSV or SQLite, and JSON restores everything Hardset can restore, including
+> workouts, movements, gyms, machines, and saved workouts. CSV restores workouts. SQLite is a full
+> copy you can open yourself, but Hardset cannot read it back. The trade is real: privacy and no
+> account in exchange for you remembering to export.
 
 What not to say: that your data is "safe", that iOS backs it up (not verified), or that sync is
 coming. Sync is not in 1.0 and this kit promises none. If someone asks, the answer is "not in
@@ -305,8 +305,8 @@ testers. Keep the wording identical for everyone.
    it split what I would merge / it merged what I would split / I couldn't tell. If you answered
    "split" or "merged", name the movement and the two machines.
 5. **Keeping it.** Pick one, then give one sentence of reason. (a) I would use this as my main log
-   next month. (b) I would use it alongside something else. (c) I would not keep using it. If (a)
-   or (b): would you pay $19.99 for muscle history, yes or no, and if no, what would change it?
+   next month. (b) I would use it alongside something else. (c) I would not keep using it. Also:
+   would you pay $19.99 for muscle history, yes or no, and what would change it?
 
 Why these five: 1 and 2 measure whether it works as a log, with counts. 3 and 4 measure the two
 claims the product makes (honest numbers, separate machines) against what the tester knows. 5 is
@@ -314,8 +314,11 @@ the only retention and price signal, and it is a choice, not a mood. Record answ
 one row per tester, one column per question, so patterns are visible by the end of the first
 cohort.
 
-Do not ask "how do you like it", "would you recommend it" or for a star rating. Those answers are
-not comparable and are easy to give politely.
+Do not ask "how do you like it", "would you recommend it" or for a star rating, and never use
+question 5 to filter who is asked for an App Store review. If you invite testers to leave an App
+Store review after launch, send the same neutral, optional note equally to all cohort testers
+regardless of their answers (matching the in-app `ReviewPromptPolicy`, which never gates on
+sentiment).
 
 ---
 
@@ -340,7 +343,7 @@ get any.
 | 2 | Replies in existing threads where the problem is already being discussed | The three comment frameworks in `docs/LAUNCH-PLAN.md` §4, with disclosure | 1.5 a week, about 6 | At least 8 replies in 30 days that get an answer from another person, and at least 10 installs attributed to those campaign links. Zero removed by moderators. |
 | 3 | Post 1 (evidence-based lifting thread) | The post above plus a Worked from capture | 3 including replies | At least 5 substantive replies, at least 2 of which name a specific thing the app gets wrong or should do differently, and at least 10 TestFlight installs or installs. |
 | 4 | Post 3 (training-log forum or Discord) | The post above | 2 including replies | At least 3 replies from people who use a training log, and at least 5 installs. If a moderator declines the post, that is information; do not repost elsewhere to compensate. |
-| 5 | The TestFlight programme itself | Invitation and five questions | 6 including reading answers | At least 15 testers install; at least 8 return all five answers; at least 4 answer (a) or (b) to question 5. It is also the main source of reviews that mean something: ask testers who chose (a) whether they would leave an honest review after launch, and accept a no. |
+| 5 | The TestFlight programme itself | Invitation and five questions | 6 including reading answers | At least 15 testers install; at least 8 return all five answers; at least 4 answer (a) or (b) to question 5. If inviting App Store reviews after launch, send the same neutral, optional note equally to all testers who completed the cohort (never filtered by their answers, matching `ReviewPromptPolicy`), and accept any honest review or a no. |
 | 6 | Post 2 (general fitness self-promotion thread) | The post above | 2 including replies | At least 10 installs. This is the broadest audience and the one least likely to value the thesis, so it is placed after the others. |
 | 7 | The 30-second demo clip | The script above, on the owner's own accounts and in the posts above | 5 to film and edit | At least 1 post where the clip is used gets more replies than the same post without. This is the one asset that should be filmed once and reused; do not film a second one before the first has been used. |
 | 8 | A newsletter or podcast pitch | `docs/release/PRESS-ONE-PAGER.md` sent to 5 writers who have written about lifting apps or training science | 3 for five tailored emails | At least 1 reply of any kind. Expect none. Send one email per writer, tailored, never a list. |
