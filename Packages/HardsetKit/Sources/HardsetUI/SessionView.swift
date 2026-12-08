@@ -1689,9 +1689,11 @@ public struct SessionView: View {
     }
   }
 
-  /// The system reported a keypad sheet has gone. Reports are taken in the order the dismissals began,
-  /// and run only what was asked of that presentation or an older one, so a late report from the
-  /// sheet that was closed cannot run what was asked of the one that replaced it.
+  /// The system reported a keypad sheet has gone. It does not say which sheet, and the `onDismiss` it
+  /// calls is the screen's latest, not the closure the sheet was presented with, so the report cannot
+  /// carry a presentation number. `PendingAfterDismiss` takes reports in the order the dismissals
+  /// began, runs only what was asked of that presentation or an older one, and treats the next report
+  /// after the fallback has retired a presentation as that presentation's own, arriving late.
   private func keypadDidDismiss() {
     afterDismiss.finishDismissal()?()
   }
@@ -1700,7 +1702,8 @@ public struct SessionView: View {
   /// full-screen cover while the text size changes with the keypad up. It waits for the newest
   /// dismissal that is owed, then finishes it as a report would, once, unless that keypad is the one
   /// still up. Without a request waiting it still clears the in-flight mark, so a report that never
-  /// came cannot hold every later request for ever.
+  /// came cannot hold every later request for ever. It names the presentation it retires, and that
+  /// presentation's report, if it does arrive late, is not taken for a newer sheet's.
   private func flushStalledClose() async {
     guard let presentation = afterDismiss.latestLeaving else { return }
     try? await Task.sleep(for: PendingAfterDismissTiming.fallbackDelay)

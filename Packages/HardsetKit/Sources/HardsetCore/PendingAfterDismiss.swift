@@ -17,6 +17,12 @@ public enum PendingAfterDismissTiming {
   /// Longer than a sheet takes to leave on a slow device, shorter than a lifter will wait for a tap
   /// that seems to have done nothing.
   public static let fallbackDelay: Duration = .seconds(1)
+
+  /// How long after the fallback retires a presentation its own report is still expected, and
+  /// recognised when it arrives. Longer than the fallback itself, so a report that is merely slow is
+  /// not taken for the next sheet's, and short enough that a report that never comes (the sheet became
+  /// a full-screen cover) does not go on being expected.
+  public static let lateReportWindow: Duration = .seconds(5)
 }
 
 /// The thing asked for while the keypad sheet is on its way out, run once that sheet has gone.
@@ -36,6 +42,11 @@ public enum PendingAfterDismissTiming {
 ///   the keypad when they tapped the second.
 /// - A dismissal that never reports back, as when the sheet swaps for a full-screen cover while the
 ///   text size changes, is finished by a bounded fallback that names the presentation it waited for.
+/// - The fallback cannot tell a report that is lost from one that is only late, and the system never
+///   says which sheet a report is for. So a presentation the fallback retires keeps owing one report,
+///   for `PendingAfterDismissTiming.lateReportWindow`: the next report to arrive is taken for it and
+///   runs nothing, and the report after that is the next sheet's own. Taken the other way, a late
+///   report ran what was asked of a newer sheet while that sheet was still leaving.
 ///
 /// Pure and generic over what is run, so a test queues strings and the screen queues closures.
 public struct PendingAfterDismiss<Action> {
@@ -50,8 +61,14 @@ public struct PendingAfterDismiss<Action> {
   /// Changes whenever something is held, dropped, begun or finished, so a fallback timer keyed on it
   /// restarts for what is newest and is cancelled when what it waited for is gone.
   public private(set) var generation = 0
+  /// Presentations the fallback retired before their report came, with when, oldest first. Each is
+  /// owed one report, which is dropped when it comes, or when the window passes.
+  private var late: [(id: Int, retiredAt: ContinuousClock.Instant)] = []
+  private let clock: @Sendable () -> ContinuousClock.Instant
 
-  public init() {}
+  public init(clock: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+    self.clock = clock
+  }
 
   public var hasPending: Bool { pending != nil }
   /// A dismissal has begun and has not been reported.
@@ -93,33 +110,43 @@ public struct PendingAfterDismiss<Action> {
     return .runNow
   }
 
-  /// The system reported a keypad has gone. Reports arrive in the order the dismissals began, so this
-  /// finishes the oldest that is owed, and returns what waited for it or an older one. A report with
-  /// nothing owed, or one for a sheet older than what is waiting, returns nothing.
+  /// The system reported a keypad has gone, without saying which. Reports arrive in the order the
+  /// dismissals began. One that a retired presentation is still owed (see the type's note) is that
+  /// presentation's, and returns nothing; otherwise this finishes the oldest dismissal that is owed, and
+  /// returns what waited for it or an older one. A report with nothing owed returns nothing.
   public mutating func finishDismissal() -> Action? {
+    let now = clock()
+    late.removeAll { now - $0.retiredAt > PendingAfterDismissTiming.lateReportWindow }
+    if !late.isEmpty {
+      late.removeFirst()
+      return nil
+    }
     guard let oldest = leaving.first else { return nil }
     return finishDismissal(id: oldest)
   }
 
   /// The dismissal of presentation `id` is over, and so are those of every older presentation: a newer
   /// sheet cannot have been presented while an older one was still up. Returns the request that waited
-  /// for it, if it was made on this presentation or an older one, and never one made on a newer one.
+  /// for it, if it was made on this presentation or an older one, and never one made on a newer one. A
+  /// report that names its presentation settles anything a retired one of them still owed.
   public mutating func finishDismissal(id: Int) -> Action? {
-    let owed = leaving.count
-    leaving.removeAll { $0 <= id }
-    if leaving.count != owed { generation += 1 }
-    guard let held = pending, held.after <= id else { return nil }
-    pending = nil
-    generation += 1
-    return held.action
+    late.removeAll { $0.id <= id }
+    return settle(through: id)
   }
 
   /// The bounded fallback for a dismissal that has not reported back, for the presentation it waited
   /// for. It finishes that dismissal and returns what waited, as a report would, unless that
   /// presentation is the one still up, in which case nothing has been dismissed and nothing happens.
+  ///
+  /// The presentations it retires keep owing the report the system has not yet sent, for
+  /// `PendingAfterDismissTiming.lateReportWindow`, so that report is not taken for a newer sheet's.
   public mutating func flushStalled(through id: Int, keypadIsPresented: Bool) -> Action? {
     guard !(keypadIsPresented && id >= presentation) else { return nil }
-    return finishDismissal(id: id)
+    let now = clock()
+    let retired = leaving.filter { $0 <= id }
+    let action = settle(through: id)
+    late.append(contentsOf: retired.map { (id: $0, retiredAt: now) })
+    return action
   }
 
   /// The screen has changed its mind about the keypad, as a tap on a figure does: a request that
@@ -129,6 +156,18 @@ public struct PendingAfterDismiss<Action> {
     guard pending != nil else { return }
     pending = nil
     generation += 1
+  }
+
+  /// Finishes the dismissals of presentation `id` and every older one, and takes the request that
+  /// waited for them.
+  private mutating func settle(through id: Int) -> Action? {
+    let owed = leaving.count
+    leaving.removeAll { $0 <= id }
+    if leaving.count != owed { generation += 1 }
+    guard let held = pending, held.after <= id else { return nil }
+    pending = nil
+    generation += 1
+    return held.action
   }
 
   private mutating func markLeaving() {

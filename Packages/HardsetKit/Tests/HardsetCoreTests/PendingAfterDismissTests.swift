@@ -1,6 +1,12 @@
 import HardsetCore
 import Testing
 
+/// A clock the test moves, so the window a late report is recognised in never has to be waited for.
+private final class StepClock: @unchecked Sendable {
+  var now = ContinuousClock.now
+  func advance(_ duration: Duration) { now = now.advanced(by: duration) }
+}
+
 /// What happens to a thing asked for while the keypad sheet is still on its way out.
 ///
 /// One slot used to hold it with no idea which presentation it belonged to: a request made after the
@@ -283,7 +289,148 @@ struct PendingAfterDismissTests {
 
     #expect(pending.flushStalled(through: old, keypadIsPresented: false) == nil)
     #expect(pending.hasPending)
+    // The first report is the retired presentation's own, arriving late; the newer one's runs it.
+    #expect(pending.finishDismissal() == nil)
     #expect(pending.finishDismissal() == "on the newer")
+  }
+
+  // MARK: - A report that arrives after the fallback has retired its presentation
+
+  private func pendingWithClock() -> (Pending, StepClock) {
+    let clock = StepClock()
+    return (Pending(clock: { clock.now }), clock)
+  }
+
+  /// The system reports a dismissal without saying which sheet it was. When the fallback has retired
+  /// presentation 1 before its report came, that report can still arrive, and by then presentation 2
+  /// may be leaving with a request waiting on it. Taken for 2's, it ran the request while 2's sheet was
+  /// still on screen and left 2's own report with nothing to run.
+  @Test("A late report from a presentation the fallback retired cannot run a newer one's request")
+  func lateReportFromARetiredPresentationIsIgnored() throws {
+    var (pending, _) = pendingWithClock()
+    pending.presentationBegan()  // 1
+    pending.dismissalBegan()
+    let first = try #require(pending.latestLeaving)
+    // 1's report never came in time: the fallback finishes it.
+    #expect(pending.flushStalled(through: first, keypadIsPresented: false) == nil)
+    #expect(!pending.isDismissing)
+
+    pending.presentationBegan()  // 2
+    pending.dismissalBegan()
+    #expect(pending.request("open Gym", keypadIsPresented: false) == .waitForDismissal)
+
+    // 1's report finally arrives. It is 1's, and 2's sheet is still leaving.
+    #expect(pending.finishDismissal() == nil)
+    #expect(pending.hasPending)
+    #expect(pending.isDismissing)
+
+    // 2's own report runs the request, once.
+    #expect(pending.finishDismissal() == "open Gym")
+    #expect(!pending.hasPending)
+    #expect(!pending.isDismissing)
+    #expect(pending.finishDismissal() == nil)
+  }
+
+  @Test("A late report is ignored once each: two retired presentations owe two reports")
+  func eachRetiredPresentationOwesOneLateReport() throws {
+    var (pending, _) = pendingWithClock()
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.flushStalled(through: try #require(pending.latestLeaving), keypadIsPresented: false)
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.flushStalled(through: try #require(pending.latestLeaving), keypadIsPresented: false)
+
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.request("settings", keypadIsPresented: false)
+
+    #expect(pending.finishDismissal() == nil)
+    #expect(pending.finishDismissal() == nil)
+    #expect(pending.hasPending)
+    #expect(pending.finishDismissal() == "settings")
+  }
+
+  /// The system may also never report at all, as when the sheet swaps for a full-screen cover. A report
+  /// owed by a retired presentation is only waited for a bounded time, or every later report would be
+  /// taken for it.
+  @Test("A late report that never comes stops being expected, so a later real report runs its request")
+  func expectedLateReportExpires() throws {
+    var (pending, clock) = pendingWithClock()
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.flushStalled(through: try #require(pending.latestLeaving), keypadIsPresented: false)
+
+    clock.advance(PendingAfterDismissTiming.lateReportWindow + .milliseconds(1))
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.request("open Gym", keypadIsPresented: false)
+
+    #expect(pending.finishDismissal() == "open Gym")
+  }
+
+  @Test("A report inside the window is still taken for the retired presentation")
+  func lateReportInsideTheWindowIsIgnored() throws {
+    var (pending, clock) = pendingWithClock()
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.flushStalled(through: try #require(pending.latestLeaving), keypadIsPresented: false)
+
+    clock.advance(PendingAfterDismissTiming.lateReportWindow)
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.request("open Gym", keypadIsPresented: false)
+
+    #expect(pending.finishDismissal() == nil)
+    #expect(pending.finishDismissal() == "open Gym")
+  }
+
+  @Test("A numbered report for the retired presentation settles what it owed")
+  func numberedReportSettlesALateReport() throws {
+    var (pending, _) = pendingWithClock()
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    let first = try #require(pending.latestLeaving)
+    _ = pending.flushStalled(through: first, keypadIsPresented: false)
+
+    #expect(pending.finishDismissal(id: first) == nil)
+
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    _ = pending.request("open Gym", keypadIsPresented: false)
+    #expect(pending.finishDismissal() == "open Gym")
+  }
+
+  @Test("An ordinary report leaves nothing behind to be mistaken for the next presentation's")
+  func ordinaryReportExpectsNothingMore() {
+    var (pending, _) = pendingWithClock()
+    pending.presentationBegan()
+    _ = pending.request("gym", keypadIsPresented: true)
+    #expect(pending.finishDismissal() == "gym")
+
+    pending.presentationBegan()
+    _ = pending.request("settings", keypadIsPresented: true)
+    #expect(pending.finishDismissal() == "settings")
+  }
+
+  @Test("An old dismissal cleared by the fallback under a newer keypad also owes a late report")
+  func staleDismissalClearedUnderANewKeypadOwesAReport() throws {
+    var (pending, _) = pendingWithClock()
+    pending.presentationBegan()
+    pending.dismissalBegan()
+    let old = try #require(pending.latestLeaving)
+    pending.presentationBegan()
+    #expect(pending.flushStalled(through: old, keypadIsPresented: true) == nil)
+
+    _ = pending.request("settings", keypadIsPresented: true)
+    #expect(pending.finishDismissal() == nil)  // the first sheet's report, late
+    #expect(pending.finishDismissal() == "settings")
+  }
+
+  @Test("The window a late report is recognised in is longer than the fallback and still short")
+  func lateReportWindowIsBounded() {
+    #expect(PendingAfterDismissTiming.lateReportWindow > PendingAfterDismissTiming.fallbackDelay)
+    #expect(PendingAfterDismissTiming.lateReportWindow <= .seconds(10))
   }
 
   @Test("The generation changes whenever something is queued, dropped or finished, and not otherwise")
