@@ -21,6 +21,9 @@ the code does yet, so a reader does not look for a screen that has not moved.
   control, Inline control, Panel and the live-session layout below. Train's start screen is rebuilt
   the same way (see Train start screen), and so are Progress, the board and the movement chart,
   Volume and Library.
+- The home and progress pass (2026-12-08) is in code: Train leads with one up-next card and Progress
+  with one lead card and its chart, both laid out on the layout rhythm under Spacing. Train no longer
+  draws a monument; see Train start screen, Workout cards and Progress board.
 - The figure scale is in code (ruling D20): `figureXL`, `countdown`, `monument` and `monumentAside`, the 28 pt title,
   the 64 pt set row, the estimate ceiling and its check. It is scale and hierarchy only: it adds no
   glyph, rule, colour or motion. The onboarding demo and the catalogue's set rows keep the compact
@@ -70,8 +73,7 @@ beneath it is never glass.
   lifter is answering that question.
 - **Numbers are the hero, and size is earned by being a measurement.** Weights, reps and rest are
   set in SF Pro Condensed with tabular figures: large, narrow and steady, like stamped plates or a
-  scale readout. A number the lifter typed or the app counted is large, up to an 88 pt monument (72
-  where the screen is for an action); a
+  scale readout. A number the lifter typed or the app counted is large, up to an 88 pt monument; a
   number a formula produced is never larger than `readout`, 28 pt, whatever it is and wherever it
   sits (see Figure scale). The biggest figures on a screen are therefore the ones that need no
   caveat, and a lifter can tell a measurement from an estimate across the room by its size before
@@ -194,7 +196,7 @@ System fonts only, so no resource bundle is needed. Every role is a Dynamic Type
 | `caption` | Footnote | Supplemental notes only |
 | `sectionHeader` | Subheadline, semibold | Sentence-case section labels; never all caps |
 | `monument` | 88 pt, semibold, condensed, tabular | The one measured figure a screen leads with, where the screen's subject is the number: Volume. At most one per screen |
-| `monumentAside` | 72 pt, semibold, condensed, tabular | The same figure where the screen's subject is an action: Train. At most one per screen, and never with a `monument` |
+| `monumentAside` | 72 pt, semibold, condensed, tabular | The same figure where the screen's subject is an action. No screen draws it since the home pass: Train's last workout became a calm summary. At most one per screen, and never with a `monument` |
 | `countdown` | 64 pt, semibold, condensed, tabular | The rest countdown |
 | `figureXL` | 44 pt, semibold, condensed, tabular | Measured figures in a set row, a `StatLedger` and a receipt's sets |
 | `hero` | Large Title, semibold, condensed, tabular | Keypad display, welcome bar's total |
@@ -203,10 +205,13 @@ System fonts only, so no resource bundle is needed. Every role is a Dynamic Type
 | `figure` | Headline, condensed, tabular | Small figures inside rows and compact ledgers |
 
 **The monument is 88 where the screen's subject is the number, and 72 where the screen's subject is
-the action. On Volume the number is the content; on Train the action is. A number that outranks the
-primary action makes the screen harder to use, which is the opposite of what this signature is for.**
+the action. On Volume the number is the content. A number that outranks the primary action makes the
+screen harder to use, which is the opposite of what this signature is for.**
 This is a rule and not a taste: a new screen takes `monument` if the number is what it is for and
-`monumentAside` if it is for something the lifter does, and the size is not adjusted by eye.
+`monumentAside` if it is for something the lifter does, and the size is not adjusted by eye. Train,
+whose subject is starting a workout, took the aside until the home pass, which went further: its last
+workout is now a summary at `setEntry` under the up-next card, because the owner found a 72 pt sum
+competing with the one next step. The rule stands for the next screen that needs it.
 
 Condensed is for figures only; a sentence that holds figures is `title` with tabular digits. The
 system font chooses its own optical size and tracking, so `display` adds none.
@@ -238,7 +243,8 @@ draws an item marked `isEstimate` at `readout` whichever role was asked for; and
 `Tools/check_figure_cap.py`, part of `make check`, names the files that may use a large role, each
 with the reason its numbers are measurements, so that adding a use anywhere else is a visible
 edit to that list and not a drive-by. Progress is the proof: every figure on it is an estimate or a
-comparison of estimates, so none of them leaves the sentence it is in.
+comparison of estimates, so none is larger than `readout`, the lead card's headline change, and each
+sits beside the metric it names, its certainty and its working.
 
 ### Inspectable figures
 
@@ -256,14 +262,14 @@ The audit, every figure the app draws above body size or capped as an estimate, 
 | Surface | Figure | Kind | Size | Opens Worked from |
 | --- | --- | --- | --- | --- |
 | Volume | Weekly count of working sets | Counted | `monument` 88 | Yes. `WorkingSetCountWorking`: a line per movement, warm-ups under Left out, equal to the report's own count |
-| Train | Last workout's volume | Summed | `monumentAside` 72 | Yes. `SessionVolumeWorking`: a line per set as weight × reps, warm-ups under Left out, equal to the history summary's volume (a Store test holds them equal) |
+| Train | Last workout's volume | Summed | `setEntry` 22 | Yes. `SessionVolumeWorking`: a line per set as weight × reps, warm-ups under Left out, equal to the history summary's volume (a Store test holds them equal) |
 | Volume | A muscle's weekly count; a map tile | Estimate (fractional credit) | `setEntry` 22 | Yes. `MuscleCountWorking` |
 | Muscle history | A muscle's last four weeks, the four before, their difference and its lifetime count | Estimate (fractional credit) | `readout` 28 at most | Yes. `MuscleHistory.account`: the two four-week accounts and the lifetime account materialised from the grouped counts, each adding up to its figure. No certainty badge: the weekly curve is not placed on a four-week or lifetime total |
 | Progress chart | A machine's latest estimated max; a record star | Estimate; derived | legend figure | Yes. `EstimateWorking`, `RecordWorking` |
 | Receipt | A record on a set; the scorecard's record line | Derived | 17 | Yes. `RecordWorking` |
 | Rest bar | The countdown | A deadline the lifter chose | `countdown` 64 | Not applicable: nothing was worked out |
-| Live session, receipt, Train | Weight and reps of a set; the live "This workout" ledger | Typed or counted | `figureXL` 44 | Not applicable for a typed figure; the ledger's sets are the list above it |
-| Progress board | A row's six-week change, and the same figure in the Most improved strip | Estimate (a ratio of two estimates) | 17 | Yes. `ChangeWorking.sixWeek`, rebuilt from `ProgressTrendAnalyzer.comparison`, the function the row's figure came from: the latest session and the baseline five to seven weeks before it, each set as weight × (1 + reps ÷ 30), the sessions passed over in the band, and every warm-up, set on other equipment, session outside the band and session with no estimate under Left out. Read on demand from the board's own grouping; a Store test holds its figure equal to the row's |
+| Live session, receipt | Weight and reps of a set; the live "This workout" ledger | Typed or counted | `figureXL` 44 | Not applicable for a typed figure; the ledger's sets are the list above it |
+| Progress board | A row's six-week change, the same figure in the Most improved strip, and the lead card's headline change | Estimate (a ratio of two estimates) | `setEntry` 22 on a row, `readout` 28 on the lead card | Yes. `ChangeWorking.sixWeek`, rebuilt from `ProgressTrendAnalyzer.comparison`, the function the row's figure came from: the latest session and the baseline five to seven weeks before it, each set as weight × (1 + reps ÷ 30), the sessions passed over in the band, and every warm-up, set on other equipment, session outside the band and session with no estimate under Left out. Read on demand from the board's own grouping; a Store test holds its figure equal to the row's |
 | Receipt | The scorecard's "Biggest gain … estimated max" | Estimate (a ratio of two estimates) | 17 | Yes. `ChangeWorking.lastTime`, from the sets the gain was computed from, which travel with it: this workout's sets, last time's on the same machine, the formula, and the warm-ups, sets on other equipment and older sessions counted under Left out. The control is on the screen's receipt and never in the shared image, which holds no controls |
 | Live session | The record notice, for an estimated max or any other record | Estimate (for an estimated max); derived | 17 | Yes. `RecordWorking.liveAccount`: one line per record on the notice, each naming the set it beat and the margin the detector applied; the estimate's formula and this session's sets, with those left out; and under Left out of the comparison a count of the warm-ups, other-equipment sets and imported sets it was never measured against. Built from the saved history when asked for, and a Store test holds the replay's records equal to the logger's own |
 | Onboarding | The pitch's estimate for a fixed 60 kg set | A demonstration | `readout` 28 | Exempt: no history to open; the arithmetic is the lesson |
@@ -283,8 +289,8 @@ sets the gain was computed from, carried on the gain itself, so it needs no seco
 disagree with the scorecard it explains.
 
 One monument per screen and nowhere else: Volume's weekly working-set count at 88 pt, where the
-number is the content, and Train's last workout volume at 72 pt, where the action is. A screen with
-no measured figure to lead with has none; Progress, Library, History and the live session have none,
+number is the content. A screen with no measured figure to lead with has none; Progress, Library,
+History, the live session and, since the home pass, Train have none,
 and the live session's own largest figure is the rest countdown. Progress having none is the rule
 working, not a gap in it: every figure there is an estimate, and an estimate is never a monument.
 
@@ -292,6 +298,24 @@ working, not a gap in it: every figure there is an estimate, and an estimate is 
 
 - Spacing: `hairline 2`, `tight 4`, `snug 8`, `regular 12`, `loose 16`, `section 24`, `block 32`.
   Page margin is `loose` (16).
+- Layout rhythm (the home and progress pass). The scale above is unchanged; what was inconsistent
+  was which step each gap took, so Train and Progress now give every kind of gap one step and no
+  other:
+
+  | Gap | Step |
+  | --- | --- |
+  | Page margin, and a card's inner padding | `loose` 16 |
+  | Screen header to its context line (Train's gym line) | `tight` 4 |
+  | Header block to the first group | `section` 24 |
+  | Between groups (the card, other workouts, more ways to start, last workout; the lead, a strip, all movements) | `block` 32 |
+  | A section label to its first row | `snug` 8 |
+  | Inside a card, between its parts (words, button, verbs) | `loose` 16 between, `tight` 4 within a text stack |
+  | A row's top and bottom inside its hairlines | `regular` 12 |
+  | A pinned body-part header above its rows | `section` 24 |
+
+  A card is padded 16 and its button keeps the `control` radius, 12, not the concentric 8: one
+  primary button face everywhere matters more than the card's geometry. Other screens keep their
+  own spacing until they are rebuilt; History is unchanged.
 - Radius, all continuous, drawn through `Tokens.Shape`: `control 12` for fields, keys, buttons and
   rows; `card 24` for cards; `bar 4` for the ends of a gauge.
   Inner radius is outer radius minus the padding between them, so a card of 24 with 12 of padding
@@ -625,8 +649,7 @@ Selection rows, the unit switch and pickers stay silent.
   fall to the same two columns. At accessibility sizes each takes a line. An item marked `isEstimate` is drawn at `readout`. A ledger may lead with one
   monument, above the columns, when its screen has one, and says which kind it is (`MonumentKind`):
   `.subject`, 88 pt, where the screen's subject is the number, and `.aside`, 72 pt, where it is an
-  action. Train's last-workout section leads with its volume as an aside and leaves sets and reps in
-  the columns, and with no volume, as in a bodyweight session, it has no monument.
+  action. No screen leads with an aside since Train's last workout became a summary line.
 - **Empty and loading states**: explain what is missing and what to do next; loading is a quiet line
   of text, not a spinner. An empty slot is drawn with a dashed outline, the app's one mark for
   "nothing here yet": the empty-state socket, the workout editor's "Add movement" slot and the rule
@@ -692,53 +715,61 @@ Selection rows, the unit switch and pickers stay silent.
   `caption` under "Equipment" saying that no max is estimated until the lifter says what the load is.
   Saving without choosing leaves the equipment as it was, so naming a body part never declares
   equipment; only a chip the lifter taps does.
-- **Train start screen** (`HardsetRootView.startView`, `WorkoutCardsView`): nothing on it is boxed.
-  Top to bottom: the header, with Library and Settings as `.bare` header glyphs and the gym as the
-  header's own line; the saved workouts; the empty "Start workout", its sentence, and the two
-  controls that follow it; then, under a hairline, the last workout. The gym line is the live
+- **Train start screen** (`HardsetRootView.startView`, `WorkoutCardsView`, `StartWorkoutCard`,
+  `WorkoutCardActions`): one card and nothing else boxed. Top to bottom: the header, with Library and
+  Settings as `.bare` header glyphs and the gym as the header's own line; the up-next card; the other
+  workouts; "More ways to start"; then the last workout. The gym line is the live
   session's gym chip: a pin, "Training at" and the name in `chalkDim`, and a chevron that says it
   opens the list, wrapping rather than truncating a long name; with no gym it is "Add a gym to track machines" in full `chalk` with a plus and its
   reason in `caption` under it, an invitation and not a warning. Its accessible name is unchanged,
-  and Voice Control also answers to "Change gym". The last workout is a section label and one
+  and Voice Control also answers to "Change gym". The card is the up-next saved workout (see Workout
+  cards) or, when nothing is saved, `StartWorkoutCard`: "Start a workout" in `display`, the sentence
+  that the workout starts empty and Hardset does not invent a program, and the primary "Start
+  workout". The owner found the old screen's buttons uninviting: two full-width fills of equal size,
+  a grey one under a blue one, and the next step was not the first thing seen. Now the one next step
+  is the one raised surface and the one blue fill, and everything else is type on the canvas.
+  The last workout is a section label, a hairline and one
   button: the workout's title (or its date) in `headline`, its length in `figure` with a clock, said
   as a length and never as a clock face ("2 min", "1 h 44 min", nothing under a minute, so "1:44" is
   never read as an hour and forty-four minutes; History says it the same way), a
-  chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb volume"
-  beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as labelled on
+  chevron, then one line of figures at `setEntry` with their unit words beside them, "1,280 kg
+  volume · 2 working sets · 16 reps" (two to a line when they do not fit, one to a line at
+  accessibility sizes), and under it "Sum of weight × reps, as labelled on
   each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines the working sets
   were on, and say only "Sum of weight × reps" when none was on a machine), so a bare "800 lb"
-  is never read as a lift or as a force measured at a handle:
-  the subject of this screen is starting a workout, so the number sits beside the action and does not outrank it)
-  over a `StatLedger` of working sets and reps at `figureXL`, and the movements in `label` and
-  `chalkDim`. With no volume, as in a bodyweight session, there is no monument and the ledger is
-  the counts. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as
-  its own control and never inside it, an inline "Worked from" opens the sets the volume was summed
-  from. With no finished workout, "No sessions yet" is left-aligned type under the same hairline and no symbol. The one
-  accent is the primary Start: the up-next workout's when one is saved, the empty "Start workout"
-  otherwise. It adds no token and no motion.
-- **Workout cards** (`WorkoutCardsView`, `WorkoutCard`): the Train tab's saved workouts, drawn without
-  cards. The workout done longest ago, or never, is the up-next workout, type on the canvas, with its
-  name in `title`, "3 movements" in `label` and a context line in `provenance`: "Up next · last done 4
-  days ago · beat 4 of 6 last time". Its one `primary` 56 pt button reads "Start" and the name;
-  starting is a single tap with no confirmation, because the lifter is standing at a machine. Under it
-  is "Edit", an inline control in `chalkDim`. It is the screen's one primary button: while a saved
-  workout is shown, the empty "Start workout" below it steps down to `secondary`. The other workouts
-  are rows under a "Your workouts" label, each under a hairline: the name in `headline` and its line
-  in `provenance`, with "Start" in `chalk` and "Edit" in `chalkDim` as inline controls at the
-  trailing edge. The empty "Start workout" follows the workouts, and under it are the inline controls
-  "Repeat last workout", only when a finished workout of the lifter's own exists (an imported one does
-  not count), and "New saved workout", which opens the plan editor and starts nothing. "Repeat" keeps
-  the logger's 56 pt region, because it starts a workout; "New saved workout" is 44 pt. They sit
-  below the start and never above it, and the editor's control says it makes a saved workout, so a
-  lifter in a hurry cannot take it for starting one (`WorkoutCardActions`). Nothing is claimed that
+  is never read as a lift or as a force measured at a handle, then the movements in `provenance` and
+  `chalkDim`. It was a 72 pt monument; it is a summary now, because the screen's subject is starting
+  a workout and the owner asked for the last one to be short and calm. With no volume, as in a
+  bodyweight session, the line is the counts. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as
+  its own control and never inside it, a compact "Worked from" opens the sets the volume was summed
+  from. With no finished workout, "No sessions yet" is left-aligned type under the same label and hairline and no symbol. The one
+  accent is the card's primary Start. It adds no token and no motion.
+- **Workout cards** (`WorkoutCardsView`, `WorkoutCard`): the Train tab's saved workouts. The workout
+  done longest ago, or never, is the up-next workout and the screen's one card, a `hardsetCard()`
+  padded `loose`: "Up next" in `sectionHeader` and `chalkDim`, its name in `display`, "3 movements" in
+  `label` and why it is next in `provenance`, "Last done 4 days ago · beat 4 of 6 last time" (the
+  context line with its "Up next" lead lifted into the label; the words are `WorkoutCard`'s). Its one
+  `primary` 56 pt button reads "Start" and the name;
+  starting is a single tap with no confirmation, because the lifter is standing at a machine. Under a
+  hairline in the card are "History" and "Edit", inline controls with their glyphs in `chalkDim`,
+  side by side where they fit and stacked at accessibility sizes. The other workouts are rows under
+  an "Other workouts" label, each under a hairline: the name in `headline` and its line in
+  `provenance` on the left, and on the right a flat `secondary` "Start" (44 pt, never the accent) and a
+  `.bare` ellipsis menu holding History and Edit, spoken "More for" the workout's name, so a row shows
+  one verb and not three. At accessibility sizes the controls go under the text. "More ways to start"
+  follows (`WorkoutCardActions`): rows under hairlines, each a glyph, the verb in `headline` and one
+  line in `provenance` saying what it does. The empty "Start workout" is the first when a saved
+  workout holds the card; "Repeat last workout" only when a finished workout of the lifter's own
+  exists (an imported one does not count); and "New saved workout", which opens the plan editor and
+  starts nothing and says so. The rows that start keep the logger's 56 pt region; "New saved workout"
+  is 44 pt. They sit below the card and never above it, so a
+  lifter in a hurry cannot take the editor for starting one. Nothing is claimed that
   was not measured: "beat 4 of 6" appears only when something was compared, and only on the workout
   it belongs to. The order is the rotation, never a schedule or a streak. A workout counts as done,
   for the rotation, the last-done day, "last time" and "Repeat last workout" alike, only when it
   finished with a working set: an accidental Start finished with nothing logged,
-  or with warm-ups only, leaves all of them where they were. At accessibility sizes a row's controls
-  stack under its text, one verb to a line with `regular` space between their 44 pt regions, so "Start",
-  "History" and "Edit" never read as one run of words; at ordinary sizes they sit side by side only
-  where each word fits whole. It adds no token and no motion.
+  or with warm-ups only, leaves all of them where they were. A start that fails is said under the
+  control that asked for it. It adds no token and no motion.
 - **Workout editor** (`WorkoutEditorView`, `WorkoutEditorScreen`, `WorkoutDraft`): a name field in
   `entryFieldChrome` and a card per movement. Each card has Sets and, once added, a rep range as large
   44 pt minus and plus controls around a `figure` value, so a plan made sitting down cannot hold a number
@@ -756,17 +787,43 @@ Selection rows, the unit switch and pickers stay silent.
   The neck is left out until something is planned for it. It sets no target and makes no judgement, and
   it says when planned sets sit on movements with no muscles recorded, because those count toward no
   group. It adds no token and no motion.
-- **Progress board** (`ProgressBoardView`, `ProgressScreen`, the Progress tab): every trained movement,
-  one row per movement and machine, grouped by body part under `SectionLabel` headers, with the movements
-  that have no body part last under a header whose `warning` glyph is its only colour. Nothing is boxed:
-  a row is type on the canvas under a hairline, a button of 56 pt or more. It reads the
-  movement in `headline`, its machine in `provenance`, a small `chalkDim` sparkline of the last dozen
-  sessions with its newest session a `chalk` point (hidden from VoiceOver and dropped at accessibility
-  sizes), and one sentence that names its
-  metric: "Estimated max +8% in 6 weeks", in `provenance` and `chalkDim` with the signed percent alone
+- **Progress board** (`ProgressBoardView`, `ProgressScreen`, the Progress tab): a summary that reads as
+  a story in three steps. The owner found the old board "just a chart" and a flat list of names; it now
+  leads with one result, shows it, then ranks the rest.
+  1. The lead card, the screen's one card (`hardsetCard()`, padded `loose`): the first of "Most
+     improved", in the board's own order, under that strip's heading in `sectionHeader`; the movement
+     in full in `title` and its machine; the metric's name ("Estimated max") over the change as the
+     headline figure, the signed percent at `readout`, 28 pt, the largest an estimate may be, inside
+     `ProgressCopy.shortChangeText`'s own "+8% in 6 weeks"; then the one chart, `TrendChart`: the same
+     values as the row's sparkline at 120 pt tall (96 at accessibility sizes), a 2 pt `chalk` line over
+     an 8% `chalk` wash, a small `chalkDim` point per session and a larger `chalk` point on the newest,
+     no axis, and a `caption` under it, "Last 6 sessions, oldest to newest", so the points are named.
+     The chart shows a shape and not figures to read off, because its values are estimates in
+     kilograms and the figure above it is what is claimed; it is hidden from VoiceOver, which reads the
+     card's sentence. Then the row's caveats, and its certainty phrase and "Worked from" as their own
+     controls under the card's button, exactly as on a row. The rest of the strip follows as rows, and
+     `ProgressCopy.mostImprovedOrdering` under them. With no estimated-max gain, the added-load strip
+     leads the same way; with neither, there is no card and the rows lead.
+  2. The added-load strip, when the estimated max led, as rows under its own heading.
+  3. "All movements" in `title`, then every trained movement, one row per movement and machine, grouped
+     by body part under pinned `SectionLabel` headers, with the movements that have no body part last
+     under a header whose `warning` glyph is its only colour. Within a section the rows are ranked by
+     what changed (`ProgressBoardView.rankedByChange`): the largest six-week change first, then smaller
+     and falling ones, then rows with no comparison in the board's order. Presentation only; no figure
+     or grouping changes.
+
+  A row is type on the canvas under a hairline, a button of 56 pt or more. On the left, the
+  movement in full in `headline`, its machine in `provenance` and the metric's name in `caption`; on
+  the right, a small `chalkDim` sparkline of the last dozen sessions with its newest session a `chalk`
+  point (hidden from VoiceOver), then the change: the signed percent at `setEntry` in `chalk` over the
+  rest of `ProgressCopy.shortChangeText`, "in 6 weeks", in `caption`. The metric's name and the short
+  text are `ProgressCopy`'s own words, split at the figure and never recomposed, so together they are
+  the sentence the row always said, "Estimated max +8% in 6 weeks", and VoiceOver hears it whole. At
+  accessibility sizes the sparkline is dropped and the change is that whole sentence under the name,
+  in `provenance` and `chalkDim` with the signed percent alone
   in `figure` and `chalk`, so the number is what the eye reads first and the sentence stays whole
   (`ProgressBoardView.sentence` finds the figure inside `ProgressCopy`'s own words; it never composes
-  them), or, in `chalkDim`, "Estimated max · no 6-week comparison" with
+  them). A row with no comparison says, in `chalkDim`, "Estimated max · no 6-week comparison" with
   the history the movement does have ("4 sessions over 3 weeks. A comparison needs a session 5 to 7
   weeks before the latest.") when no session sits in that band. It never says "Not enough history":
   a movement trained every four weeks has plenty and only misses the band. The band is
@@ -803,7 +860,7 @@ Selection rows, the unit switch and pickers stay silent.
   the caveat's one mark, and no advice: the rule
   is only that none of those sessions set a record, and "stalled" would claim more about the lifter's
   body than the data knows. "Most
-  improved · estimated max" at the top repeats three estimated-max gains, ordered by the confidence of
+  improved · estimated max", the lead card and the rows under it, repeats three estimated-max gains, ordered by the confidence of
   the estimate first, then the size of the gain, with a movement that has no record in 3 sessions after
   one of the same confidence that has, and a `caption` under its rows says so
   (`ProgressCopy.mostImprovedOrdering`), so a Low-confidence gain that also has no record in 3

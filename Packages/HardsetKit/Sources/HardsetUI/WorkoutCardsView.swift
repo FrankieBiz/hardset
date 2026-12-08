@@ -1,7 +1,8 @@
 import HardsetCore
 import SwiftUI
 
-/// The Train tab's saved workouts: the one that is up next, large, then the rest.
+/// The Train tab's saved workouts: the one that is up next as the screen's one card, then the rest
+/// as quiet rows.
 ///
 /// Starting is one tap, on the workout's own button: there is no confirmation and no setup, because
 /// the lifter is standing at a machine. The up-next workout reads like a coach's note, which
@@ -9,13 +10,15 @@ import SwiftUI
 /// here invents a programme: the order is only whichever workout was done longest ago, so two of
 /// them take turns.
 ///
-/// Nothing is boxed. The up-next workout is type on the canvas with the screen's one primary
-/// button under it, and the others are rows separated by a hairline, each with its verbs as words:
-/// a card's fill and corner said nothing a row's own text did not.
+/// The up-next workout is the one raised surface on the screen, a `steel` card holding the screen's
+/// one primary button, so the next step is the first thing the eye lands on and the largest target
+/// under the thumb. Every other workout is a row on the canvas under a hairline: its name, its line,
+/// a flat secondary "Start" that says it starts, and a menu for History and Edit, so a row offers
+/// one visible verb and not three.
 ///
 /// All of the words come from `WorkoutCard`, which is tested without a view; this draws them. The
-/// buttons that sit under the workouts and the empty start are `WorkoutCardActions`, a separate
-/// view so the screen can put the empty "Start workout" between the two.
+/// other ways to start, the empty workout, "Repeat last workout" and "New saved workout", are
+/// `WorkoutCardActions`, a separate view so the screen can put them after the workouts.
 public struct WorkoutCardsView: View {
   private let cards: [WorkoutCard]
   private let onStart: (TemplateID) -> Void
@@ -49,13 +52,13 @@ public struct WorkoutCardsView: View {
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
       if let upNext = cards.first {
-        upNextWorkout(upNext)
+        upNextCard(upNext)
       }
       if cards.count > 1 {
         VStack(alignment: .leading, spacing: 0) {
-          SectionLabel("Your workouts", count: cards.count - 1)
+          SectionLabel("Other workouts", count: cards.count - 1)
             .padding(.bottom, Tokens.Spacing.snug)
           ForEach(Array(cards.dropFirst())) { card in
             otherWorkout(card)
@@ -65,110 +68,83 @@ public struct WorkoutCardsView: View {
     }
   }
 
-  // MARK: - Workouts
+  // MARK: - Up next
 
-  private func upNextWorkout(_ card: WorkoutCard) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+  /// The card: "Up next", the name at the screen's title size, what it holds and why it is next,
+  /// then the full-width Start, then History and Edit as quiet words under a hairline.
+  private func upNextCard(_ card: WorkoutCard) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.loose) {
       VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+        Text("Up next")
+          .hardsetText(.sectionHeader)
+          .foregroundStyle(Tokens.Color.chalkDim)
         Text(card.name)
-          .font(Tokens.Text.title)
+          .hardsetText(.display)
           .foregroundStyle(Tokens.Color.chalk)
           .fixedSize(horizontal: false, vertical: true)
+          .padding(.bottom, Tokens.Spacing.hairline)
         Text(card.movementsLine)
-          .font(Tokens.Text.label)
+          .hardsetText(.label)
           .foregroundStyle(Tokens.Color.chalk)
-        Text(card.contextLine)
-          .font(Tokens.Text.provenance)
+        Text(Self.whyNow(card.contextLine))
+          .hardsetText(.provenance)
           .foregroundStyle(Tokens.Color.chalkDim)
           .fixedSize(horizontal: false, vertical: true)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
 
-      Button {
-        onStart(card.id)
-      } label: {
-        Label("Start \(card.name)", systemImage: "play.fill")
-          .labelStyle(.titleAndIcon)
-      }
-      .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
+      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+        Button {
+          onStart(card.id)
+        } label: {
+          Label("Start \(card.name)", systemImage: "play.fill")
+            .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
 
-      if let failedStartMessage, failedStartTemplate == card.id {
-        HardsetBanner(.error, message: failedStartMessage)
+        if let failedStartMessage, failedStartTemplate == card.id {
+          HardsetBanner(.error, message: failedStartMessage)
+        }
       }
 
-      secondaryVerbs(card)
+      VStack(alignment: .leading, spacing: 0) {
+        TrainRule()
+        secondaryVerbs(card)
+      }
     }
+    .padding(Tokens.Spacing.loose)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .hardsetCard()
   }
 
-  /// A row: the name and its line, and its verbs as words at the trailing edge, or under the text
-  /// at accessibility sizes so a long name keeps the width. The hairline above it is where it meets
-  /// the row before it, or the label.
-  private func otherWorkout(_ card: WorkoutCard) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Rectangle()
-        .fill(Tokens.Color.hairline)
-        .frame(height: Tokens.Stroke.hairline)
-        .accessibilityHidden(true)
-
-      rowLayout {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
-          Text(card.name)
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-            .fixedSize(horizontal: false, vertical: true)
-          Text("\(card.movementsLine) · \(card.contextLine)")
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        verbs {
-          Button {
-            onStart(card.id)
-          } label: {
-            Label("Start", systemImage: "play.fill")
-              .labelStyle(.titleAndIcon)
-              .font(Tokens.Text.headline)
-              .foregroundStyle(Tokens.Color.chalk)
-          }
-          .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
-          .accessibilityLabel("Start \(card.name)")
-
-          historyButton(card)
-          editButton(card)
-        }
-      }
-      .padding(.vertical, Tokens.Spacing.snug)
-
-      if let failedStartMessage, failedStartTemplate == card.id {
-        HardsetBanner(.error, message: failedStartMessage)
-          .padding(.bottom, Tokens.Spacing.snug)
-      }
-    }
+  /// The card's context line without its "Up next" lead, which the card already says as its label:
+  /// "Last done 4 days ago · beat 4 of 6 last time". The words are `WorkoutCard`'s, unchanged.
+  static func whyNow(_ line: String) -> String {
+    let lead = "Up next · "
+    guard line.hasPrefix(lead) else { return line }
+    let rest = line.dropFirst(lead.count)
+    return rest.prefix(1).uppercased() + rest.dropFirst()
   }
 
-  /// History and Edit under the up-next workout's Start: one line when they fit, stacked when a
-  /// long name or an accessibility size leaves them too little width.
+  /// History and Edit under the card's Start: one line when they fit, stacked when a long name or an
+  /// accessibility size leaves them too little width.
   @ViewBuilder private func secondaryVerbs(_ card: WorkoutCard) -> some View {
     if dynamicTypeSize.isAccessibilitySize {
       // Always stacked at accessibility sizes: side by side, "History" and "Edit" fit the width but
       // read as one phrase with no gap between them.
-      stackedVerbs {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
         historyButton(card)
         editButton(card)
       }
+      .padding(.top, Tokens.Spacing.tight)
     } else {
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: Tokens.Spacing.regular) {
+        HStack(spacing: Tokens.Spacing.section) {
           historyButton(card)
           editButton(card)
+          Spacer(minLength: 0)
         }
-        // A word never breaks to make the row fit: the line is measured at its real width, so when
-        // the words do not fit `ViewThatFits` takes the stacked layout instead of wrapping "History".
-        .fixedSize(horizontal: true, vertical: false)
         VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
           historyButton(card)
           editButton(card)
@@ -177,151 +153,311 @@ public struct WorkoutCardsView: View {
     }
   }
 
-  /// A row's verbs: one line when they fit, stacked when they do not, so the third verb never
-  /// squeezes the words a lifter reads. At accessibility sizes they are always stacked: "Start
-  /// History Edit" fitted the width there and read as one run of words, three controls with no
-  /// visible boundary between them.
-  @ViewBuilder private func verbs<Content: View>(
-    @ViewBuilder _ content: () -> Content
-  ) -> some View {
-    if dynamicTypeSize.isAccessibilitySize {
-      stackedVerbs(content)
-    } else {
-      ViewThatFits(in: .horizontal) {
-        HStack(alignment: .center, spacing: Tokens.Spacing.regular) { content() }
-          // Without this the wrapping labels always report a width that fits, so "Start" splits
-          // into "Star t" rather than the column stacking. The words measure at their real width.
-          .fixedSize(horizontal: true, vertical: false)
-        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) { content() }
-      }
-    }
-  }
-
-  /// Verbs one to a line at accessibility sizes, each keeping its 44 pt region, with `regular`
-  /// space between the regions so each word stands as its own control.
-  private func stackedVerbs<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.Spacing.regular) { content() }
-      .padding(.top, Tokens.Spacing.tight)
-  }
-
   private func historyButton(_ card: WorkoutCard) -> some View {
     Button {
       onHistory(card.id)
     } label: {
-      Text("History")
-        .font(Tokens.Text.headline)
+      Label("History", systemImage: "clock.arrow.circlepath")
+        .labelStyle(.titleAndIcon)
+        .font(Tokens.Text.provenance.weight(.medium))
         .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize()
     }
     .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
     .accessibilityLabel("History \(card.name)")
+    .accessibilityInputLabels(["History", "History \(card.name)"])
   }
 
   private func editButton(_ card: WorkoutCard) -> some View {
     Button {
       onEdit(card.id)
     } label: {
-      Text("Edit")
-        .font(Tokens.Text.headline)
+      Label("Edit", systemImage: "pencil")
+        .labelStyle(.titleAndIcon)
+        .font(Tokens.Text.provenance.weight(.medium))
         .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize()
     }
     .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
     .accessibilityLabel("Edit \(card.name)")
+    .accessibilityInputLabels(["Edit", "Edit \(card.name)"])
+  }
+
+  // MARK: - Other workouts
+
+  /// A row: the name and its line, then a flat "Start" and a menu holding History and Edit. Side by
+  /// side at ordinary sizes; at accessibility sizes the controls go under the text, so a long name
+  /// keeps the width. The hairline above is where it meets the row before it, or the label.
+  private func otherWorkout(_ card: WorkoutCard) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      TrainRule()
+
+      rowLayout {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+          Text(card.name)
+            .hardsetText(.headline)
+            .foregroundStyle(Tokens.Color.chalk)
+            .fixedSize(horizontal: false, vertical: true)
+          Text("\(card.movementsLine) · \(card.contextLine)")
+            .hardsetText(.provenance)
+            .foregroundStyle(Tokens.Color.chalkDim)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        HStack(spacing: Tokens.Spacing.snug) {
+          Button {
+            onStart(card.id)
+          } label: {
+            Label("Start", systemImage: "play.fill")
+              .labelStyle(.titleAndIcon)
+              .fixedSize()
+          }
+          // Flat secondary, never the accent: the card above holds the screen's one blue action.
+          .buttonStyle(HardsetButtonStyle(.secondary, size: .regular, fullWidth: false))
+          .accessibilityLabel("Start \(card.name)")
+          .accessibilityInputLabels(["Start \(card.name)", "Start"])
+
+          HeaderIconMenu(accessibilityLabel: "More for \(card.name)", style: .bare) {
+            Button {
+              onHistory(card.id)
+            } label: {
+              Label("History", systemImage: "clock.arrow.circlepath")
+            }
+            Button {
+              onEdit(card.id)
+            } label: {
+              Label("Edit", systemImage: "pencil")
+            }
+          }
+          .accessibilityHint("History and Edit")
+        }
+      }
+      .padding(.vertical, Tokens.Spacing.regular)
+
+      if let failedStartMessage, failedStartTemplate == card.id {
+        HardsetBanner(.error, message: failedStartMessage)
+          .padding(.bottom, Tokens.Spacing.regular)
+      }
+    }
   }
 
   /// Side by side at ordinary sizes, stacked at accessibility sizes, so a long name never squeezes
-  /// the verbs.
+  /// the controls.
   private var rowLayout: AnyLayout {
     dynamicTypeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.snug))
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.Spacing.regular))
       : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Spacing.regular))
   }
 }
 
-// MARK: - Actions under the workouts
+// MARK: - Start an empty workout, as the card
 
-/// The two controls below the empty "Start workout": "Repeat last workout", which starts a session
-/// at once, and "New saved workout", which opens the plan editor and starts nothing.
+/// The up-next card's place when nothing is saved: the empty workout, as the screen's one card and
+/// its one primary button, with the sentence that says the workout is the lifter's to build.
+public struct StartWorkoutCard: View {
+  private let failure: String?
+  private let onStart: () -> Void
+
+  /// - Parameter failure: Why the last empty start failed, drawn under the button.
+  public init(failure: String? = nil, onStart: @escaping () -> Void) {
+    self.failure = failure
+    self.onStart = onStart
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.loose) {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+        Text("Start a workout")
+          .hardsetText(.display)
+          .foregroundStyle(Tokens.Color.chalk)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.bottom, Tokens.Spacing.hairline)
+        // Said where the button is, because it is the first thing a lifter used to a programme app
+        // would expect: the workout is theirs to build, not one handed to them.
+        Text(WorkoutCardActions.emptyStartNote)
+          .hardsetText(.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .combine)
+
+      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+        Button(action: onStart) {
+          Label("Start workout", systemImage: "play.fill")
+            .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(HardsetButtonStyle(.primary, size: .logger))
+
+        if let failure {
+          HardsetBanner(.error, message: failure)
+        }
+      }
+    }
+    .padding(Tokens.Spacing.loose)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .hardsetCard()
+  }
+}
+
+// MARK: - Other ways to start
+
+/// The other ways to start, under the workouts: an empty workout (when a saved workout holds the
+/// card), "Repeat last workout", which starts a session at once, and "New saved workout", which opens
+/// the plan editor and starts nothing.
 ///
-/// They are named for what they do and sit below the start, never above it: a lifter in a hurry
-/// meets the controls that start a workout first, and the one that opens an editor says it makes a
-/// saved workout, so it cannot be mistaken for starting a session. Repeat is the one that starts, so
-/// it comes first, and it keeps the logger's 56 pt region because a missed tap there starts
-/// nothing at a machine. Both are words and a symbol with no face, as the live session's actions
-/// are.
+/// Each is a row on the canvas under a hairline: a glyph, the verb in `headline` and, where it helps,
+/// one line saying what it does. They sit below the up-next card and never above it: a lifter in a
+/// hurry meets the card first, and the one that opens an editor says it makes a saved workout, so
+/// it cannot be mistaken for starting a session. The rows that start keep the logger's 56 pt region,
+/// because a missed tap there starts nothing at a machine.
 public struct WorkoutCardActions: View {
+  /// What the empty start does, in one place for the card and the row.
+  public static let emptyStartNote =
+    "The workout starts empty and you add movements as you go. Hardset does not invent a program."
+
   private let canRepeatLast: Bool
   private let repeatFailure: String?
   private let onRepeatLast: () -> Void
   private let onNew: () -> Void
+  private let onStartEmpty: (() -> Void)?
+  private let emptyFailure: String?
 
   /// - Parameters:
   ///   - canRepeatLast: Whether a finished workout exists to repeat. "Repeat last workout" is only
   ///     offered when it does, so it is never a control that has nothing to do.
   ///   - repeatFailure: Why the last "Repeat last workout" failed, drawn under that control.
+  ///   - onStartEmpty: Draws "Start workout", the empty start, as the first row. Nil when the
+  ///     empty start is the screen's card instead.
+  ///   - emptyFailure: Why the last empty start failed, drawn under its row.
   public init(
     canRepeatLast: Bool,
     repeatFailure: String? = nil,
     onRepeatLast: @escaping () -> Void,
-    onNew: @escaping () -> Void
+    onNew: @escaping () -> Void,
+    onStartEmpty: (() -> Void)? = nil,
+    emptyFailure: String? = nil
   ) {
     self.canRepeatLast = canRepeatLast
     self.repeatFailure = repeatFailure
     self.onRepeatLast = onRepeatLast
     self.onNew = onNew
+    self.onStartEmpty = onStartEmpty
+    self.emptyFailure = emptyFailure
   }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if canRepeatLast {
-        Button(action: onRepeatLast) {
-          Label("Repeat last workout", systemImage: "arrow.counterclockwise")
-            .labelStyle(.titleAndIcon)
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-            // Inside the region: at accessibility sizes both labels wrap, and the region's minimum
-            // height alone left the two touching.
-            .padding(.vertical, Tokens.Spacing.snug)
-        }
-        .buttonStyle(
-          InlineControlStyle(minHeight: Tokens.loggerTapTarget, alignment: .leading, fullWidth: true)
-        )
-        if let repeatFailure {
-          HardsetBanner(.error, message: repeatFailure)
-            .padding(.top, Tokens.Spacing.snug)
+      SectionLabel("More ways to start")
+        .padding(.bottom, Tokens.Spacing.snug)
+
+      if let onStartEmpty {
+        actionRow(
+          "Start workout", systemImage: "play", detail: Self.emptyStartNote,
+          minHeight: Tokens.loggerTapTarget, action: onStartEmpty)
+        if let emptyFailure {
+          HardsetBanner(.error, message: emptyFailure)
+            .padding(.bottom, Tokens.Spacing.regular)
         }
       }
 
-      Button(action: onNew) {
-        Label("New saved workout", systemImage: "plus")
-          .labelStyle(.titleAndIcon)
-          .font(Tokens.Text.headline)
-          .foregroundStyle(Tokens.Color.chalk)
-          .padding(.vertical, Tokens.Spacing.snug)
+      if canRepeatLast {
+        actionRow(
+          "Repeat last workout", systemImage: "arrow.counterclockwise",
+          detail: "Your last workout's movements again, in the same order.",
+          minHeight: Tokens.loggerTapTarget, action: onRepeatLast)
+        if let repeatFailure {
+          HardsetBanner(.error, message: repeatFailure)
+            .padding(.bottom, Tokens.Spacing.regular)
+        }
       }
-      .buttonStyle(
-        InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading, fullWidth: true)
-      )
+
+      actionRow(
+        "New saved workout", systemImage: "plus",
+        detail: "Plans a workout to start in one tap. Starts nothing now.",
+        minHeight: Tokens.minimumTapTarget, action: onNew)
     }
+  }
+
+  /// A hairline, then the row: a glyph in a fixed column, the verb and its line. The whole row is
+  /// the control, so the region is the full width and at least `minHeight` tall.
+  private func actionRow(
+    _ title: String, systemImage: String, detail: String?, minHeight: CGFloat,
+    action: @escaping () -> Void
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      TrainRule()
+      Button(action: action) {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.regular) {
+          Image(systemName: systemImage)
+            .font(Tokens.Text.headline)
+            .foregroundStyle(Tokens.Color.chalkDim)
+            .frame(minWidth: Tokens.Spacing.section, alignment: .leading)
+            .accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+            Text(title)
+              .hardsetText(.headline)
+              .foregroundStyle(Tokens.Color.chalk)
+              .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+              Text(detail)
+                .hardsetText(.provenance)
+                .foregroundStyle(Tokens.Color.chalkDim)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, Tokens.Spacing.regular)
+      }
+      .buttonStyle(InlineControlStyle(minHeight: minHeight, alignment: .leading, fullWidth: true))
+      // The verb alone is the name, so "Start workout" is still what a lifter, or a test, can say
+      // and find; the line under it is the hint.
+      .accessibilityLabel(title)
+      .accessibilityHint(detail ?? "")
+    }
+  }
+}
+
+/// The hairline the Train screen separates rows with. Decoration, so it is hidden from VoiceOver.
+struct TrainRule: View {
+  var body: some View {
+    Rectangle()
+      .fill(Tokens.Color.hairline)
+      .frame(height: Tokens.Stroke.hairline)
+      .accessibilityHidden(true)
   }
 }
 
 #if DEBUG
   #Preview("Workout cards") {
     ScrollView {
-      WorkoutCardsView(
-        cards: [
-          WorkoutCard(
-            id: TemplateID(), name: "Upper B", movementCount: 6, isUpNext: true,
-            contextLine: "Up next · last done 11 days ago · beat 4 of 6 last time",
-            movementsLine: "6 movements"),
-          WorkoutCard(
-            id: TemplateID(), name: "Upper A", movementCount: 1, isUpNext: false,
-            contextLine: "Last done 4 days ago", movementsLine: "1 movement"),
-        ],
-        onStart: { _ in }, onEdit: { _ in }, onHistory: { _ in }
-      )
+      VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
+        WorkoutCardsView(
+          cards: [
+            WorkoutCard(
+              id: TemplateID(), name: "Upper B", movementCount: 6, isUpNext: true,
+              contextLine: "Up next · last done 11 days ago · beat 4 of 6 last time",
+              movementsLine: "6 movements"),
+            WorkoutCard(
+              id: TemplateID(), name: "Upper A", movementCount: 1, isUpNext: false,
+              contextLine: "Last done 4 days ago", movementsLine: "1 movement"),
+          ],
+          onStart: { _ in }, onEdit: { _ in }, onHistory: { _ in }
+        )
+        WorkoutCardActions(
+          canRepeatLast: true, onRepeatLast: {}, onNew: {}, onStartEmpty: {})
+      }
       .padding(Tokens.Spacing.loose)
     }
     .background(Tokens.Color.canvas)
+  }
+
+  #Preview("Start a workout") {
+    StartWorkoutCard(onStart: {})
+      .padding(Tokens.Spacing.loose)
+      .background(Tokens.Color.canvas)
   }
 #endif

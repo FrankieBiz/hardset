@@ -142,6 +142,11 @@
         "kit-progressboard-dark-ax3", size: CGSize(width: 402, height: 4000),
         typeSize: .accessibility3
       ) { Self.screen(Self.board) }
+      // The largest size: the lead card's figure and every name stay whole.
+      try await Snapshot.capture(
+        "kit-progressboard-dark-ax5", size: CGSize(width: 402, height: 6000),
+        typeSize: .accessibility5
+      ) { Self.screen(Self.board) }
     }
 
     @Test func matchedImportedHistory() async throws {

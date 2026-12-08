@@ -27,11 +27,17 @@ import SwiftUI
 /// view; this draws them. The sparkline is decoration for the eye and is hidden from VoiceOver,
 /// which reads the sentence instead.
 ///
-/// Nothing is boxed and nothing but a caveat is coloured. A row is type on the canvas under a
-/// hairline: the movement, its machine, the sentence with its figure set in the tabular face, and
-/// the certainty as a phrase beneath it. The sparkline is `chalkDim` with the newest session in
-/// `chalk`, because this screen has no primary action to own an accent, and a warning glyph is the
-/// only hue on it.
+/// The board tells a story in three steps. First the lead: the top of "Most improved" as the
+/// screen's one card, its change as the headline figure (an estimate, so `readout` at most, with its
+/// certainty and its working beside it) over one chart of its recent sessions. Then the rest of the
+/// strip as rows. Then every movement, grouped by body part, each section ordered by what changed:
+/// the largest six-week gain first, declines after, and movements with no comparison last.
+///
+/// Nothing but a caveat is coloured. A row is type on the canvas under a hairline: the movement in
+/// full, its machine and what it measures on the left, a small trend and the change on the right,
+/// and the certainty as a phrase beneath. The lead card's chart and the sparklines are `chalk` and
+/// `chalkDim`, because this screen has no primary action to own an accent, and a warning glyph is
+/// the only hue on it.
 ///
 /// When given a `title`, the view draws its own `ScreenHeader` first in its scroll content, because
 /// the tab that hosts it hides the stock navigation bar.
@@ -109,22 +115,31 @@ public struct ProgressBoardView: View {
           // star, and why a lift can appear twice, follow the rows as one short block, so the first
           // thing on the screen is a movement and its change, not two paragraphs about them. Every
           // row still says its own window ("in 6 weeks") and its own imported caveat.
-          if !board.mostImproved.isEmpty {
-            mostImprovedStrip(board.mostImproved, metric: .estimatedMax)
+          if let lead = leadStory {
+            leadSection(lead)
+              .padding(.horizontal, Tokens.Spacing.loose)
+              .padding(.top, Tokens.Spacing.snug)
           }
-          if !board.mostImprovedAddedLoad.isEmpty {
+          if leadStory?.metric != .addedLoad, !board.mostImprovedAddedLoad.isEmpty {
             mostImprovedStrip(board.mostImprovedAddedLoad, metric: .addedLoad)
           }
+          Text("All movements")
+            .hardsetText(.title)
+            .foregroundStyle(Tokens.Color.chalk)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Tokens.Spacing.loose)
+            .padding(.top, leadStory == nil ? Tokens.Spacing.snug : Tokens.Spacing.block)
           ForEach(board.sections) { section in
             Section {
-              ForEach(section.rows) { entry in
+              ForEach(Self.rankedByChange(section.rows)) { entry in
                 rowView(entry, showsSparkline: true)
                   .padding(.horizontal, Tokens.Spacing.loose)
               }
             } header: {
               sectionHeader(section)
                 .padding(.horizontal, Tokens.Spacing.loose)
-                .padding(.top, Tokens.Spacing.loose)
+                .padding(.top, Tokens.Spacing.section)
                 .padding(.bottom, Tokens.Spacing.snug)
                 // Opaque, because the header is pinned and rows scroll underneath it.
                 .background(Tokens.Color.canvas)
@@ -137,6 +152,34 @@ public struct ProgressBoardView: View {
       .padding(.bottom, Tokens.Spacing.block)
     }
     .background(Tokens.Color.canvas)
+  }
+
+  /// The movement the screen leads with and the strip it heads: the first of "Most improved", the
+  /// board's own order, or of the added-load strip when no estimated max has a gain to lead with.
+  private var leadStory: (row: ProgressBoard.Row, rest: [ProgressBoard.Row], metric: TrendMetric)? {
+    if let first = board.mostImproved.first {
+      return (first, Array(board.mostImproved.dropFirst()), .estimatedMax)
+    }
+    if let first = board.mostImprovedAddedLoad.first {
+      return (first, Array(board.mostImprovedAddedLoad.dropFirst()), .addedLoad)
+    }
+    return nil
+  }
+
+  /// A section's rows by what changed: the largest six-week change first, then smaller and falling
+  /// ones, then the rows with no comparison in the board's own order. Presentation only: the rows,
+  /// their figures and their grouping are the board's.
+  static func rankedByChange(_ rows: [ProgressBoard.Row]) -> [ProgressBoard.Row] {
+    let indexed = Array(rows.enumerated())
+    return indexed.sorted { lhs, rhs in
+      switch (lhs.element.trend.sixWeekChange, rhs.element.trend.sixWeekChange) {
+      case let (left?, right?) where left != right: return left > right
+      case (.some, nil): return true
+      case (nil, .some): return false
+      default: return lhs.offset < rhs.offset
+      }
+    }
+    .map(\.element)
   }
 
   private func header(_ title: String) -> some View {
@@ -173,27 +216,133 @@ public struct ProgressBoardView: View {
     .padding(.top, Tokens.Spacing.section)
   }
 
-  // MARK: - Most improved
+  // MARK: - Lead and most improved
 
+  /// The lead card, then the rest of its strip as rows, then how the strip is ordered.
+  private func leadSection(
+    _ lead: (row: ProgressBoard.Row, rest: [ProgressBoard.Row], metric: TrendMetric)
+  ) -> some View {
+    let heading = ProgressCopy.mostImprovedHeading(
+      ([lead.row] + lead.rest).map(\.trend), metric: lead.metric)
+    return VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+      leadCard(lead.row, heading: heading)
+      if !lead.rest.isEmpty {
+        // Each row carries its own hairline, so they sit flush: spacing would put a gap between a
+        // row's text and the rule that belongs to the next.
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(lead.rest) { entry in
+            rowView(entry, showsSparkline: true)
+          }
+        }
+        .padding(.top, Tokens.Spacing.tight)
+      }
+      // The order is not by percentage alone, so the strip says what it is, under the rows it
+      // orders rather than between the heading and the first gain.
+      Text(ProgressCopy.mostImprovedOrdering)
+        .hardsetText(.caption)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  /// The screen's one card: the strip's heading, the movement in full and its machine, the change as
+  /// the headline figure with the metric it measures, one chart of the sessions behind it, then its
+  /// caveats, its certainty and its working. The movement, the figure and the chart are one button
+  /// that opens the movement's history; the certainty and the working are their own controls under
+  /// it, as on every row.
+  private func leadCard(_ row: ProgressBoard.Row, heading: String) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      Text(heading)
+        .hardsetText(.sectionHeader)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .accessibilityAddTraits(.isHeader)
+
+      Button {
+        onSelect(row)
+      } label: {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+          HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+              Text(row.exerciseName)
+                .hardsetText(.title)
+                .foregroundStyle(Tokens.Color.chalk)
+                .fixedSize(horizontal: false, vertical: true)
+              if let machine = row.machineName {
+                Text(machine)
+                  .hardsetText(.provenance)
+                  .foregroundStyle(Tokens.Color.chalkDim)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+              .font(Tokens.Text.caption.weight(.semibold))
+              .foregroundStyle(Tokens.Color.chalkDim)
+          }
+
+          if let short = ProgressCopy.shortChangeText(for: row.trend) {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+              Text(ProgressCopy.metricName(row.trend.metric, measured: row.trend.isMeasured))
+                .hardsetText(.provenance)
+                .foregroundStyle(Tokens.Color.chalkDim)
+              // The headline figure: a ratio of two estimates, so `readout`, the largest an
+              // estimate may be, and never a monument.
+              Text(
+                Self.sentence(
+                  short, figure: row.trend.sixWeekChange.map(ProgressCopy.signedPercent),
+                  figureFont: Tokens.Text.readout)
+              )
+              .fixedSize(horizontal: false, vertical: true)
+            }
+          }
+
+          if row.trend.sparkline.count > 1 {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+              TrendChart(values: row.trend.sparkline)
+                .frame(height: dynamicTypeSize.isAccessibilitySize ? 96 : 120)
+              Text(Self.chartCaption(count: row.trend.sparkline.count))
+                .hardsetText(.caption)
+                .foregroundStyle(Tokens.Color.chalkDim)
+            }
+          }
+
+          rowNotes(row)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .buttonStyle(InlineControlStyle(alignment: .leading, fullWidth: true))
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(ProgressCopy.spokenRow(row, sourceNote: sourceNotes[row.id]))
+      .accessibilityHint("Opens its history")
+
+      footer(for: row)
+    }
+    .padding(Tokens.Spacing.loose)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .hardsetCard()
+  }
+
+  /// "Last 6 sessions, oldest to newest": what the chart's points are, since it has no axes.
+  static func chartCaption(count: Int) -> String {
+    count == 1 ? "Latest session" : "Last \(count) sessions, oldest to newest"
+  }
+
+  /// A strip with no card of its own: the added-load gains, when the lead is an estimated max.
   private func mostImprovedStrip(_ rows: [ProgressBoard.Row], metric: TrendMetric) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       SectionLabel(ProgressCopy.mostImprovedHeading(rows.map(\.trend), metric: metric))
-      // Each row carries its own hairline, so they sit flush: spacing would put a gap between a row's
-      // text and the rule that belongs to the next.
       VStack(alignment: .leading, spacing: 0) {
         ForEach(rows) { entry in
-          rowView(entry, showsSparkline: false)
+          rowView(entry, showsSparkline: true)
         }
       }
-      // The order is not by percentage alone, so the strip says what it is, under the rows it orders
-      // rather than between the heading and the first gain.
       Text(ProgressCopy.mostImprovedOrdering)
-        .font(Tokens.Text.caption)
+        .hardsetText(.caption)
         .foregroundStyle(Tokens.Color.chalkDim)
         .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal, Tokens.Spacing.loose)
-    .padding(.top, Tokens.Spacing.regular)
+    .padding(.top, Tokens.Spacing.block)
   }
 
   // MARK: - Sections
@@ -264,17 +413,26 @@ public struct ProgressBoardView: View {
     }
   }
 
+  /// The movement in full, its machine and what it measures on the left; the small trend and the
+  /// change on the right, the figure over its window. At accessibility sizes the change drops under
+  /// the name as the whole sentence and the trend is dropped, so a long name keeps the width.
   private func rowContent(_ row: ProgressBoard.Row, showsSparkline: Bool) -> some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
       HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
         VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
           Text(row.exerciseName)
-            .font(Tokens.Text.headline)
+            .hardsetText(.headline)
             .foregroundStyle(Tokens.Color.chalk)
             .fixedSize(horizontal: false, vertical: true)
           if let machine = row.machineName {
             Text(machine)
-              .font(Tokens.Text.provenance)
+              .hardsetText(.provenance)
+              .foregroundStyle(Tokens.Color.chalkDim)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          if !dynamicTypeSize.isAccessibilitySize, row.trend.sixWeekChange != nil {
+            Text(ProgressCopy.metricName(row.trend.metric, measured: row.trend.isMeasured))
+              .hardsetText(.caption)
               .foregroundStyle(Tokens.Color.chalkDim)
               .fixedSize(horizontal: false, vertical: true)
           }
@@ -283,58 +441,98 @@ public struct ProgressBoardView: View {
 
         if showsSparkline, !dynamicTypeSize.isAccessibilitySize {
           Sparkline(values: row.trend.sparkline)
-            .frame(width: 72, height: 32)
+            .frame(width: 56, height: 28)
+        }
+
+        if !dynamicTypeSize.isAccessibilitySize, let short = ProgressCopy.shortChangeText(for: row.trend) {
+          changeColumn(short, figure: row.trend.sixWeekChange.map(ProgressCopy.signedPercent))
         }
       }
 
       VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
-        if let change = ProgressCopy.changeText(for: row.trend) {
+        if dynamicTypeSize.isAccessibilitySize, let change = ProgressCopy.changeText(for: row.trend) {
           Text(Self.sentence(change, figure: row.trend.sixWeekChange.map(ProgressCopy.signedPercent)))
             .fixedSize(horizontal: false, vertical: true)
-        } else {
-          // What is missing, not a verdict on the history: a movement trained every four weeks, or
-          // with a gap, has plenty of history and no session in the comparison band. The span the
-          // movement does have is said on the line below.
-          Text(ProgressCopy.noChangeText(for: row.trend))
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(ProgressCopy.historyText(for: row.trend))
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
         }
-        if let stalled = ProgressCopy.stalledText(for: row.trend) {
-          // The glyph is the caveat's one mark; the words are plain `chalk`.
-          HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
-            Image(systemName: "pause.circle")
-              .foregroundStyle(Tokens.Color.warning)
-              .accessibilityHidden(true)
-            Text(stalled)
-              .foregroundStyle(Tokens.Color.chalk)
-          }
-          .font(Tokens.Text.provenance)
-          .accessibilityElement(children: .combine)
-        }
-        // The row's caveats, the load assumption, the missing equipment and how an imported series
-        // relates to the logged one, as one short paragraph after the result, set off by a little
-        // space. They were three separate lines that read as three more results. The words are
-        // unchanged and every one is still said.
-        let caveats = Self.caveats(for: row, sourceNote: sourceNotes[row.id])
-        if !caveats.isEmpty {
-          Text(caveats.joined(separator: " "))
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, Tokens.Spacing.tight)
-        }
+        rowNotes(row)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.top, Tokens.Spacing.snug)
+    .padding(.top, Tokens.Spacing.regular)
     // A row with a certainty phrase or a working control gives its bottom space to that control's own
     // 44 pt region, so it sits under the sentence it qualifies instead of floating a line below it.
-    .padding(.bottom, row.trend.certainty == nil && !hasWorking(row) ? Tokens.Spacing.snug : 0)
+    .padding(.bottom, row.trend.certainty == nil && !hasWorking(row) ? Tokens.Spacing.regular : 0)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// "+8%" over "in 6 weeks", trailing: `ProgressCopy`'s own short sentence, split at its figure
+  /// and never recomposed. When the figure is not in it, as with "unchanged in 6 weeks", the whole
+  /// sentence is drawn plainly.
+  @ViewBuilder private func changeColumn(_ short: String, figure: String?) -> some View {
+    if let figure, let range = short.range(of: figure) {
+      let rest = short.replacingCharacters(in: range, with: "")
+        .trimmingCharacters(in: .whitespaces)
+      VStack(alignment: .trailing, spacing: 0) {
+        Text(figure)
+          .hardsetText(.setEntry)
+          .monospacedDigit()
+          .foregroundStyle(Tokens.Color.chalk)
+          .fixedSize()
+        Text(rest)
+          .hardsetText(.caption)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize()
+      }
+    } else {
+      Text(short)
+        .hardsetText(.provenance)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .multilineTextAlignment(.trailing)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  /// Everything a row says after its result: what is missing when there is no comparison, the
+  /// no-record flag, and its caveats as one short paragraph. Shared by the rows and the lead card.
+  @ViewBuilder private func rowNotes(_ row: ProgressBoard.Row) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+      if row.trend.sixWeekChange == nil {
+        // What is missing, not a verdict on the history: a movement trained every four weeks, or
+        // with a gap, has plenty of history and no session in the comparison band. The span the
+        // movement does have is said on the line below.
+        Text(ProgressCopy.noChangeText(for: row.trend))
+          .hardsetText(.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(ProgressCopy.historyText(for: row.trend))
+          .hardsetText(.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let stalled = ProgressCopy.stalledText(for: row.trend) {
+        // The glyph is the caveat's one mark; the words are plain `chalk`.
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+          Image(systemName: "pause.circle")
+            .foregroundStyle(Tokens.Color.warning)
+            .accessibilityHidden(true)
+          Text(stalled)
+            .foregroundStyle(Tokens.Color.chalk)
+        }
+        .font(Tokens.Text.provenance)
+        .accessibilityElement(children: .combine)
+      }
+      // The row's caveats, the load assumption, the missing equipment and how an imported series
+      // relates to the logged one, as one short paragraph after the result, set off by a little
+      // space. The words are unchanged and every one is still said.
+      let caveats = Self.caveats(for: row, sourceNote: sourceNotes[row.id])
+      if !caveats.isEmpty {
+        Text(caveats.joined(separator: " "))
+          .hardsetText(.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.top, Tokens.Spacing.tight)
+      }
+    }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
@@ -350,12 +548,14 @@ public struct ProgressBoardView: View {
   /// quiet. The sentence is `ProgressCopy`'s, untouched: the figure is found in it, never composed
   /// beside it, so a change to the words cannot leave this behind. When it is not found, as with
   /// "unchanged in 6 weeks", the whole sentence is drawn plainly.
-  static func sentence(_ text: String, figure: String?) -> AttributedString {
+  static func sentence(
+    _ text: String, figure: String?, figureFont: Font = Tokens.Text.figure
+  ) -> AttributedString {
     var attributed = AttributedString(text)
     attributed.font = Tokens.Text.provenance
     attributed.foregroundColor = Tokens.Color.chalkDim
     if let figure, let range = attributed.range(of: figure) {
-      attributed[range].font = Tokens.Text.figure
+      attributed[range].font = figureFont.monospacedDigit()
       attributed[range].foregroundColor = Tokens.Color.chalk
     }
     return attributed
@@ -450,6 +650,49 @@ struct Sparkline: View {
     .chartYAxis(.hidden)
     .chartLegend(.hidden)
     .chartYScale(domain: .automatic(includesZero: includesZero))
+    .accessibilityHidden(true)
+  }
+}
+
+/// The lead card's one chart: the same values as the row's sparkline, drawn large enough to read
+/// their shape. A `chalk` line over a faint `chalk` wash, a point at each session and the newest a
+/// larger point. No axis, because the values are an estimate's shape and not figures to read off; the
+/// figure is the change above it, and the caption under it says what the points are. Hidden from
+/// VoiceOver, which reads the card's sentence.
+struct TrendChart: View {
+  let values: [Double]
+
+  var body: some View {
+    let low = values.min() ?? 0
+    let high = values.max() ?? 0
+    let pad = max((high - low) * 0.15, 0.5)
+    Chart {
+      ForEach(Array(values.enumerated()), id: \.offset) { item in
+        AreaMark(
+          x: .value("Session", item.offset),
+          yStart: .value("Floor", low - pad),
+          yEnd: .value("Value", item.element)
+        )
+        .foregroundStyle(Tokens.Color.chalk.opacity(0.08))
+        LineMark(
+          x: .value("Session", item.offset),
+          y: .value("Value", item.element)
+        )
+        .foregroundStyle(Tokens.Color.chalk)
+        .lineStyle(StrokeStyle(lineWidth: Tokens.Stroke.selected, lineCap: .round, lineJoin: .round))
+        PointMark(
+          x: .value("Session", item.offset),
+          y: .value("Value", item.element)
+        )
+        .foregroundStyle(item.offset == values.count - 1 ? Tokens.Color.chalk : Tokens.Color.chalkDim)
+        .symbolSize(item.offset == values.count - 1 ? 64 : 16)
+      }
+    }
+    .chartXAxis(.hidden)
+    .chartYAxis(.hidden)
+    .chartLegend(.hidden)
+    .chartXScale(domain: 0...max(values.count - 1, 1))
+    .chartYScale(domain: (low - pad)...(high + pad))
     .accessibilityHidden(true)
   }
 }

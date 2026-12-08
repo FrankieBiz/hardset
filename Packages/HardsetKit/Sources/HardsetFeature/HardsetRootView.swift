@@ -78,6 +78,15 @@ private nonisolated struct WorkoutEditorTarget: Identifiable {
   var id: String { template?.id.rawValue.uuidString ?? "new" }
 }
 
+/// One figure in the last workout's summary: the number, the unit word beside it, and, for the
+/// volume, the caption that says what it adds up.
+private nonisolated struct SummaryFigure: Identifiable, Hashable {
+  let value: String
+  let unit: String
+  var label: String = ""
+  var id: String { unit }
+}
+
 /// A start that failed, named by the control that asked for it.
 private nonisolated enum StartFailure: Equatable {
   /// A saved workout's card, by its id and the name on the card.
@@ -556,57 +565,38 @@ public struct HardsetRootView: View {
     .background(Tokens.Color.canvas)
   }
 
-  /// The start screen: where the lifter is, the one action, and what they did last time.
+  /// The start screen: where the lifter is, the one next step, the other ways to start, and what
+  /// they did last time.
   ///
   /// Deliberately calm. There is no streak to keep and no prompt to train more, and nothing is
-  /// filled in that the lifter has not recorded — with no history, the last-workout card is absent
-  /// rather than a placeholder implying one.
+  /// filled in that the lifter has not recorded — with no history, the last-workout section is
+  /// absent rather than a placeholder implying one.
+  ///
+  /// One card, and only one: the up-next saved workout, or the empty start when nothing is saved,
+  /// holding the screen's one primary button. Everything after it is type on the canvas, in groups
+  /// `block` apart, so the card is the first thing the eye lands on and the only raised surface.
   private var startView: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
         // The gym is the header's own line, as it is on the live session: where the lifter is is
         // context for the title, not a card of its own.
-        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
           startHeader
           gymLine
             .padding(.horizontal, Tokens.Spacing.loose)
         }
 
         VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
-          savedWorkoutCards
-
-          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            Button(action: startEmptyWorkout) {
-              Label("Start workout", systemImage: "play.fill")
-                .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(HardsetButtonStyle(startRole, size: .logger))
-
-            if case .empty? = startFailure {
-              HardsetBanner(
-                .error,
-                message: StartFailure.empty.message
-              )
-              .transition(.opacity)
-            }
-
-            // Said where the button is, because it is the first thing a lifter used to a
-            // programme app would expect: the workout is theirs to build, not one handed to them.
-            Text(
-              "The workout starts empty and you add movements as you go. Hardset does not "
-                + "invent a program."
-            )
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-
-            savedWorkoutActions
+          if hasSavedWorkouts {
+            savedWorkoutCards
+          } else {
+            StartWorkoutCard(failure: emptyFailureMessage, onStart: startEmptyWorkout)
           }
+          savedWorkoutsFailure
+          savedWorkoutActions
+          lastWorkoutSection
         }
         .padding(.horizontal, Tokens.Spacing.loose)
-
-        lastWorkoutSection
-          .padding(.horizontal, Tokens.Spacing.loose)
       }
       .padding(.bottom, Tokens.Spacing.block)
       .animation(
@@ -622,21 +612,21 @@ public struct HardsetRootView: View {
 
   // MARK: - Saved workouts
 
-  /// The saved workouts, as cards above the empty start, once they have been read.
-  ///
-  /// Starting one is one tap on its card, with no confirmation: the workout opens with every
-  /// movement, machine and set row ready. The empty "Start workout" is the screen's one primary
-  /// button until a saved workout is shown: its up-next card then carries the primary "Start" and
-  /// this one steps down to secondary, so the screen never has two accent fills competing for the
-  /// same tap.
-  private var startRole: HardsetButtonStyle.Role {
-    savedWorkouts.value?.templates.isEmpty == false ? .secondary : .primary
+  /// Whether a saved workout holds the card. Until the saved workouts have been read, and when the
+  /// read failed, the empty start is the card, so there is always one way to start on the screen.
+  private var hasSavedWorkouts: Bool {
+    savedWorkouts.value?.templates.isEmpty == false
   }
 
-  /// Drawn only when there are cards: with none the view would be an empty stack that still takes
-  /// its share of the column's spacing. A failed read says so with a retry, because an absent list
-  /// reads as saved workouts having been deleted.
-  @ViewBuilder private var savedWorkoutCards: some View {
+  /// Why the empty "Start workout" failed, when that is what failed.
+  private var emptyFailureMessage: String? {
+    guard case .empty? = startFailure else { return nil }
+    return StartFailure.empty.message
+  }
+
+  /// A failed read says so with a retry, because an absent list reads as saved workouts having been
+  /// deleted. It follows the empty start's card, which works without them.
+  @ViewBuilder private var savedWorkoutsFailure: some View {
     if savedWorkouts.loadFailed, savedWorkouts.value == nil {
       HardsetEmptyState(
         title: "Could not read your saved workouts",
@@ -648,7 +638,18 @@ public struct HardsetRootView: View {
         style: .quiet,
         action: { Task { await refreshSavedWorkouts() } }
       )
-    } else if let saved = savedWorkouts.value, !saved.templates.isEmpty {
+    }
+  }
+
+  /// The saved workouts, the up-next one as the screen's card and the rest as rows, once they have
+  /// been read.
+  ///
+  /// Starting one is one tap on its button, with no confirmation: the workout opens with every
+  /// movement, machine and set row ready. The up-next card carries the screen's one primary button;
+  /// the empty start then moves down to a row under "More ways to start", so the screen never has
+  /// two accent fills competing for the same tap.
+  @ViewBuilder private var savedWorkoutCards: some View {
+    if let saved = savedWorkouts.value, !saved.templates.isEmpty {
       WorkoutCardsView(
         cards: WorkoutCard.cards(
           templates: saved.templates, now: today, lastResult: saved.lastResult),
@@ -678,12 +679,12 @@ public struct HardsetRootView: View {
     }
   }
 
-  /// "Repeat last workout" and "New saved workout", below the empty start so the buttons that start
-  /// a workout come before the one that opens an editor.
+  /// "More ways to start": the empty start when a saved workout holds the card, "Repeat last
+  /// workout" and "New saved workout", below the card so the one next step comes first.
   ///
-  /// The editor is its own sheet, attached here: the buttons are always drawn once the saved
-  /// workouts have been read, so the sheet has an anchor even when there are no cards, and the gym
-  /// sheet stays alone on the start screen's own anchor, because a second sheet on one anchor never
+  /// The editor is its own sheet, attached here: the rows are always drawn once the saved workouts
+  /// have been read, so the sheet has an anchor even when there are no cards, and the gym sheet
+  /// stays alone on the start screen's own anchor, because a second sheet on one anchor never
   /// presents. Editing a card sets the same `workoutEditor`, so the sheet answers to both.
   @ViewBuilder private var savedWorkoutActions: some View {
     if let saved = savedWorkouts.value {
@@ -691,7 +692,9 @@ public struct HardsetRootView: View {
         canRepeatLast: saved.canRepeatLast,
         repeatFailure: repeatFailureMessage,
         onRepeatLast: { repeatLastWorkout() },
-        onNew: { workoutEditor = WorkoutEditorTarget(template: nil, others: saved.templates) }
+        onNew: { workoutEditor = WorkoutEditorTarget(template: nil, others: saved.templates) },
+        onStartEmpty: saved.templates.isEmpty ? nil : { startEmptyWorkout() },
+        emptyFailure: saved.templates.isEmpty ? nil : emptyFailureMessage
       )
       .sheet(item: $workoutEditor) { target in
         WorkoutEditorScreen(
@@ -809,8 +812,8 @@ public struct HardsetRootView: View {
 
   private var lastWorkout: SessionSummary? { lastWorkoutSnapshot.value?.first }
 
-  /// The newest finished workout, as it was recorded, opening its receipt. The hairline above the
-  /// section is where it meets the start controls; nothing is boxed.
+  /// The newest finished workout, as it was recorded, opening its receipt: a short, calm summary
+  /// under its label and a hairline, with nothing boxed, so it never competes with the card above.
   ///
   /// The receipt is a static record, so the section still cannot be mistaken for a plan to repeat.
   /// Duration appears only when the timeline is plausible — a forgotten session is not presented as
@@ -819,24 +822,27 @@ public struct HardsetRootView: View {
   /// appears on a guess.
   @ViewBuilder private var lastWorkoutSection: some View {
     if let lastWorkout {
-      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-        sectionRule
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
         SectionLabel("Last workout")
-        Button {
-          receiptSelection = LastWorkoutReceipt(id: lastWorkout.id)
-        } label: {
-          lastWorkoutContent(lastWorkout)
+        VStack(alignment: .leading, spacing: 0) {
+          sectionRule
+          Button {
+            receiptSelection = LastWorkoutReceipt(id: lastWorkout.id)
+          } label: {
+            lastWorkoutContent(lastWorkout)
+              .padding(.vertical, Tokens.Spacing.regular)
+          }
+          .buttonStyle(
+            InlineControlStyle(
+              minHeight: Tokens.loggerTapTarget, alignment: .leading, fullWidth: true)
+          )
+          .accessibilityHint("Opens the receipt")
         }
-        .buttonStyle(
-          InlineControlStyle(
-            minHeight: Tokens.loggerTapTarget, alignment: .leading, fullWidth: true)
-        )
-        .accessibilityHint("Opens the receipt")
-        // The monument is a number the lifter cannot be asked to take on trust, so it opens the sets
-        // it was summed from. Its own control beneath the block's button, never inside it, so a tap
+        // The volume is a sum the lifter cannot be asked to take on trust, so it opens the sets it
+        // was summed from. Its own control beneath the block's button, never inside it, so a tap
         // here explains the figure and a tap anywhere above opens the receipt.
-        if ledgerItems(lastWorkout).volume != nil {
-          WorkedFromButton("Worked from", style: .inline) { showVolumeWorking(for: lastWorkout) }
+        if summaryFigures(lastWorkout).volume != nil {
+          WorkedFromButton("Worked from", style: .compact) { showVolumeWorking(for: lastWorkout) }
             .accessibilityLabel("Worked from, volume")
             .accessibilityHint("Shows the sets this volume was summed from")
           if let volumeWorkingError {
@@ -852,18 +858,21 @@ public struct HardsetRootView: View {
           .hardsetSheet()
       }
     } else if lastWorkoutSnapshot.value != nil {
-      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-        sectionRule
-        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
-          Text("No sessions yet")
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-          Text("Start a workout and your last one will live here.")
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+        SectionLabel("Last workout")
+        VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+          sectionRule
+          VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+            Text("No sessions yet")
+              .font(Tokens.Text.headline)
+              .foregroundStyle(Tokens.Color.chalk)
+            Text("Start a workout and your last one will live here.")
+              .font(Tokens.Text.provenance)
+              .foregroundStyle(Tokens.Color.chalkDim)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
       }
     }
   }
@@ -890,7 +899,7 @@ public struct HardsetRootView: View {
     }
   }
 
-  /// The hairline that separates the last workout from the controls above it.
+  /// The hairline under the section label, where the summary begins.
   private var sectionRule: some View {
     Rectangle()
       .fill(Tokens.Color.hairline)
@@ -898,6 +907,9 @@ public struct HardsetRootView: View {
       .accessibilityHidden(true)
   }
 
+  /// The title and when, its length, one line of figures, what the volume adds up, and the
+  /// movements. The figures are measurements, set at `setEntry` with their unit words beside them:
+  /// large enough to read at a glance and small enough to stay a summary under the card.
   private func lastWorkoutContent(_ summary: SessionSummary) -> some View {
     let title = summary.title.trimmingCharacters(in: .whitespacesAndNewlines)
     let date = Self.sessionDate(summary.timeline.startedAt)
@@ -943,19 +955,26 @@ public struct HardsetRootView: View {
           .font(Tokens.Text.label)
           .foregroundStyle(Tokens.Color.chalkDim)
       } else {
-        // The volume leads when there is one, the screen's one monument: a sum of the loads and
-        // reps the lifter logged, so it is a measurement and earns the size. It is the aside kind,
-        // 72 pt and not 88: this screen's subject is starting a workout, and a number that
-        // outranked the Start button would make it harder to use. The counts sit under it at 44 pt.
-        // With no volume, as in a bodyweight session, there is nothing honest to lead with and the
-        // counts are the ledger.
-        let ledger = ledgerItems(summary)
-        StatLedger(ledger.counts, monument: ledger.volume, monumentKind: .aside)
+        // The volume leads when there is one: a sum of the loads and reps the lifter logged. With no
+        // volume, as in a bodyweight session, there is nothing honest to lead with and the counts
+        // are the line.
+        let figures = summaryFigures(summary)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+          summaryLine(([figures.volume].compactMap { $0 }) + figures.counts)
+          if let volume = figures.volume {
+            // What the sum adds up, in `MachineLoadType`'s words, so "1,280 kg" is never read as a
+            // lift or a force measured at a handle.
+            Text(volume.label)
+              .font(Tokens.Text.caption)
+              .foregroundStyle(Tokens.Color.chalkDim)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
       }
 
       if !summary.exerciseNames.isEmpty {
         Text(summary.exerciseNames.joined(separator: ", "))
-          .font(Tokens.Text.label)
+          .font(Tokens.Text.provenance)
           .foregroundStyle(Tokens.Color.chalkDim)
           .lineLimit(2)
           .multilineTextAlignment(.leading)
@@ -963,6 +982,50 @@ public struct HardsetRootView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
+  }
+
+  /// The summary's figures: one line when they fit, two to a line when they do not, and one to a
+  /// line at accessibility sizes. A figure and its unit word never part.
+  @ViewBuilder private func summaryLine(_ figures: [SummaryFigure]) -> some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+        ForEach(figures) { summaryFigure($0) }
+      }
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.section) {
+          ForEach(figures) { summaryFigure($0) }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        Grid(
+          alignment: .leadingFirstTextBaseline, horizontalSpacing: Tokens.Spacing.section,
+          verticalSpacing: Tokens.Spacing.snug
+        ) {
+          ForEach(Array(stride(from: 0, to: figures.count, by: 2)), id: \.self) { start in
+            GridRow {
+              summaryFigure(figures[start])
+              if start + 1 < figures.count {
+                summaryFigure(figures[start + 1])
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func summaryFigure(_ figure: SummaryFigure) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.tight) {
+      Text(figure.value)
+        .hardsetText(.setEntry)
+        .monospacedDigit()
+        .foregroundStyle(Tokens.Color.chalk)
+        .fixedSize()
+      Text(figure.unit)
+        .hardsetText(.unit)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+    }
   }
 
   private var headerLayout: AnyLayout {
@@ -976,20 +1039,20 @@ public struct HardsetRootView: View {
   ///
   /// Volume is left out when it rounds to zero rather than shown as "0 kg": bodyweight work has
   /// real sets and reps and no added load, and a zero there reads as a session that did nothing.
-  private func ledgerItems(
+  private func summaryFigures(
     _ summary: SessionSummary
-  ) -> (counts: [StatLedger.Item], volume: StatLedger.Item?) {
+  ) -> (counts: [SummaryFigure], volume: SummaryFigure?) {
     let volume = summary.volume
-    let counts: [StatLedger.Item] = [
-      StatLedger.Item(
-        label: volume.workingSets == 1 ? "Working set" : "Working sets",
-        value: volume.workingSets.formatted()),
-      StatLedger.Item(
-        label: volume.reps == 1 ? "Rep" : "Reps", value: volume.reps.formatted()),
+    let counts: [SummaryFigure] = [
+      SummaryFigure(
+        value: volume.workingSets.formatted(),
+        unit: volume.workingSets == 1 ? "working set" : "working sets"),
+      SummaryFigure(value: volume.reps.formatted(), unit: volume.reps == 1 ? "rep" : "reps"),
     ]
     let displayed = unit.fromKilograms(volume.volumeKg).rounded()
     guard displayed > 0 else { return (counts, nil) }
-    return (counts, StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes))
+    let item = StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes)
+    return (counts, SummaryFigure(value: item.value, unit: item.unit ?? "", label: item.label))
   }
 
   /// "Thursday 5 November", with the year added only when it is not this year, so an old session

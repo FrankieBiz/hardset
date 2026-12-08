@@ -32,10 +32,9 @@
       ]
     }
 
-    /// The column as the Train tab draws it: the saved workouts, the empty "Start workout", then the
-    /// controls that follow it. The start is drawn here as the screen draws it, primary with nothing
-    /// saved and secondary under the workouts, so the render shows the order a lifter meets the
-    /// controls in, with the screen's own spacing between the groups.
+    /// The column as the Train tab draws it: the up-next workout as the screen's one card (or the
+    /// empty start as the card when nothing is saved), the other workouts as rows, then "More ways to
+    /// start", with the screen's own spacing between the groups.
     private static func cards(
       _ cards: [WorkoutCard], canRepeatLast: Bool = true,
       failedStartTemplate: TemplateID? = nil, failedStartMessage: String? = nil,
@@ -43,23 +42,18 @@
     ) -> some View {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
-          if !cards.isEmpty {
+          if cards.isEmpty {
+            StartWorkoutCard(onStart: {})
+          } else {
             WorkoutCardsView(
               cards: cards, failedStartTemplate: failedStartTemplate,
               failedStartMessage: failedStartMessage,
               onStart: { _ in }, onEdit: { _ in }, onHistory: { _ in })
           }
-          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            Button {
-            } label: {
-              Label("Start workout", systemImage: "play.fill")
-                .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(HardsetButtonStyle(cards.isEmpty ? .primary : .secondary, size: .logger))
-            WorkoutCardActions(
-              canRepeatLast: canRepeatLast, repeatFailure: repeatFailure,
-              onRepeatLast: {}, onNew: {})
-          }
+          WorkoutCardActions(
+            canRepeatLast: canRepeatLast, repeatFailure: repeatFailure,
+            onRepeatLast: {}, onNew: {},
+            onStartEmpty: cards.isEmpty ? nil : {})
         }
         .padding(Tokens.Spacing.loose)
       }
@@ -76,6 +70,11 @@
       try await Snapshot.capture(
         "kit-workoutcards-rotation-dark-contrast", size: Self.phone, contrast: .high
       ) { Self.cards(Self.rotation) }
+      // The largest size: the up-next Start must stay whole, and the rows' controls go under them.
+      try await Snapshot.capture(
+        "kit-workoutcards-rotation-dark-ax5", size: CGSize(width: 402, height: 2600),
+        typeSize: .accessibility5
+      ) { Self.cards(Self.rotation) }
     }
 
     /// With nothing saved there are no cards: the empty start, then the ways to make a workout.
@@ -86,6 +85,14 @@
       try await Snapshot.capture("kit-workoutcards-empty-repeat-dark", size: Self.phone) {
         Self.cards([], canRepeatLast: true)
       }
+    }
+
+    /// The empty start as the card at the largest accessibility size the suite renders: the Start
+    /// button must stay whole and unmistakable.
+    @Test func emptyStartAtAccessibilitySize() async throws {
+      try await Snapshot.capture(
+        "kit-workoutcards-empty-dark-ax3", size: Self.tall, typeSize: .accessibility3
+      ) { Self.cards([], canRepeatLast: true) }
     }
 
     @Test func cardsAtAccessibilitySize() async throws {
