@@ -74,6 +74,10 @@
         Self.bar(width: 402, chooser: true, isChoosing: true)
       }
       try await Snapshot.capture(
+        "kit-restbar-chooser-closed-dark-ax3", size: CGSize(width: 402, height: 520),
+        typeSize: .accessibility3
+      ) { Self.bar(width: 402, chooser: true) }
+      try await Snapshot.capture(
         "kit-restbar-chooser-open-dark-ax3", size: CGSize(width: 402, height: 760),
         typeSize: .accessibility3
       ) { Self.bar(width: 402, chooser: true, isChoosing: true) }

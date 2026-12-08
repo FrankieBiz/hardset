@@ -444,16 +444,19 @@
       try Fixtures.logTwoSets(in: coordinator, catalog: environment.catalog)
       try coordinator.finish()
 
-      try await Snapshot.capture("root-start-dark") {
+      // This root starts the same asynchronous preparation as the saved-workout captures below.
+      let settle: Duration = .seconds(4)
+      try await Snapshot.capture("root-start-dark", settle: settle) {
         HardsetRootView(environment: environment, unit: .kilograms)
       }
-      try await Snapshot.capture("root-start-light", style: .light) {
+      try await Snapshot.capture("root-start-light", style: .light, settle: settle) {
         HardsetRootView(environment: environment, unit: .kilograms)
       }
       // The last-workout section leads with its volume at 72 pt; at accessibility3 the unit and the
       // ledger stack, and the screen scrolls, so the window is tall enough to hold all of it.
       try await Snapshot.capture(
-        "root-start-dark-ax3", size: CGSize(width: 402, height: 2600), typeSize: .accessibility3
+        "root-start-dark-ax3", size: CGSize(width: 402, height: 2600), typeSize: .accessibility3,
+        settle: settle
       ) {
         HardsetRootView(environment: environment, unit: .kilograms)
       }
