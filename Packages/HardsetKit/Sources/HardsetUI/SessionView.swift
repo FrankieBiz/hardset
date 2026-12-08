@@ -89,8 +89,9 @@ public struct SessionView: View {
   /// Keep the covered session's bottom reservation unchanged during the AX logger.
   @State private var sessionBottomInsetHeight: CGFloat = 0
   /// Run once the keypad has finished dismissing: another sheet or a dialog, which would otherwise
-  /// be refused or queued while the keypad is still presented. Requests wait their turn in order, and
-  /// are dropped when the lifter puts the keypad on a figure again (`PendingAfterDismiss`).
+  /// be refused or queued while the keypad is still presented. A request waits for the dismissal of the
+  /// keypad it was made on, the latest one wins, and it is dropped when the lifter puts the keypad on a
+  /// figure again (`PendingAfterDismiss`).
   @State private var afterDismiss = PendingAfterDismiss<() -> Void>()
   /// The rest control last pressed, so the rest's end can be spoken by this screen: the rest bar is
   /// removed in the same update that ends the rest, and cannot speak it itself.
@@ -411,38 +412,33 @@ public struct SessionView: View {
           guard keypad == nil, let next = firstUnloggedSlot else { return }
           beginEditing(exerciseID: next.exerciseID, slotID: next.slotID, field: .weight)
         } else if keypad != nil {
-          keypad = nil
+          closeKeypadState()
         }
       }
       // A row the keypad is on can change underneath it: logged from its own check, removed, moved
       // to another machine, or stepped with the −/+ buttons. Logged or gone closes the keypad; a
       // new value reseeds it, so the keypad never shows a number the row does not hold.
-      .onChange(of: targetedSlot) { old, slot in
+      .onChange(of: targetedSlot) { _, slot in
         guard let target = keypad else { return }
         // A saved figure's keystrokes live in the keypad's buffer until they are written, so the
         // row is not reseeded from under them. Only the row going away, or being undone, ends it.
         if target.isCorrection {
-          if slot?.isLogged != true { keypad = nil }
+          if slot?.isLogged != true { closeKeypadState() }
           return
         }
         guard let slot, !slot.isLogged else {
-          keypad = nil
+          closeKeypadState()
           return
         }
-        // At ordinary sizes the digits typed so far are not in the draft yet, so the buffer differs
-        // from it by design. Only a change to the very figure being typed, made by something else
-        // such as the row's own step buttons, replaces them; a change to the other figure leaves
-        // them alone.
-        guard
-          Self.figure(of: old?.draft, field: target.field)
-            != Self.figure(of: slot.draft, field: target.field)
-        else { return }
+        // The digits typed at ordinary sizes are not in the draft until they are written, and the
+        // row beside the pad is shown them (`typedDraftBinding`), so a step on the row steps from
+        // them and arrives here as a draft that differs from the buffer. It is the newer figure.
         if !Self.buffer(keypadBuffer, agreesWith: slot.draft, field: target.field, unit: unit) {
           keypadBuffer = Self.buffer(for: slot.draft, field: target.field, unit: unit)
         }
       }
       // The buffer is in the display unit; a unit change mid-entry would write pounds as kilograms.
-      .onChange(of: unit) { keypad = nil }
+      .onChange(of: unit) { closeKeypadState() }
       // The pad changes between a sheet that writes on leaving a figure and a full-screen logger that
       // writes on every key, so what was typed under the first is written before the second takes it.
       .onChange(of: dynamicTypeSize) {
@@ -726,7 +722,7 @@ public struct SessionView: View {
     let isLast = index == exercises.indices.last
     let editsThisCard = keypad?.exerciseID == id
     return ExerciseSectionView(
-      state: exercise,
+      state: editsThisCard ? typedDraftBinding(exercise) : exercise,
       unit: unit,
       onLogSet: { slot in logFromRow(id, slot) },
       onStartRest: onStartRest.map { start in { duration in start(id, duration) } },
@@ -1512,6 +1508,9 @@ public struct SessionView: View {
       keypadBuffer = Self.buffer(for: current.draft, field: field, unit: unit)
     }
     keypadBuffer.replaceOnFirstEntry = !keypadBuffer.isEmpty
+    // A keypad that was not up is a new presentation, numbered, so a late report from the sheet that
+    // just left cannot run what is asked of this one.
+    if keypad == nil { afterDismiss.presentationBegan() }
     keypad = target
     shownKeypad = target
     // Every retarget starts the guard again: the figure the keypad opened on is not one the lifter
@@ -1564,6 +1563,15 @@ public struct SessionView: View {
     commitKeypadDraft()
     commitCorrection()
     keypadLogGuard.disarm()
+    closeKeypadState()
+  }
+
+  /// Clears the keypad, and marks the dismissal as begun when a keypad was up: the sheet takes a moment
+  /// to leave, and whatever the lifter taps in that moment waits for it (`PendingAfterDismiss`). Every
+  /// way the keypad goes, Done, a swipe, a set logged from the pad or the row, a unit change, comes
+  /// through here, so none of them leaves a request free to run into the sheet as it leaves.
+  private func closeKeypadState() {
+    if keypad != nil { afterDismiss.dismissalBegan() }
     keypad = nil
   }
 
@@ -1618,7 +1626,37 @@ public struct SessionView: View {
   private func keypadLogsWith(_ buffer: NumericEntryBuffer) -> Bool {
     guard let target = keypad, let slot = targetedSlot else { return false }
     if target.isCorrection { return slot.draft.isLoggable }
-    return Self.draft(slot.draft, applying: buffer, field: target.field, unit: unit).isLoggable
+    return KeypadTypedDraft.applying(
+      buffer, to: slot.draft, figure: target.field.keypadFigure, unit: unit
+    ).isLoggable
+  }
+
+  /// The binding the card the keypad is on is given, so the row sees what has been typed. At ordinary
+  /// sizes the digits are written to the draft only when the figure is left, and a row that was shown
+  /// the draft would step a stale figure, replacing the digits, and keep a blank weight's steps dimmed
+  /// however much had been typed. This one reads as the stored state with the typed digits applied to
+  /// the unsaved row being edited (`KeypadTypedDraft`), and writes straight through, so a step on the
+  /// row carries the digits with it. It is read inside the edited card's own body, so a key
+  /// re-evaluates that card and nothing else.
+  private func typedDraftBinding(_ exercise: Binding<ExerciseLogState>) -> Binding<ExerciseLogState> {
+    Binding(
+      get: { stateShowingTypedDigits(exercise.wrappedValue) },
+      set: { exercise.wrappedValue = $0 }
+    )
+  }
+
+  private func stateShowingTypedDigits(_ state: ExerciseLogState) -> ExerciseLogState {
+    guard let target = keypad, !target.isCorrection, target.exerciseID == state.id,
+      let index = state.slots.firstIndex(where: { $0.id == target.slotID }),
+      !state.slots[index].isLogged
+    else { return state }
+    let stored = state.slots[index].draft
+    let shown = KeypadTypedDraft.shown(
+      stored, typing: keypadBuffer, figure: target.field.keypadFigure, unit: unit)
+    guard shown != stored else { return state }
+    var result = state
+    result.slots[index].draft = shown
+    return result
   }
 
   /// Writes only the field being edited. Editing reps must never round-trip an untouched
@@ -1630,18 +1668,16 @@ public struct SessionView: View {
       let slotIndex = exercises[exerciseIndex].slots.firstIndex(where: { $0.id == target.slotID }),
       !exercises[exerciseIndex].slots[slotIndex].isLogged
     else { return }
-    switch target.field {
-    case .weight:
-      exercises[exerciseIndex].slots[slotIndex].draft.weightKg = keypadBuffer.value.map(unit.toKilograms)
-    case .reps:
-      exercises[exerciseIndex].slots[slotIndex].draft.reps = keypadBuffer.value.flatMap { Int(exactly: $0) }
-    }
+    exercises[exerciseIndex].slots[slotIndex].draft = KeypadTypedDraft.applying(
+      keypadBuffer, to: exercises[exerciseIndex].slots[slotIndex].draft,
+      figure: target.field.keypadFigure, unit: unit)
   }
 
   /// Closes the keypad, then runs `action` once it has gone. Runs it at once when no keypad is up.
   ///
-  /// A request made while the keypad is still leaving waits behind the ones before it instead of
-  /// running into a sheet that is still on screen, and several run in the order they were made.
+  /// A request made while the keypad is still leaving, including one made just after Done, waits for
+  /// that sheet instead of running into it. Only the latest request runs: two would set this screen's
+  /// sheet state twice in one pass, and the lifter never saw the first.
   private func closeKeypad(then action: @escaping () -> Void) {
     switch afterDismiss.request(action, keypadIsPresented: keypad != nil) {
     case .runNow:
@@ -1653,22 +1689,24 @@ public struct SessionView: View {
     }
   }
 
+  /// The system reported a keypad sheet has gone. Reports are taken in the order the dismissals began,
+  /// and run only what was asked of that presentation or an older one, so a late report from the
+  /// sheet that was closed cannot run what was asked of the one that replaced it.
   private func keypadDidDismiss() {
-    runPending(afterDismiss.finishDismissal())
+    afterDismiss.finishDismissal()?()
   }
 
   /// The bounded fallback for a dismissal the system never reports, as when the sheet swaps for a
-  /// full-screen cover while the text size changes with the keypad up: what waited runs after
-  /// `PendingAfterDismissTiming.fallbackDelay`, once, and only if the keypad really is gone.
+  /// full-screen cover while the text size changes with the keypad up. It waits for the newest
+  /// dismissal that is owed, then finishes it as a report would, once, unless that keypad is the one
+  /// still up. Without a request waiting it still clears the in-flight mark, so a report that never
+  /// came cannot hold every later request for ever.
   private func flushStalledClose() async {
-    guard afterDismiss.hasPending else { return }
+    guard let presentation = afterDismiss.latestLeaving else { return }
     try? await Task.sleep(for: PendingAfterDismissTiming.fallbackDelay)
     guard !Task.isCancelled else { return }
-    runPending(afterDismiss.flushIfStalled(keypadIsPresented: keypad != nil))
-  }
-
-  private func runPending(_ actions: [() -> Void]) {
-    for action in actions { action() }
+    afterDismiss
+      .flushStalled(through: presentation, keypadIsPresented: keypad != nil)?()
   }
 
   /// "Leg Press · Set 2": which set the keypad is writing to, since the row may be under it.
@@ -1826,46 +1864,12 @@ public struct SessionView: View {
   }
 
   /// Whether the keypad's text already says what the draft holds. The keypad's own writes always
-  /// agree; a disagreement means the draft was changed by something else.
+  /// agree; a disagreement means digits were typed, or the draft was changed by something else.
   static func buffer(
     _ buffer: NumericEntryBuffer, agreesWith draft: SetEntryDraft, field: SetRowField,
     unit: WeightUnit
   ) -> Bool {
-    switch field {
-    case .weight:
-      let typed = buffer.value.map(unit.toKilograms)
-      if let saved = draft.weightKg, let typed {
-        return abs(saved - typed) <= unit.toKilograms(0.005) + 1e-10
-      }
-      return draft.weightKg == typed
-    case .reps:
-      return buffer.value.flatMap { Int(exactly: $0) } == draft.reps
-    }
-  }
-
-  /// The draft with the digits typed into one figure applied: the same mapping `writeKeypadValue`
-  /// writes, for deciding whether Log set can log before anything is written. An empty buffer clears
-  /// the figure rather than becoming zero.
-  static func draft(
-    _ draft: SetEntryDraft, applying buffer: NumericEntryBuffer, field: SetRowField, unit: WeightUnit
-  ) -> SetEntryDraft {
-    var updated = draft
-    switch field {
-    case .weight:
-      updated.weightKg = buffer.value.map(unit.toKilograms)
-    case .reps:
-      updated.reps = buffer.value.flatMap { Int(exactly: $0) }
-    }
-    return updated
-  }
-
-  /// The figure a draft holds for one field, as a number, to tell whether something else changed it.
-  static func figure(of draft: SetEntryDraft?, field: SetRowField) -> Double? {
-    guard let draft else { return nil }
-    switch field {
-    case .weight: return draft.weightKg
-    case .reps: return draft.reps.map(Double.init)
-    }
+    KeypadTypedDraft.agrees(buffer, with: draft, figure: field.keypadFigure, unit: unit)
   }
 
   // MARK: - Shared
@@ -1892,6 +1896,16 @@ public struct SessionView: View {
 
   static func setCount(_ count: Int) -> String {
     count == 1 ? "1 set" : "\(count) sets"
+  }
+}
+
+extension SetRowField {
+  /// The same figure, named for Core, which does not know the row.
+  fileprivate var keypadFigure: KeypadFigure {
+    switch self {
+    case .weight: .weight
+    case .reps: .reps
+    }
   }
 }
 

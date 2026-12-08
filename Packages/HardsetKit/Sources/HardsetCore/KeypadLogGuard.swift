@@ -54,3 +54,70 @@ public struct KeypadLogGuard: Sendable {
     return clock() - armedAt >= window
   }
 }
+
+/// The figure of a set the keypad is typing into.
+public enum KeypadFigure: Hashable, Sendable {
+  case weight
+  case reps
+}
+
+/// Digits typed into the keypad and not yet written to the set's draft, and what the screen does with
+/// them.
+///
+/// At ordinary sizes the digits stay in the keypad's own state until the lifter leaves the figure, so
+/// a key does not rebuild the screen. The row beside the pad still has to be shown what was typed:
+/// its minus and plus step the draft they are given, so a stale draft made a step replace the digits,
+/// and a blank weight stayed dimmed however much had been typed. `shown` is the draft with the digits
+/// applied, for the one row the keypad is on.
+public enum KeypadTypedDraft {
+  /// The draft with the digits typed into `figure` applied. An empty buffer clears the figure; there is
+  /// no zero in between, so a row nobody typed into cannot become loggable.
+  public static func applying(
+    _ buffer: NumericEntryBuffer, to draft: SetEntryDraft, figure: KeypadFigure, unit: WeightUnit
+  ) -> SetEntryDraft {
+    var updated = draft
+    switch figure {
+    case .weight:
+      updated.weightKg = buffer.value.map(unit.toKilograms)
+    case .reps:
+      updated.reps = buffer.value.flatMap { Int(exactly: $0) }
+    }
+    return updated
+  }
+
+  /// Whether the buffer already says what the draft holds. A prefill nobody touched always agrees; a
+  /// disagreement means digits were typed, or the draft was changed by something else. The weight is
+  /// compared to the hundredth of the unit the lifter reads, which is all the buffer can hold.
+  public static func agrees(
+    _ buffer: NumericEntryBuffer, with draft: SetEntryDraft, figure: KeypadFigure, unit: WeightUnit
+  ) -> Bool {
+    switch figure {
+    case .weight:
+      let typed = buffer.value.map(unit.toKilograms)
+      if let saved = draft.weightKg, let typed {
+        return abs(saved - typed) <= unit.toKilograms(0.005) + 1e-10
+      }
+      return draft.weightKg == typed
+    case .reps:
+      return buffer.value.flatMap { Int(exactly: $0) } == draft.reps
+    }
+  }
+
+  /// What a row beside the keypad is shown: the draft itself when the buffer agrees with it, so an
+  /// untouched canonical load is never replaced by its rounded pounds reading, and the draft with the
+  /// typed digits applied when it does not.
+  public static func shown(
+    _ draft: SetEntryDraft, typing buffer: NumericEntryBuffer, figure: KeypadFigure, unit: WeightUnit
+  ) -> SetEntryDraft {
+    agrees(buffer, with: draft, figure: figure, unit: unit)
+      ? draft : applying(buffer, to: draft, figure: figure, unit: unit)
+  }
+
+  /// The figure a draft holds, as a number, for telling whether something changed it.
+  public static func figure(of draft: SetEntryDraft, figure: KeypadFigure) -> Double? {
+    switch figure {
+    case .weight: draft.weightKg
+    case .reps: draft.reps.map(Double.init)
+    }
+  }
+}
