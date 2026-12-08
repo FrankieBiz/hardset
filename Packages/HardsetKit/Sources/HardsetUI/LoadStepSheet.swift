@@ -38,8 +38,14 @@ public struct LoadStepSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
           Text(machineName).font(Tokens.Text.title).foregroundStyle(Tokens.Color.chalk)
-          Text("Enter the smallest load change this machine actually permits in \(unit.abbreviation). Leave it empty if unknown. This controls inline adjustments and future record comparisons; saved loads stay unchanged.")
+          // What to type first, then what it changes, in two short lines rather than one block, so
+          // the pad and its Save sit higher on the sheet.
+          Text("The smallest load change this machine permits, in \(unit.abbreviation). Leave it empty if unknown.")
             .font(Tokens.Text.provenance).foregroundStyle(Tokens.Color.chalkDim)
+            .fixedSize(horizontal: false, vertical: true)
+          Text("It sets the inline adjustments and future record comparisons. Saved loads stay unchanged.")
+            .font(Tokens.Text.caption).foregroundStyle(Tokens.Color.chalkDim)
+            .fixedSize(horizontal: false, vertical: true)
           if failed {
             Text("The load step could not be saved. Try again. No draft or saved load was changed.")
               .font(Tokens.Text.provenance).foregroundStyle(Tokens.Color.plateRed)
@@ -56,7 +62,12 @@ public struct LoadStepSheet: View {
       .background(Tokens.Color.canvas)
       .tint(Tokens.Color.plateBlue)
       .hardsetNavigationTitle("Machine load step")
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) } }
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
+        }
+      }
     }
     // A step typed but not yet saved survives a brushed swipe; Cancel is the explicit way out.
     .interactiveDismissDisabled(buffer.text != seedText)

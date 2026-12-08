@@ -109,6 +109,14 @@ public enum Tokens {
     public static let chalkDim = swatch(
       light: 0x4B4D58, dark: 0xB6B8C3, highLight: 0x3B3D47, highDark: 0xDADCE4
     )
+    /// The label of a control that cannot be used yet: a disabled button's words, on the neutral
+    /// face it falls back to.
+    ///
+    /// The same values as `chalkDim`, so it is gated by `Tools/check_contrast.py` at 7:1 on every
+    /// surface a control sits on, `controlFillOnCanvas` included. A disabled control is told apart
+    /// from an enabled one by losing its hue and fill and stepping down from `chalk`, never by
+    /// fading: the 40% fade it replaced left a disabled primary's label at about 2:1.
+    public static var disabledForeground: SwiftUI.Color { chalkDim }
 
     // MARK: Plate colours: evidence, never decoration
 
@@ -579,7 +587,30 @@ struct HardsetFloatingModifier: ViewModifier {
   }
 }
 
+/// The colour of a sheet toolbar's Cancel or Done, set on the button itself.
+///
+/// Set here rather than inherited, because a toolbar item reads its tint from where `.toolbar` is
+/// attached, outside any tint the sheet's content sets, and with nothing set the label resolved to
+/// near-black on the dark canvas wherever the presentation's own tint did not reach it. `chalk` and
+/// not `plateBlue`: the toolbar is chrome, and the one blue action on a sheet belongs to its content,
+/// such as a name sheet's Add or the load-step pad's Save. It is the system's own monochrome toolbar
+/// treatment, in the palette's text colour, at 7:1 or more on every canvas.
+public struct HardsetToolbarActionModifier: ViewModifier {
+  public init() {}
+
+  public func body(content: Content) -> some View {
+    content
+      .foregroundStyle(Tokens.Color.chalk)
+      .tint(Tokens.Color.chalk)
+  }
+}
+
 public extension View {
+  /// Colours a sheet toolbar's Cancel or Done. See `HardsetToolbarActionModifier`.
+  func hardsetToolbarAction() -> some View {
+    modifier(HardsetToolbarActionModifier())
+  }
+
   func hardsetCard(selected: Bool = false, cornerRadius: CGFloat = Tokens.Radius.card) -> some View {
     modifier(HardsetCardModifier(isSelected: selected, cornerRadius: cornerRadius))
   }
@@ -670,7 +701,7 @@ private struct HardsetButtonBody: View {
 }
 
 /// A button's face in a given state: the label set in the role's type and colour, laid out to the
-/// size's tap target, on the role's surface, with the disabled and pressed opacity rules.
+/// size's tap target, on the role's surface, with the disabled face and the pressed opacity rule.
 ///
 /// `HardsetButtonStyle` draws its live buttons with it, and the token catalogue draws its pressed
 /// samples with it, because a `ButtonStyle` cannot be forced pressed in a render. Sharing the face
@@ -728,10 +759,11 @@ struct HardsetButtonFace<Label: View>: View {
     .opacity(opacity)
   }
 
-  /// Disabled dims every role to 40%. A pressed quiet or destructive button, which has no pressed
-  /// fill to swap, dims to 60%.
+  /// A pressed quiet or destructive button, which has no pressed fill to swap, dims to 60%. A
+  /// disabled button is not faded: it changes face instead (see `surface(_:shape:)`), so its label
+  /// stays legible.
   private var opacity: Double {
-    guard isEnabled else { return 0.4 }
+    guard isEnabled else { return 1 }
     return (role == .quiet || role == .destructive) && isPressed ? 0.6 : 1
   }
 
@@ -742,10 +774,18 @@ struct HardsetButtonFace<Label: View>: View {
   /// press, so each branch is one view whose pressed state only changes its arguments, and the
   /// label keeps its identity. A modifier that returns `some View` cannot be applied
   /// conditionally inline, so the choice is made here.
+  ///
+  /// Disabled, every role but `quiet` takes the neutral control face, the one a secondary button
+  /// wears, and every label takes `disabledForeground`: no blue, no red surface and no `chalk`, so
+  /// the state is plain at a glance, and the words still clear 7:1. A disabled `quiet` button keeps
+  /// no face, as it never had one. Under Increase Contrast or Button Shapes the neutral face wears
+  /// its `controlEdge` outline like any other.
   @ViewBuilder
   private func surface<Content: View>(_ content: Content, shape: RoundedRectangle) -> some View {
     let request = ControlEdgeRequest(contrast: contrast, showsButtonShapes: showsButtonShapes)
     switch role {
+    case .primary where !isEnabled, .secondary where !isEnabled, .destructive where !isEnabled:
+      content.modifier(ControlFaceModifier(shape: shape, isPressed: false, outline: .onRequest))
     case .primary:
       content.background(
         isPressed ? Tokens.Color.plateBlueFillPressed : Tokens.Color.plateBlueFill,
@@ -772,7 +812,8 @@ struct HardsetButtonFace<Label: View>: View {
   }
 
   private var foreground: Color {
-    switch role {
+    guard isEnabled else { return Tokens.Color.disabledForeground }
+    return switch role {
     case .primary: Tokens.Color.onPlateBlue
     case .secondary: Tokens.Color.chalk
     case .quiet: Tokens.Color.plateBlue

@@ -94,8 +94,20 @@ public struct PitchSetRowDemo: View {
     _firstLogged = State(initialValue: isFirstLogged)
   }
 
+  /// What the demo asks of the lifter, in words above the row, so the filled check reads as
+  /// something to tap and not as a set already done. It turns into what happened once they have.
+  private var cue: (text: String, systemImage: String) {
+    if secondLogged { return ("Both sets logged.", "checkmark.circle") }
+    if firstLogged { return ("Logged. The next set is filled in the same way.", "hand.tap") }
+    return ("Try it: tap the check at the end of the row.", "hand.tap")
+  }
+
   public var body: some View {
     VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+      Label(cue.text, systemImage: cue.systemImage)
+        .hardsetText(.provenance)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
       Text("Chest press")
         .hardsetText(.headline)
         .foregroundStyle(Tokens.Color.chalk)
@@ -201,16 +213,30 @@ public struct PitchEstimateDemo: View {
             .foregroundStyle(Tokens.Color.chalkDim)
         }
       } else {
-        UnevaluatedReadout(explanation: claim.source.validRange ?? claim.source.title)
+        // No figure, and in its place the rule that withholds it, from the engine's own constant.
+        // Not `UnevaluatedReadout`: its "Not evaluated" heading and its range sentence repeated the
+        // badge under it and the source line under the segments, so the page said each twice.
+        Text(HonestyCopy.repsCeilingLine())
+          .hardsetText(.title)
+          .monospacedDigit()
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
       }
       CertaintyBadge(
         level: CertaintyLevel(claim.certainty), methodology: claim.source.methodology,
         citation: claim.source.citation)
-      HardsetSegmentedControl(
-        selection: $reps,
-        segments: Self.repOptions.map { HardsetSegment(Self.repsLabel($0), value: $0) },
-        // Four equal columns at an accessibility size left "rep" and an orphaned "s".
-        accessibilityColumns: 2)
+      // A word above the segments says they are there to be tried; a segmented control alone read
+      // as a setting the page had already made.
+      VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+        Text("Try another rep count")
+          .hardsetText(.sectionHeader)
+          .foregroundStyle(Tokens.Color.chalk)
+        HardsetSegmentedControl(
+          selection: $reps,
+          segments: Self.repOptions.map { HardsetSegment(Self.repsLabel($0), value: $0) },
+          // Four equal columns at an accessibility size left "rep" and an orphaned "s".
+          accessibilityColumns: 2)
+      }
       Text("\(claim.source.title). \(claim.source.validRange ?? "")")
         .hardsetText(.caption)
         .foregroundStyle(Tokens.Color.chalkDim)
@@ -236,9 +262,15 @@ public struct PitchRestPage: View {
     PitchPage(
       title: "Rest that keeps time.",
       copy:
-        "Choose a rest length for a movement and it runs as an alarm, so it finishes on time even if the phone is in your pocket. You choose it once for each movement; after that, logging a working set starts it."
+        "Choose a rest once for each movement. Logging a working set starts it, and it runs as an alarm, so it ends on time with the phone in your pocket."
     ) {
-      PitchRestDemo(timer: timer)
+      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
+        Label("Try it: add 15 seconds, pause or skip.", systemImage: "hand.tap")
+          .hardsetText(.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+        PitchRestDemo(timer: timer)
+      }
     }
   }
 }

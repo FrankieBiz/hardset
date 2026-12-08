@@ -92,6 +92,7 @@ public struct NameEntrySheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
         }
       }
       .onAppear { isFocused = true }

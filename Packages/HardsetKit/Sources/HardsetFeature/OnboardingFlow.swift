@@ -118,8 +118,14 @@ public struct OnboardingFlow: View {
   }
 }
 
-/// The first page: the wordmark, one line, and the bar the lifter loads. The line changes once they
-/// have loaded a plate themselves.
+/// The first page: the wordmark, the one-line promise, and the bar the lifter loads, with a quiet
+/// invitation under the promise that changes once they have loaded a plate themselves.
+///
+/// The promise is `title` in `chalk`, a step under the `display` wordmark, so the page reads as a
+/// name and then what it is for; it used to be `label` in `chalkDim`, the same weight as the line
+/// that tells the lifter what to do, and the two competed. The invitation is `provenance` in
+/// `chalkDim`, the words the bar's VoiceOver hint already says, so a sighted lifter learns the
+/// plates are there to be tapped too.
 @MainActor
 private struct WelcomePage: View {
   let unit: WeightUnit
@@ -150,10 +156,16 @@ private struct WelcomePage: View {
           .hardsetText(.display)
           .foregroundStyle(Tokens.Color.chalk)
           .accessibilityAddTraits(.isHeader)
-        Text(hasLoaded ? "That’s a set logged in one tap." : "A calibrated log for the lifts you actually do.")
-          .hardsetText(.label)
+        Text("A calibrated log for the lifts you actually do.")
+          .hardsetText(.title)
+          .foregroundStyle(Tokens.Color.chalk)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(hasLoaded ? "That’s a set logged in one tap." : "Tap a plate to load the bar.")
+          .hardsetText(.provenance)
           .foregroundStyle(Tokens.Color.chalkDim)
           .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
           .contentTransition(.opacity)
           .animation(Tokens.Motion.adaptive(Tokens.Motion.reveal, reduceMotion: reduceMotion), value: hasLoaded)
       }

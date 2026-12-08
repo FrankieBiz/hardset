@@ -36,8 +36,18 @@ struct LicencesScreen: View {
             .fixedSize(horizontal: false, vertical: true)
           }
 
-          VStack(spacing: Tokens.Spacing.snug) {
-            ForEach(entries) { entry in
+          // One list, rows separated by a `hairline` and nothing else: a column of outlined
+          // boxes, one per package, drew a control border per row and read as busy. Each row is a 56 pt control that
+          // says it opens by its chevron, outlined only where Increase Contrast or Button Shapes
+          // asks, as every inline control is.
+          VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+              if index > 0 {
+                Rectangle()
+                  .fill(Tokens.Color.hairline)
+                  .frame(height: Tokens.Stroke.hairline)
+                  .accessibilityHidden(true)
+              }
               NavigationLink {
                 LicenceDetailScreen(entry: entry)
               } label: {
@@ -58,8 +68,11 @@ struct LicencesScreen: View {
                     .foregroundStyle(Tokens.Color.chalkDim)
                     .accessibilityHidden(true)
                 }
+                .padding(.vertical, Tokens.Spacing.snug)
               }
-              .buttonStyle(DisclosureRowButtonStyle())
+              .buttonStyle(
+                InlineControlStyle(
+                  minHeight: Tokens.loggerTapTarget, fullWidth: true, outlinesRegion: true))
               .accessibilityHint("Opens the licence text")
             }
           }
@@ -75,6 +88,7 @@ struct LicencesScreen: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+            .hardsetToolbarAction()
         }
       }
     }
@@ -119,8 +133,10 @@ struct LicenceDetailScreen: View {
             .font(Tokens.Text.sectionHeader)
             .foregroundStyle(Tokens.Color.chalk)
             .accessibilityAddTraits(.isHeader)
+          // `provenance`, not `caption`: the full legal text is read, not glanced at, and at
+          // footnote size it was the densest block in the app. Every word is still here, verbatim.
           Text(verbatim: entry.text)
-            .font(Tokens.Text.caption)
+            .font(Tokens.Text.provenance)
             .foregroundStyle(Tokens.Color.chalk)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)

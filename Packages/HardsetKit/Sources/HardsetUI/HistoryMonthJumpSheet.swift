@@ -97,6 +97,7 @@ public struct HistoryMonthJumpSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", action: onCancel)
+            .hardsetToolbarAction()
         }
       }
     }

@@ -4,6 +4,10 @@ import HardsetUI
 import SQLiteData
 import SwiftUI
 
+#if os(iOS)
+  import UIKit
+#endif
+
 /// Everything the app needs, constructed once.
 ///
 /// Assembled here rather than in the app target because the app target cannot be compiled from a
@@ -182,6 +186,7 @@ public struct HardsetRootView: View {
     hooks: RestTimerHooks = .inert,
     restAfterSet: Duration? = nil
   ) {
+    RootTabBarTint.apply()
     self.environment = environment
     self.unitOverride = unit
     self.hooks = hooks
@@ -260,6 +265,8 @@ public struct HardsetRootView: View {
       }
   }
 
+  /// The selected tab is `plateBlue`, set by the root's `.tint`; the other three are `chalkDim`,
+  /// which SwiftUI has no modifier for, so `RootTabBarTint` names both colours on the bar itself.
   private var tabs: some View {
     TabView(selection: $selectedTab) {
       Tab("Train", systemImage: "figure.strengthtraining.traditional", value: RootTab.train) {
@@ -1269,4 +1276,29 @@ public struct HardsetRootView: View {
 /// The root's tabs, as the tab view's selection.
 private nonisolated enum RootTab: Hashable, Sendable {
   case train, progress, volume, history
+}
+
+/// The tab bar's item colours, named on UIKit's appearance proxy because SwiftUI tints only the
+/// selected tab and has nothing for the others.
+///
+/// Selected is `plateBlue` and unselected `chalkDim`, in both appearances and under Increase
+/// Contrast, from the tokens' own dynamic colours, so each resolves against the bar's traits. Left
+/// to the system, the items took the bar's adaptive glass foreground: a render of the light Train
+/// tab drew all four items white on the near-white canvas, and the selected one was not blue in
+/// either appearance. Naming both colours makes the bar read the same wherever it is drawn. The
+/// proxy styles only bars created after it is set, so the root applies it once, from its
+/// initialiser, before the first tab bar exists.
+@MainActor
+private enum RootTabBarTint {
+  private static var isApplied = false
+
+  static func apply() {
+    guard !isApplied else { return }
+    isApplied = true
+    #if os(iOS)
+      let bar = UITabBar.appearance()
+      bar.tintColor = UIColor(Tokens.Color.plateBlue)
+      bar.unselectedItemTintColor = UIColor(Tokens.Color.chalkDim)
+    #endif
+  }
 }
