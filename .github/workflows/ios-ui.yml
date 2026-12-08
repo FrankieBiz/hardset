@@ -3,7 +3,7 @@
 # Hardset is developed on Linux, which can parse Swift and run the Core and Store suites but cannot
 # compile SwiftUI, Charts, WidgetKit or AlarmKit. This job builds the package for the macOS host,
 # builds the app and widget for the iOS Simulator, and runs HardsetUISnapshotTests, which writes a
-# PNG of every screen. The images and full logs are uploaded as the `hardset-ios-ui` artifact.
+# PNG of every screen. The images and diagnostic logs are uploaded as the `hardset-ios-ui` artifact.
 
 name: iOS build and screens
 
@@ -127,6 +127,77 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p app-screens
+          cap_ui_log() {
+            python3 -c '
+          import collections
+          import re
+          import sys
+
+          stream = sys.argv[1]
+          recent_limit = 2 * 1024**2
+          diagnostic_limit = 8 * 1024**2
+          chunk_limit = 256 * 1024
+          # Compact unified logs mark error and fault as E and F. Stderr and default-level
+          # messages can report failures using plain text, including Swift runtime traps.
+          diagnostic = re.compile(
+              rb"^\d{4}-\d\d-\d\d \S+ [EF]\s|^objc\[|"
+              rb"\b(?:errors?|fatal(?:error)?|faults?|fail(?:ed|ure)|crash(?:ed)?|exception|"
+              rb"abort(?:ed)?|backtrace|assertion|precondition|could not|unable to)\b",
+              re.IGNORECASE,
+          )
+          benign = re.compile(rb"\(no error\)|\berror:\s*(?:\(null\)|nil\b)", re.IGNORECASE)
+          header = []
+          recent = collections.deque()
+          earlier_diagnostics = collections.deque()
+          recent_bytes = diagnostic_bytes = omitted = omitted_diagnostics = 0
+          continues_diagnostic = False
+
+          source = sys.stdin.buffer
+          for line in iter(lambda: source.readline(chunk_limit), b""):
+              if len(line) == chunk_limit and not line.endswith(b"\n"):
+                  line += b"\n"
+              if stream == "unified" and not recent and len(header) < 3 and line.startswith(
+                  (b"Filtering the log data using ", b"Timestamp ", b"getpwuid_r ")
+              ):
+                  header.append(line)
+                  continue
+              recent.append(line)
+              recent_bytes += len(line)
+              while recent_bytes > recent_limit:
+                  oldest = recent.popleft()
+                  recent_bytes -= len(oldest)
+                  continues_diagnostic = (
+                      bool(diagnostic.search(benign.sub(b"", oldest)))
+                      or (continues_diagnostic and oldest.startswith((b" ", b"\t")))
+                  )
+                  if continues_diagnostic:
+                      earlier_diagnostics.append(oldest)
+                      diagnostic_bytes += len(oldest)
+                  else:
+                      omitted += 1
+              while diagnostic_bytes > diagnostic_limit:
+                  diagnostic_bytes -= len(earlier_diagnostics.popleft())
+                  omitted_diagnostics += 1
+
+          output = sys.stdout.buffer
+          output.writelines(header)
+          if omitted or omitted_diagnostics:
+              output.write(
+                  f"[CI log cap: omitted {omitted} older lines and "
+                  f"{omitted_diagnostics} older diagnostic lines. "
+                  "Retained earlier diagnostics and the latest 2 MiB follow.]\n".encode()
+              )
+          if omitted_diagnostics:
+              print(
+                  f"::warning::{stream} log exceeded its diagnostic budget "
+                  f"({omitted_diagnostics} older diagnostic lines omitted)",
+                  file=sys.stderr,
+              )
+          output.writelines(earlier_diagnostics)
+          output.writelines(recent)
+          ' "$@"
+          }
+
           # One known device, booted here, so its log can be streamed for the whole run: when the
           # app exits under test without a crash report, its own log is the only explanation.
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -141,10 +212,41 @@ jobs:
           echo "Device: $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl spawn "$UDID" log stream --level debug --style compact \
-            --predicate 'process == "Hardset" OR eventMessage CONTAINS[c] "hardset"' \
-            > app-screens/app-log.txt 2>&1 &
+          # XCTest emits its multiline accessibility dumps at default level under the app PID.
+          # Keep its errors, faults and failure messages, other app diagnostics, and system
+          # errors and crash reports mentioning Hardset.
+          LOG_PREDICATE='(process == "Hardset" AND
+              (subsystem != "com.apple.dt.xctest" OR messageType == error OR messageType == fault OR
+               eventMessage CONTAINS[c] "failed" OR eventMessage CONTAINS[c] "fatal" OR
+               eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "crash"))
+              OR (eventMessage CONTAINS[c] "hardset" AND
+                  (messageType == error OR messageType == fault OR process == "ReportCrash"))'
+          LOG_PIPE="$RUNNER_TEMP/hardset-ui-log"
+          mkfifo "$LOG_PIPE"
+          cap_ui_log unified < "$LOG_PIPE" > app-screens/app-log.txt &
+          LOG_WRITER_PID=$!
+          xcrun simctl spawn "$UDID" log stream --level default --style compact \
+            --predicate "$LOG_PREDICATE" \
+            > "$LOG_PIPE" 2>&1 &
           LOG_PID=$!
+          BUNDLE_ID=
+          collect_app_diagnostics() {
+            kill "$LOG_PID" 2>/dev/null || true
+            wait "$LOG_PID" 2>/dev/null || true
+            wait "$LOG_WRITER_PID" || echo "::warning::Could not finish collecting app-log.txt"
+            rm -f "$LOG_PIPE"
+            if [ -n "$BUNDLE_ID" ]; then
+              DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)
+              if [ -n "$DATA" ] && [ -f "$DATA/tmp/stderr.log" ]; then
+                # Read the app's raw stderr directly. The artifact is bounded from its first write.
+                cap_ui_log stderr < "$DATA/tmp/stderr.log" > app-screens/app-stderr.txt \
+                  || echo "::warning::Could not finish collecting app-stderr.txt"
+              fi
+            fi
+            cp -R "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs/CrashReporter" app-screens/simulator-crashes 2>/dev/null || true
+            ls -la app-screens
+          }
+          trap 'collect_app_diagnostics || true' EXIT
           COMMON="-project Hardset.xcodeproj -scheme Hardset -destination id=$UDID -derivedDataPath dd \
             -skipMacroValidation -skipPackagePluginValidation \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="
@@ -219,11 +321,6 @@ jobs:
               -resultBundlePath "app-screens-reverse/$TEST.xcresult" || true
             grep -qE "TEST (EXECUTE )?SUCCEEDED" "app-screens-reverse/$TEST.log" || { echo "Reverse order: $TEST failed"; REVERSE_FAILED=1; }
           done
-          kill "$LOG_PID" || true
-          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)
-          [ -n "$DATA" ] && cp "$DATA/tmp/stderr.log" app-screens/app-stderr.txt 2>/dev/null || true
-          cp -R "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs/CrashReporter" app-screens/simulator-crashes 2>/dev/null || true
-          ls -la app-screens
           # Each pass is judged on its own. These were one `a && b` line before the reverse-order
           # result was added after them, and under `bash -e` a failed first grep of an `&&` list does
           # not stop the step, so a dark pass that never succeeded (a launch denied on every attempt
