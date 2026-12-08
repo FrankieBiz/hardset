@@ -126,8 +126,13 @@ public struct ExercisePickerView: View {
 
   // MARK: - Anatomical filter rail
 
+  /// The region chips, in one line that scrolls sideways. Twelve regions do not fit a phone's
+  /// width, and the last visible chip used to end at the screen's edge as if the rail ended there.
+  /// Two quiet signals now say it goes on: the rail's trailing edge fades the chips under it, and
+  /// the system's scroll indicator flashes once as the picker opens. The fade is a static mask with
+  /// no motion, and the content's trailing padding lets the last chip scroll clear of it.
   private var filterRail: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    ScrollView(.horizontal) {
       HStack(spacing: Tokens.Spacing.snug) {
         HardsetChip("All", isSelected: selectedCategory == nil) {
           selectedCategory = nil
@@ -147,7 +152,20 @@ public struct ExercisePickerView: View {
           }
         }
       }
-      .padding(.horizontal, Tokens.Spacing.loose)
+      .padding(.leading, Tokens.Spacing.loose)
+      .padding(.trailing, Tokens.Spacing.loose + Tokens.Spacing.section)
+      // Room for the flashed indicator under the chips, so it never sits on a label.
+      .padding(.bottom, Tokens.Spacing.tight)
+    }
+    .scrollIndicatorsFlash(onAppear: true)
+    .mask {
+      HStack(spacing: 0) {
+        Rectangle()
+        LinearGradient(
+          colors: [.black, .black.opacity(0)], startPoint: .leading, endPoint: .trailing
+        )
+        .frame(width: Tokens.Spacing.section)
+      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Filter by body region")
@@ -221,34 +239,21 @@ public struct ExercisePickerView: View {
     Button {
       onSelect(entry)
     } label: {
-      HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
-          Text(entry.name)
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-
-          if let alsoTrains = supportingText(for: entry) {
-            Text(alsoTrains)
-              .font(Tokens.Text.provenance)
-              .foregroundStyle(Tokens.Color.chalkDim)
-          }
-
-          // At accessibility text sizes the tags move under the name instead of squeezing it
-          // into a column one word wide.
-          if stacksTags, hasTags(entry) {
-            HStack(spacing: Tokens.Spacing.tight) {
-              tags(for: entry)
+      Group {
+        if stacksTags || !hasTags(entry) {
+          rowText(entry, tagsBelow: stacksTags)
+        } else {
+          // The equipment sits beside the name while both fit on their lines, and moves under the
+          // name when they do not, so a long name such as "Decline Dumbbell Bench Press" keeps
+          // the row's width instead of wrapping beside a pill.
+          ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
+              rowText(entry, tagsBelow: false)
+              VStack(alignment: .trailing, spacing: Tokens.Spacing.tight) {
+                tags(for: entry)
+              }
             }
-            .padding(.top, Tokens.Spacing.tight)
-          }
-        }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        if !stacksTags, hasTags(entry) {
-          VStack(alignment: .trailing, spacing: Tokens.Spacing.tight) {
-            tags(for: entry)
+            rowText(entry, tagsBelow: true)
           }
         }
       }
@@ -262,6 +267,33 @@ public struct ExercisePickerView: View {
     .accessibilityElement(children: .combine)
     .accessibilityLabel(rowSpokenLabel(for: entry))
     .accessibilityHint("Adds it to this workout")
+  }
+
+  /// The name, what else it trains and, when `tagsBelow`, the tags on a line under them.
+  private func rowText(_ entry: CatalogEntry, tagsBelow: Bool) -> some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+      Text(entry.name)
+        .font(Tokens.Text.headline)
+        .foregroundStyle(Tokens.Color.chalk)
+
+      if let alsoTrains = supportingText(for: entry) {
+        Text(alsoTrains)
+          .font(Tokens.Text.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+      }
+
+      // At accessibility text sizes, and wherever a name and its tags cannot share a line, the
+      // tags move under the name instead of squeezing it into a column one word wide.
+      if tagsBelow, hasTags(entry) {
+        HStack(spacing: Tokens.Spacing.tight) {
+          tags(for: entry)
+        }
+        .padding(.top, Tokens.Spacing.tight)
+      }
+    }
+    .multilineTextAlignment(.leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   @ViewBuilder

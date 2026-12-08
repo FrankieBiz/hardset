@@ -453,35 +453,68 @@ public struct ExerciseSectionView: View {
     .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .leading))
   }
 
-  private var machineChipContent: some View {
-    HStack(spacing: Tokens.Spacing.snug) {
-      Text(state.machineName ?? "Choose machine")
-        .hardsetText(.provenance, weight: .medium)
-        // One line at ordinary sizes; at accessibility sizes the name wraps rather than
-        // truncating to "Hamm…", because it is how the lifter recognises the machine.
+  /// The machine's name and its step or prerequisite. On one line at ordinary sizes; at
+  /// accessibility sizes the name takes the full width with its chevron and the step is its own line
+  /// under it, because sharing a line the two wrapped into adjacent columns that read across each
+  /// other ("Hammer 10 kg / Strength steps").
+  @ViewBuilder private var machineChipContent: some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+          machineNameText
+          machineChevron
+        }
+        machineDetailText
+      }
+      .foregroundStyle(machineLineColor)
+    } else {
+      HStack(spacing: Tokens.Spacing.snug) {
+        machineNameText
+        machineDetailText
+        machineChevron
+      }
+      .foregroundStyle(machineLineColor)
+    }
+  }
+
+  private var machineLineColor: Color {
+    state.machineID == nil ? Tokens.Color.chalk : Tokens.Color.chalkDim
+  }
+
+  private var machineNameText: some View {
+    Text(state.machineName ?? "Choose machine")
+      .hardsetText(.provenance, weight: .medium)
+      // One line at ordinary sizes; at accessibility sizes the name wraps rather than
+      // truncating to "Hamm…", because it is how the lifter recognises the machine.
+      .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+      .multilineTextAlignment(.leading)
+  }
+
+  @ViewBuilder private var machineDetailText: some View {
+    if let increment = state.machineIncrementKg {
+      // Shown because it is the constraint on what a suggestion may propose. Written with the
+      // same figure as the step buttons and the fields, so 10 kg reads "22.05 lb steps" here
+      // and "+22.05 lb" on the button below it, not 22 in one place and 22.05 in the other.
+      Text("\(LoadFigure.text(unit.fromKilograms(increment))) \(unit.abbreviation) steps")
+        .hardsetText(.caption)
+        .foregroundStyle(Tokens.Color.chalkDim)
         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         .multilineTextAlignment(.leading)
-      if let increment = state.machineIncrementKg {
-        // Shown because it is the constraint on what a suggestion may propose. Written with the
-        // same figure as the step buttons and the fields, so 10 kg reads "22.05 lb steps" here
-        // and "+22.05 lb" on the button below it, not 22 in one place and 22.05 in the other.
-        Text("\(LoadFigure.text(unit.fromKilograms(increment))) \(unit.abbreviation) steps")
-          .hardsetText(.caption)
-          .foregroundStyle(Tokens.Color.chalkDim)
-          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-      } else if machineNeedsGym, state.machineName == nil {
-        // Why tapping goes to a gym and not a list of machines: machines belong to a gym.
-        Text("Set a gym first")
-          .hardsetText(.caption)
-          .foregroundStyle(Tokens.Color.chalkDim)
-          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-      }
-      Image(systemName: "chevron.down")
-        .hardsetText(.caption, weight: .semibold)
+    } else if machineNeedsGym, state.machineName == nil {
+      // Why tapping goes to a gym and not a list of machines: machines belong to a gym.
+      Text("Set a gym first")
+        .hardsetText(.caption)
         .foregroundStyle(Tokens.Color.chalkDim)
-        .accessibilityHidden(true)
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        .multilineTextAlignment(.leading)
     }
-    .foregroundStyle(state.machineID == nil ? Tokens.Color.chalk : Tokens.Color.chalkDim)
+  }
+
+  private var machineChevron: some View {
+    Image(systemName: "chevron.down")
+      .hardsetText(.caption, weight: .semibold)
+      .foregroundStyle(Tokens.Color.chalkDim)
+      .accessibilityHidden(true)
   }
 
   private var machineChipLabel: String {
@@ -622,6 +655,8 @@ struct ExerciseSetRow: View {
   var isSeparated = false
   var editingField: SetRowField? = nil
   var editingText: String? = nil
+  /// Off in the full-screen logger, whose pad offers the same machine steps.
+  var showsStepButtons = true
   let onLog: () -> Void
   var onBeginEditing: ((SetRowField) -> Void)? = nil
   var onUndo: (() -> Void)? = nil
@@ -638,6 +673,7 @@ struct ExerciseSetRow: View {
       accentOverride: accentOverride, allowsCorrection: allowsCorrection,
       isSeparated: isSeparated, showsInlineLabels: false, unit: unit,
       machineIncrementKg: exercise.machineIncrementKg,
+      showsStepButtons: showsStepButtons,
       previous: exercise.previousSet(forSlotID: slot.id), priorNote: nil,
       comparison: exercise.comparison(forSlotID: slot.id),
       editingField: editingField, editingText: editingText,

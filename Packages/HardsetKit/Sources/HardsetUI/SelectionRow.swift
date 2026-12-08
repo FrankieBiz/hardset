@@ -79,44 +79,66 @@ struct SelectionRowLabel: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
-      if let leadingIcon {
-        SelectionIconSquare(systemImage: leadingIcon, isSelected: isSelected)
-      }
-
-      VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
-        Text(title)
-          .font(Tokens.Text.headline)
-          .foregroundStyle(Tokens.Color.chalk)
-
-        if let subtitle {
-          Text(subtitle)
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
+    Group {
+      if stacksTag {
+        // At accessibility sizes the icon and the selection mark share a line above the words, and
+        // the title, subtitle and tag take the row's whole width. Beside both marks, a gym name such
+        // as "Iron Temple Strength and Conditioning" broke across five lines, one of them mid-word.
+        VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+          HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
+            if let leadingIcon {
+              SelectionIconSquare(systemImage: leadingIcon, isSelected: isSelected)
+            }
+            Spacer(minLength: 0)
+            SelectionIndicator(isSelected: isSelected)
+          }
+          textBlock
         }
+      } else {
+        HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
+          if let leadingIcon {
+            SelectionIconSquare(systemImage: leadingIcon, isSelected: isSelected)
+          }
 
-        // At accessibility text sizes the tag moves under the title instead of squeezing it
-        // into a column one word wide.
-        if stacksTag, let badge {
-          HardsetTag(badge)
-            .padding(.top, Tokens.Spacing.tight)
+          textBlock
+
+          if let badge {
+            HardsetTag(badge)
+          }
+
+          SelectionIndicator(isSelected: isSelected)
         }
       }
-      .multilineTextAlignment(.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-
-      if !stacksTag, let badge {
-        HardsetTag(badge)
-      }
-
-      SelectionIndicator(isSelected: isSelected)
     }
     .padding(.horizontal, Tokens.Spacing.regular)
     .padding(.vertical, Tokens.Spacing.snug)
     // Inside the label, so the 56 pt frame and the tappable shape are the same rectangle.
     .frame(maxWidth: .infinity, minHeight: Tokens.loggerTapTarget, alignment: .leading)
     .contentShape(Tokens.Shape.control)
+  }
+
+  private var textBlock: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+      Text(title)
+        .font(Tokens.Text.headline)
+        .foregroundStyle(Tokens.Color.chalk)
+
+      if let subtitle {
+        Text(subtitle)
+          .font(Tokens.Text.provenance)
+          .foregroundStyle(Tokens.Color.chalkDim)
+      }
+
+      // At accessibility text sizes the tag moves under the title instead of squeezing it
+      // into a column one word wide.
+      if stacksTag, let badge {
+        HardsetTag(badge)
+          .padding(.top, Tokens.Spacing.tight)
+      }
+    }
+    .multilineTextAlignment(.leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var stacksTag: Bool { dynamicTypeSize.isAccessibilitySize }

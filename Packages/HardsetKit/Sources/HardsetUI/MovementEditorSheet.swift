@@ -277,15 +277,27 @@ public struct MovementEditorSheet: View {
 
   // MARK: - Layout
 
-  /// Chips that wrap into rows at ordinary sizes, and stack one to a line at accessibility sizes,
-  /// where a row of chips would clip the longer names.
+  /// Chips in aligned columns at ordinary sizes. At accessibility sizes they flow, as many to a line
+  /// as their words allow: one to a line put eleven body parts in a column taller than the screen and
+  /// pushed Save far below it, though "Chest", "Back" and "Core" sit two or three abreast at the
+  /// largest sizes. A chip is never narrowed to share a line; one too long for the rest of a line
+  /// starts the next, and every chip keeps its 44 pt target.
+  @ViewBuilder
   private func chipGrid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-    let columns =
-      dynamicTypeSize.isAccessibilitySize
-      ? [GridItem(.flexible(), alignment: .leading)]
-      : [GridItem(.adaptive(minimum: 104), spacing: Tokens.Spacing.snug, alignment: .leading)]
-    return LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Spacing.snug) {
-      content()
+    if dynamicTypeSize.isAccessibilitySize {
+      FlowLayout(spacing: Tokens.Spacing.snug) {
+        content()
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      LazyVGrid(
+        columns: [
+          GridItem(.adaptive(minimum: 104), spacing: Tokens.Spacing.snug, alignment: .leading)
+        ],
+        alignment: .leading, spacing: Tokens.Spacing.snug
+      ) {
+        content()
+      }
     }
   }
 }

@@ -255,7 +255,16 @@ public struct MachinePickerView: View {
     return Button {
       onSelect(hero.id)
     } label: {
-      HStack(alignment: .center, spacing: Tokens.Spacing.regular) {
+      // At accessibility sizes the mark sits above the name, as on every selection row, so the
+      // name has the card's whole width; beside it a long machine name wrapped a word to a line.
+      let layout: AnyLayout =
+        dynamicTypeSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Tokens.Spacing.snug))
+        : AnyLayout(HStackLayout(alignment: .center, spacing: Tokens.Spacing.regular))
+      layout {
+        if dynamicTypeSize.isAccessibilitySize {
+          SelectionIndicator(isSelected: isSelected)
+        }
         VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
           Text(hero.displayName)
             .font(Tokens.Text.title)
@@ -271,7 +280,9 @@ public struct MachinePickerView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        SelectionIndicator(isSelected: isSelected)
+        if !dynamicTypeSize.isAccessibilitySize {
+          SelectionIndicator(isSelected: isSelected)
+        }
       }
       .padding(Tokens.Spacing.loose)
       // Inside the label, so the frame and the tappable shape are the same rectangle.
