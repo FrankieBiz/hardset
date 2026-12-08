@@ -350,7 +350,10 @@ private struct EquipmentRenameSheet: View {
         Text(saveFailure ?? "")
       }
     }
-    .presentationDetents([.medium, .large])
+    // Full height, as `NameEntrySheet` is, and not medium first: the name field takes focus as the
+    // sheet appears, and the keyboard over a half-height sheet left no room for the fields, and
+    // clipped them at accessibility text sizes.
+    .presentationDetents([.large])
     // A brushed swipe must not discard an edit in progress; Cancel is the explicit way out.
     .interactiveDismissDisabled(isEdited)
   }

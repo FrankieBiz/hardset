@@ -67,6 +67,10 @@ public struct LiveSessionScreen: View {
   /// Counts failed commands. The session's error haptic and announcement follow this rather than
   /// the message, because a retry that fails the same way leaves the message unchanged.
   @State private var failedCommands = 0
+  /// Counts failures the picker sheets show after a tap of the lifter's: a movement not added, a
+  /// machine not changed or removed, a gym not set. The sheets announce a failure when its words or
+  /// this count change, so a retry that fails with the same words is spoken again.
+  @State private var sheetFailures = 0
   @State private var pickerQuery = ""
   @State private var pickerEntries: [CatalogEntry] = []
   @State private var pickerRecent: [CatalogEntry] = []
@@ -273,6 +277,7 @@ public struct LiveSessionScreen: View {
         entries: pickerEntries,
         recent: pickerRecent,
         errorMessage: pickerError,
+        errorEvent: sheetFailures,
         onCancel: { presented = nil },
         onCreate: catalog == nil ? nil : { name in newMovement = NewMovementName(name: name) },
         onSelect: { entry in addMovement(entry) }
@@ -295,8 +300,15 @@ public struct LiveSessionScreen: View {
     .hardsetSheet()
     // Searching hits the database, so it happens here rather than inside the picker, which
     // stays free of storage. The query is re-run on change instead of filtering in memory so a
-    // user-created movement shows up without reopening the sheet.
-    .task(id: pickerQuery) { refreshPicker() }
+    // user-created movement shows up without reopening the sheet. A typed query waits for a pause,
+    // and the next letter cancels the wait, so a word is searched once and not once per letter;
+    // an empty one (opening the sheet, clearing the field) is answered at once.
+    .task(id: pickerQuery) {
+      if !pickerQuery.isEmpty {
+        do { try await Task.sleep(for: ExercisePickerView.searchDebounce) } catch { return }
+      }
+      refreshPicker()
+    }
   }
 
   private func machineSheet(forExercise target: UUID) -> some View {
@@ -307,6 +319,7 @@ public struct LiveSessionScreen: View {
         selected: coordinator.exercises.first { $0.id == target }?.machineID,
         unit: unit,
         errorMessage: machineError,
+        errorEvent: sheetFailures,
         onSelect: { machineID in
           // Closed only when the change was saved. On a failure the picker stays, saying why,
           // and the lifter's next tap is the retry.
@@ -439,6 +452,7 @@ public struct LiveSessionScreen: View {
         gyms: gymOptions,
         selected: coordinator.gymID,
         errorMessage: gymError,
+        errorEvent: sheetFailures,
         onSelect: { id in chooseGym(id) },
         onAddGym: { isAddingGym = true }
       )
@@ -532,6 +546,7 @@ public struct LiveSessionScreen: View {
       // The picker stays open with the reason, rather than closing as if the movement had been
       // added and leaving the explanation somewhere behind it.
       pickerError = failureMessage(for: .addMovement)
+      sheetFailures += 1
     }
   }
 
@@ -637,6 +652,7 @@ public struct LiveSessionScreen: View {
       return true
     }
     machineError = failureMessage(for: .changeMachine)
+    sheetFailures += 1
     return false
   }
 
@@ -674,6 +690,7 @@ public struct LiveSessionScreen: View {
       refreshMachines(forExercise: target)
     } catch {
       machineError = "That machine could not be removed. Try again."
+      sheetFailures += 1
     }
   }
 
@@ -699,6 +716,7 @@ public struct LiveSessionScreen: View {
       presented = nil
     } else {
       gymError = failureMessage(for: .setGym)
+      sheetFailures += 1
     }
   }
 

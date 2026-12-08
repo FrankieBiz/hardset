@@ -36,6 +36,7 @@ public struct MachinePickerView: View {
   private let selected: MachineID?
   private let unit: WeightUnit
   private let errorMessage: String?
+  private let errorEvent: Int
   private let isLoading: Bool
   private let onSelect: (MachineID?) -> Void
   private let onEditIncrement: ((MachineID) -> Void)?
@@ -49,7 +50,12 @@ public struct MachinePickerView: View {
 
   /// - Parameters:
   ///   - errorMessage: A failed read or save, in the lifter's words, shown as an error banner.
-  ///     "Not recorded" stays selectable under it, so a failure never blocks logging.
+  ///     "Not recorded" stays selectable under it, so a failure never blocks logging. It is also
+  ///     spoken to VoiceOver as it appears, because the banner lands beside the choices and not
+  ///     where focus is.
+  ///   - errorEvent: Changes on every failure `errorMessage` describes, including a retry that
+  ///     fails with the same words, which the message alone cannot signal. Callers that cannot tell
+  ///     failures apart leave it at zero and are announced when the message changes.
   ///   - isLoading: A read is in flight. With no machines yet, a loading line is drawn in place of
   ///     "No machines to show for this gym.", which would be untrue before the read has finished.
   ///     Machines already on screen stay while a refresh runs.
@@ -63,6 +69,7 @@ public struct MachinePickerView: View {
     selected: MachineID?,
     unit: WeightUnit = .kilograms,
     errorMessage: String? = nil,
+    errorEvent: Int = 0,
     isLoading: Bool = false,
     onSelect: @escaping (MachineID?) -> Void,
     onAddMachine: (() -> Void)? = nil,
@@ -75,6 +82,7 @@ public struct MachinePickerView: View {
     self.selected = selected
     self.unit = unit
     self.errorMessage = errorMessage
+    self.errorEvent = errorEvent
     self.isLoading = isLoading
     self.onSelect = onSelect
     self.onEditIncrement = onEditIncrement
@@ -169,6 +177,13 @@ public struct MachinePickerView: View {
     }
     .background(Tokens.Color.canvas)
     .pickerCancelAction(onCancel)
+    // The banner appears away from where VoiceOver's focus is, and a failed tap is otherwise
+    // silent, so the words are spoken as they arrive. Keyed on the failure as an event as well as
+    // its words, so a retry that fails with the same message is spoken again.
+    .onChange(of: MachinePickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { _, signal in
+      guard let message = signal.message else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
     // Asked once, because nothing in the app brings a removed machine back to the list. An alert, not a
     // confirmation dialog: inside a sheet a dialog is drawn as a popover with no Cancel row.
     .alert(
@@ -559,3 +574,10 @@ public struct MachinePickerView: View {
     .dynamicTypeSize(.accessibility3)
   }
 #endif
+
+/// What the machine picker's error announcement watches: the words, and the count of failures behind
+/// them, so a failure that repeats the previous words is still a change.
+private struct MachinePickerErrorSignal: Equatable {
+  let message: String?
+  let event: Int
+}

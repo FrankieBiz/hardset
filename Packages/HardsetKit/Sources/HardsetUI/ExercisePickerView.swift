@@ -18,13 +18,23 @@ import SwiftUI
 /// the search has no exact match. A failed read or save is stated in an error banner, never shown
 /// as an empty catalogue.
 public struct ExercisePickerView: View {
+  /// How long a typed query waits before the caller searches for it. Both callers use this, so the
+  /// live workout and the workout editor answer typing at the same pace: a word is searched once,
+  /// when the typing pauses, and not once per letter. Clearing the field is not delayed.
+  public static let searchDebounce = Duration.milliseconds(120)
+
   @Binding private var query: String
   private let entries: [CatalogEntry]
   private let recent: [CatalogEntry]
   private let errorMessage: String?
+  private let errorEvent: Int
   private let onCancel: (() -> Void)?
   private let onCreate: ((String) -> Void)?
   private let onSelect: (CatalogEntry) -> Void
+  /// `entries` grouped by primary muscle, each group by name, the groups in anatomical order.
+  /// Worked out once when the caller hands over new results, not each time `body` runs, so a filter
+  /// tap, a focus change or a text-size change only filters these groups.
+  private let groupedSections: [MuscleSection]
 
   @State private var selectedCategory: MuscleFilterCategory?
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,6 +46,11 @@ public struct ExercisePickerView: View {
   ///   - errorMessage: A failed read or save, in the lifter's words. Shown as an error banner
   ///     under the search field at ordinary sizes, and as the first thing in the scrolling
   ///     content at accessibility sizes; while it is set, an empty list is not described as empty.
+  ///     It is also spoken to VoiceOver as it appears.
+  ///   - errorEvent: Changes on every failure `errorMessage` describes, including a retry that
+  ///     fails with the same words. The message alone cannot signal that, because a repeated
+  ///     failure leaves it unchanged and VoiceOver would stay silent the second time. Callers that
+  ///     cannot tell failures apart leave it at zero and are announced when the message changes.
   ///   - onCancel: Closes the picker without choosing. When set, the picker draws "Cancel" in the
   ///     toolbar's cancellation position, so the caller should not draw its own.
   ///   - onCreate: Starts adding a movement with the typed, trimmed name. The caller asks which body
@@ -48,6 +63,7 @@ public struct ExercisePickerView: View {
     entries: [CatalogEntry],
     recent: [CatalogEntry] = [],
     errorMessage: String? = nil,
+    errorEvent: Int = 0,
     onCancel: (() -> Void)? = nil,
     onCreate: ((String) -> Void)? = nil,
     initialCategory: MuscleFilterCategory? = nil,
@@ -57,13 +73,18 @@ public struct ExercisePickerView: View {
     self.entries = entries
     self.recent = recent
     self.errorMessage = errorMessage
+    self.errorEvent = errorEvent
     self.onCancel = onCancel
     self.onCreate = onCreate
     self._selectedCategory = State(initialValue: initialCategory)
     self.onSelect = onSelect
+    self.groupedSections = Self.group(entries)
   }
 
   public var body: some View {
+    // Once per pass: the helpers below take it, so nothing is re-derived for each of them.
+    let rows = displayedRows
+    let shownCount = rows.count
     VStack(spacing: 0) {
       // Search and the region rail stay put while the list scrolls beneath them.
       VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
@@ -86,8 +107,8 @@ public struct ExercisePickerView: View {
       .padding(.top, Tokens.Spacing.snug)
       .background(Tokens.Color.canvas)
 
-      if hasRows {
-        movementList
+      if !rows.isEmpty {
+        movementList(rows)
       } else if isAwaitingFirstRead {
         HardsetLoadingState("Reading your movements…")
       } else if visibleErrorMessage != nil {
@@ -102,21 +123,35 @@ public struct ExercisePickerView: View {
     // it, so the next "Add movement" opened on a stale filter. Cleared on every way out.
     .onDisappear { query = "" }
     // Keyed on what is shown, so a new query or a new filter, or a read that changes the rows,
-    // restarts the wait and only the settled answer is spoken.
-    .task(id: PickerResultsKey(query: trimmedQuery, ids: displayedEntries.map(\.id))) {
-      await announceResults()
+    // restarts the wait and only the settled answer is spoken. A failure is part of the key, so one
+    // arriving during the wait cancels the count instead of letting it be spoken over the failure.
+    .task(
+      id: PickerResultsKey(
+        query: trimmedQuery, ids: rows.ids, hasError: visibleErrorMessage != nil)
+    ) {
+      await announceResults(count: shownCount)
+    }
+    // A failure appears beside the search field, away from where VoiceOver's focus is, so it is
+    // spoken as it arrives. Keyed on the failure as an event as well as its words, so a retry that
+    // fails with the same message is spoken again.
+    .onChange(of: PickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { _, signal in
+      guard let message = signal.message else { return }
+      AccessibilityNotification.Announcement(message).post()
     }
   }
 
   /// Says how many movements the search found. The rows change beneath the field, away from where
   /// VoiceOver's focus is, so nothing else tells a blind lifter the search has answered. Waits for
   /// the rows to settle, so a word typed quickly is announced once, for what it found.
-  private func announceResults() async {
+  ///
+  /// Says nothing while a failure is showing: the rows are then the last ones the caller managed to
+  /// read, left as they were, and "No movements match" would be a statement about a catalogue the
+  /// search could not read. The failure itself is announced by the picker's error announcement.
+  private func announceResults(count: Int) async {
     let name = trimmedQuery
-    guard !name.isEmpty else { return }
+    guard !name.isEmpty, visibleErrorMessage == nil else { return }
     try? await Task.sleep(for: .milliseconds(350))
-    guard !Task.isCancelled else { return }
-    let count = displayedEntries.count
+    guard !Task.isCancelled, visibleErrorMessage == nil else { return }
     let message =
       count == 0
       ? "No movements match “\(name)”."
@@ -155,7 +190,7 @@ public struct ExercisePickerView: View {
 
   // MARK: - Movement list
 
-  private var movementList: some View {
+  private func movementList(_ rows: DisplayedRows) -> some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
         // Above the first section, with the pinned placement's spacing around it.
@@ -165,15 +200,15 @@ public struct ExercisePickerView: View {
             .padding(.vertical, Tokens.Spacing.tight)
         }
 
-        if !displayedRecent.isEmpty {
+        if !rows.recent.isEmpty {
           Section {
-            rowStack(displayedRecent)
+            rowStack(rows.recent)
           } header: {
-            sectionHeader("Recent", count: displayedRecent.count)
+            sectionHeader("Recent", count: rows.recent.count)
           }
         }
 
-        ForEach(sections) { section in
+        ForEach(rows.sections) { section in
           Section {
             rowStack(section.entries)
           } header: {
@@ -417,11 +452,6 @@ public struct ExercisePickerView: View {
       .hardsetArrival()
   }
 
-  /// True while there is something to list: a recent movement or a match the filter lets through.
-  private var hasRows: Bool {
-    !displayedEntries.isEmpty || !displayedRecent.isEmpty
-  }
-
   /// True before the caller's first read has come back.
   ///
   /// The curated catalogue is seeded before a workout can be started, so an unfiltered,
@@ -458,11 +488,38 @@ public struct ExercisePickerView: View {
 
   // MARK: - Data grouping & filtering
 
-  private var displayedEntries: [CatalogEntry] {
-    if let selectedCategory {
-      return entries.filter { selectedCategory.matches($0.primaryMuscle) }
-    }
-    return entries
+  private struct MuscleSection: Identifiable {
+    let key: MuscleKey
+    let entries: [CatalogEntry]
+    var id: String { key.storedValue }
+  }
+
+  /// What the list draws for the current region filter: the recent movements, if any, and the
+  /// muscle sections. Cheap by design, since it runs with every `body`: it only filters groups that
+  /// `group` already built and sorted when the results arrived.
+  private struct DisplayedRows {
+    let recent: [CatalogEntry]
+    let sections: [MuscleSection]
+
+    /// Movements the filter lets through, not counting the recent list's repeats of them.
+    var count: Int { sections.reduce(0) { $0 + $1.entries.count } }
+
+    /// The movements shown, in section order. Only compared, to tell when the shown set changed.
+    var ids: [ExerciseID] { sections.flatMap { $0.entries.map(\.id) } }
+
+    /// True when there is nothing to list: no recent movement and no match the filter lets through.
+    var isEmpty: Bool { recent.isEmpty && sections.isEmpty }
+  }
+
+  private var displayedRows: DisplayedRows {
+    DisplayedRows(recent: displayedRecent, sections: displayedSections)
+  }
+
+  /// The muscle sections the region filter lets through. A section is one primary muscle, and the
+  /// filter is a test on the primary muscle, so it keeps or drops whole sections.
+  private var displayedSections: [MuscleSection] {
+    guard let selectedCategory else { return groupedSections }
+    return groupedSections.filter { selectedCategory.matches($0.key) }
   }
 
   /// The recent movements to list first: only while nothing is typed, because once there is a
@@ -481,14 +538,11 @@ public struct ExercisePickerView: View {
     }
   }
 
-  private struct MuscleSection: Identifiable {
-    let key: MuscleKey
-    let entries: [CatalogEntry]
-    var id: String { key.storedValue }
-  }
-
-  private var sections: [MuscleSection] {
-    let grouped = Dictionary(grouping: displayedEntries, by: \.primaryMuscle)
+  /// Groups results by primary muscle, each group by name, the groups in anatomical order and an
+  /// unattributed or unrecognised muscle after them. Run when the picker is made with new results,
+  /// never from `body`: this is the sorting that used to run several times per pass.
+  private static func group(_ entries: [CatalogEntry]) -> [MuscleSection] {
+    let grouped = Dictionary(grouping: entries, by: \.primaryMuscle)
     let index = Dictionary(uniqueKeysWithValues: Muscle.allCases.enumerated().map { ($1, $0) })
     return grouped
       .map { MuscleSection(key: $0.key, entries: $0.value.sorted { $0.name < $1.name }) }
@@ -704,8 +758,17 @@ public struct ExercisePickerView: View {
   }
 #endif
 
-/// What the picker's results announcement waits on: the search and the movements it found.
+/// What the picker's results announcement waits on: the search, the movements it found, and whether a
+/// failure is showing, which withdraws the announcement.
 private struct PickerResultsKey: Hashable {
   let query: String
   let ids: [ExerciseID]
+  let hasError: Bool
+}
+
+/// What the picker's error announcement watches: the words, and the count of failures behind them,
+/// so a failure that repeats the previous words is still a change.
+private struct PickerErrorSignal: Equatable {
+  let message: String?
+  let event: Int
 }

@@ -31,12 +31,19 @@ public struct GymPickerView: View {
   private let onSelect: (GymID?) -> Void
   private let onAddGym: () -> Void
   private let errorMessage: String?
+  private let errorEvent: Int
   private let isLoading: Bool
   private let onCancel: (() -> Void)?
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// - Parameters:
+  ///   - errorMessage: A failed read or save, in the lifter's words, shown as an error banner. It is
+  ///     also spoken to VoiceOver as it appears, because the banner lands above the list and not
+  ///     where focus is.
+  ///   - errorEvent: Changes on every failure `errorMessage` describes, including a retry that
+  ///     fails with the same words, which the message alone cannot signal. Callers that cannot tell
+  ///     failures apart leave it at zero and are announced when the message changes.
   ///   - isLoading: The saved gyms are still being read. The list says so in place of "No saved
   ///     gyms yet", which would claim an empty list the read has not confirmed. "Not recorded"
   ///     stays selectable meanwhile.
@@ -46,6 +53,7 @@ public struct GymPickerView: View {
     gyms: [GymOption],
     selected: GymID?,
     errorMessage: String? = nil,
+    errorEvent: Int = 0,
     isLoading: Bool = false,
     onSelect: @escaping (GymID?) -> Void,
     onAddGym: @escaping () -> Void,
@@ -54,6 +62,7 @@ public struct GymPickerView: View {
     self.gyms = gyms
     self.selected = selected
     self.errorMessage = errorMessage
+    self.errorEvent = errorEvent
     self.isLoading = isLoading
     self.onSelect = onSelect
     self.onAddGym = onAddGym
@@ -159,7 +168,21 @@ public struct GymPickerView: View {
     }
     .background(Tokens.Color.canvas)
     .pickerCancelAction(onCancel)
+    // The banner appears away from where VoiceOver's focus is, and a failed tap is otherwise
+    // silent, so the words are spoken as they arrive. Keyed on the failure as an event as well as
+    // its words, so a retry that fails with the same message is spoken again.
+    .onChange(of: GymPickerErrorSignal(message: visibleErrorMessage, event: errorEvent)) { _, signal in
+      guard let message = signal.message else { return }
+      AccessibilityNotification.Announcement(message).post()
+    }
   }
+}
+
+/// What the gym picker's error announcement watches: the words, and the count of failures behind
+/// them, so a failure that repeats the previous words is still a change.
+private struct GymPickerErrorSignal: Equatable {
+  let message: String?
+  let event: Int
 }
 
 #if DEBUG
