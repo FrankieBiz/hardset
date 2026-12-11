@@ -233,6 +233,48 @@ struct ExerciseCorrectionTests {
     #expect(ExerciseLogState.primarySlotID(in: [blank]) == nil)
   }
 
+  // MARK: - The set after a log
+
+  @Test("One log names the next unwritten row of its own movement")
+  func nextAfterOneLog() {
+    var state = empty(plannedSets: 2)
+    state.slots[0].draft = SetEntryDraft(weightKg: 100, reps: 8)
+    let before = ExerciseLogState.loggedSlotIDs(in: [state])
+    state.markLogged(slotID: state.slots[0].id, setID: SetID(), completedAt: now)
+    // The second row is the one the lifter logs next, whatever it holds, so it is the answer.
+    #expect(
+      ExerciseLogState.nextSlotAfterLog(previouslyLogged: before, in: [state]) == state.slots[1].id)
+  }
+
+  @Test("Nothing follows an undo, a draft edit, several rows at once or a finished movement")
+  func nothingAfterAnythingElse() {
+    var state = empty(plannedSets: 3)
+    for index in state.slots.indices {
+      state.slots[index].draft = SetEntryDraft(weightKg: 100, reps: 8)
+    }
+    let none = ExerciseLogState.loggedSlotIDs(in: [state])
+    // A draft edit logs nothing.
+    #expect(ExerciseLogState.nextSlotAfterLog(previouslyLogged: none, in: [state]) == nil)
+
+    // Two rows arriving logged together, as a recovered workout does, is not one log.
+    var recovered = state
+    recovered.markLogged(slotID: recovered.slots[0].id, setID: SetID(), completedAt: now)
+    recovered.markLogged(slotID: recovered.slots[1].id, setID: SetID(), completedAt: now + 60)
+    #expect(ExerciseLogState.nextSlotAfterLog(previouslyLogged: none, in: [recovered]) == nil)
+
+    // An undo removes a logged row and adds none.
+    let twoLogged = ExerciseLogState.loggedSlotIDs(in: [recovered])
+    _ = recovered.unmarkLogged(slotID: recovered.slots[1].id)
+    #expect(ExerciseLogState.nextSlotAfterLog(previouslyLogged: twoLogged, in: [recovered]) == nil)
+
+    // The movement's last row logged: its next set is elsewhere, and the answer is none.
+    var finishing = empty(plannedSets: 1)
+    finishing.slots[0].draft = SetEntryDraft(weightKg: 100, reps: 8)
+    let beforeLast = ExerciseLogState.loggedSlotIDs(in: [finishing])
+    finishing.markLogged(slotID: finishing.slots[0].id, setID: SetID(), completedAt: now)
+    #expect(ExerciseLogState.nextSlotAfterLog(previouslyLogged: beforeLast, in: [finishing]) == nil)
+  }
+
   // MARK: - Removing rows
 
   @Test("Only an unlogged row can be removed")

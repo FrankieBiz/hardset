@@ -624,6 +624,32 @@ extension ExerciseLogState {
     }
     return nil
   }
+
+  /// The IDs of every logged row in the workout, the input `nextSlotAfterLog` compares against.
+  public static func loggedSlotIDs(in exercises: [ExerciseLogState]) -> Set<UUID> {
+    Set(exercises.flatMap { $0.slots.filter(\.isLogged).map(\.id) })
+  }
+
+  /// The row a lifter logs next after one set was just logged: the first row of that set's own
+  /// movement that is not yet written, or `nil` when the change was not one log.
+  ///
+  /// `previouslyLogged` is `loggedSlotIDs(in:)` before the change. Exactly one newly logged row is a
+  /// log. None (an undo, a correction, a draft edit) or several (a recovered workout arriving at
+  /// once) is not, and answers `nil`, so a screen that follows the lifter after a log never moves
+  /// for anything else. A movement whose rows are all logged answers `nil` too: the next set is in
+  /// another movement, and moving the list there is the lifter's choice, not the log's.
+  public static func nextSlotAfterLog(
+    previouslyLogged: Set<UUID>, in exercises: [ExerciseLogState]
+  ) -> UUID? {
+    var logged: (exercise: ExerciseLogState, slotID: UUID)?
+    for exercise in exercises {
+      for slot in exercise.slots where slot.isLogged && !previouslyLogged.contains(slot.id) {
+        guard logged == nil else { return nil }
+        logged = (exercise, slot.id)
+      }
+    }
+    return logged?.exercise.nextUnloggedSlotID
+  }
 }
 
 extension SetEntryDraft {

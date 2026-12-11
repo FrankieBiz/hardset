@@ -97,6 +97,9 @@ public struct SessionView: View {
   /// removed in the same update that ends the rest, and cannot speak it itself.
   @State private var restIntent: RestSpeechCopy.Intent?
   @State private var scrollRequest: ScrollRequest?
+  /// At accessibility sizes, the set after the one just logged, waiting for the log moment to settle
+  /// before the list is moved to it.
+  @State private var nextSetFollow: ScrollRequest?
   /// Counts taps on the rest controls, so each is felt. Kept here rather than in the rest bar,
   /// which leaves the hierarchy the moment a −15 or Skip ends the rest.
   @State private var restControlTaps = 0
@@ -449,6 +452,29 @@ public struct SessionView: View {
       // A request that waits for the keypad to leave runs at the latest after a bounded wait, for a
       // dismissal the system never reports, as when the sheet becomes a full-screen cover.
       .task(id: afterDismiss.generation) { await flushStalledClose() }
+      // At accessibility sizes a stacked row is about a third of the screen and the pinned stack
+      // covers the bottom of it, so the set after a log usually starts below the stack. One log moves
+      // the list by the least amount that shows that row whole; an undo, a correction or a recovery
+      // moves nothing (`ExerciseLogState.nextSlotAfterLog`). Ordinary rows are 64 pt and the next one
+      // is already in view, so they never move.
+      .onChange(of: ExerciseLogState.loggedSlotIDs(in: exercises)) { old, _ in
+        guard dynamicTypeSize.isAccessibilitySize,
+          let next = ExerciseLogState.nextSlotAfterLog(previouslyLogged: old, in: exercises)
+        else { return }
+        nextSetFollow = ScrollRequest(target: .view(next), anchor: nil)
+      }
+      // After the log moment has settled, so the rest bar and a record notice that arrive on its
+      // follow beat are already in the inset the row is moved clear of. Under Reduce Motion the
+      // moment is one frame and the move is not animated, so there is nothing to wait for. A keypad
+      // opened in the meantime has put the lifter somewhere else, and the list stays where it is.
+      .task(id: nextSetFollow?.token) {
+        guard let request = nextSetFollow else { return }
+        if !reduceMotion {
+          try? await Task.sleep(for: .seconds(LogMoment.settleCeiling))
+        }
+        guard !Task.isCancelled, keypad == nil else { return }
+        scrollRequest = request
+      }
   }
 
   /// What the phone says and feels: the clank engine, and every announcement a lifter cannot see.

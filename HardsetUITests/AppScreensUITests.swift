@@ -171,9 +171,16 @@ final class AppScreensUITests: XCTestCase {
   /// scrolling for it. The snapshot harness could not read a scroll offset after a log, so this logs
   /// through the real log control in the real app and measures the rows where the system put them.
   ///
-  /// The stack's top is read from its own controls (the record notice, the rest bar's countdown and
-  /// the Finish control, whichever are drawn), and nothing scrolls between the log and the
+  /// The stack's top is read from its own controls (the record notice, the rest bar's countdown, the
+  /// Finish control and the empty workout's Discard control, whichever are drawn). Set 1's check is
+  /// placed just above the stack before it is tapped, so Set 2 starts under the stack and only the
+  /// app's own move after the log can bring it into view. Nothing scrolls between the log and the
   /// assertions: the only wait is for the app's own scroll to finish.
+  ///
+  /// Every tap lands at a point read from the row's frame and held inside the visible list, below the
+  /// status bar and above the stack. A stacked row is about a third of the screen, so "hittable"
+  /// (some of it visible) said nothing about where a fraction of it was: the first version tapped
+  /// Set 1 at 45% of a row that started above the screen, which put the tap in the status bar.
   @MainActor
   func testNextSetReachableAfterLogAX3Dark() throws {
     continueAfterFailure = false
@@ -191,6 +198,49 @@ final class AppScreensUITests: XCTestCase {
         : "label BEGINSWITH 'Set \(ordinal),' AND NOT (label CONTAINS ', logged')"
       return app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch
     }
+    let window = app.windows.firstMatch
+
+    /// The top edge of everything pinned over the list, from the controls that are drawn.
+    func stackTop() -> CGFloat? {
+      let all = app.descendants(matching: .any)
+      let candidates: [XCUIElement] = [
+        app.buttons["Finish workout"],
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Discard this workout'")).firstMatch,
+        all.matching(NSPredicate(format: "label BEGINSWITH 'Resting' OR label BEGINSWITH 'Rest paused'"))
+          .firstMatch,
+        all.matching(NSPredicate(format: "label MATCHES '^[0-9]+ records?, new.*'")).firstMatch,
+      ]
+      let tops = candidates.filter { $0.exists && $0.frame.minY.isFinite && !$0.frame.isEmpty }
+        .map { $0.frame.minY }
+      return tops.min()
+    }
+    /// Below the status bar and the Dynamic Island, with room to spare: nothing is pinned at the top
+    /// of the session, so this is the top of the list the lifter can see.
+    let visibleTop = window.frame.minY + 120
+
+    /// Drags the list until `y()` is within 24 pt of `target`, holding still at the end of every drag
+    /// so nothing flings. A drag starts in the middle of the window, inside the list.
+    func move(_ what: String, _ y: () -> CGFloat?, to target: () -> CGFloat?) -> Bool {
+      let origin = window.coordinate(withNormalizedOffset: .zero)
+      let x = window.frame.width * 0.85
+      let startY = window.frame.midY
+      for _ in 0..<8 {
+        guard let current = y(), let goal = target(), current.isFinite, goal.isFinite else {
+          XCTFail("\(what) could not be measured.")
+          return false
+        }
+        let delta = goal - current
+        if abs(delta) <= 24 { return true }
+        let step = max(-280, min(280, delta))
+        origin.withOffset(CGVector(dx: x, dy: startY))
+          .press(
+            forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: x, dy: startY + step)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+      }
+      XCTFail("\(what) could not be moved to its place.")
+      return false
+    }
+
     let first = row(1, logged: false)
     XCTAssertTrue(first.waitForExistence(timeout: 10), "Set 1 must be waiting to be logged.")
     XCTAssertTrue(
@@ -201,10 +251,25 @@ final class AppScreensUITests: XCTestCase {
     }
 
     // Weight and reps on the full-screen logger's own pad, then Done: the row is left ready, and
-    // the check on the row is what logs it.
+    // the check on the row is what logs it. The weight is at 45% of the stacked row; that point is
+    // put in the middle of the visible list before it is tapped.
+    func weightY() -> CGFloat? { first.exists ? first.frame.minY + first.frame.height * 0.45 : nil }
+    guard
+      move(
+        "Set 1's weight", weightY,
+        to: { stackTop().map { (visibleTop + $0) / 2 } })
+    else { return }
+    guard let tapY = weightY(), let bottom = stackTop(), tapY > visibleTop, tapY < bottom else {
+      XCTFail("Set 1's weight must be inside the visible list before it is tapped.")
+      return
+    }
+    recordFrameReadings(
+      ["set 1 row: \(first.frame)", "weight tap y: \(tapY)", "stack top: \(bottom)"],
+      for: "AX3 next set: weight entry")
     first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.45)).tap()
     let logger = app.scrollViews["accessibility-set-logger"]
     guard logger.waitForExistence(timeout: 5) else {
+      capture(app, "183-weight-did-not-open-logger-ax3")
       XCTFail("The weight did not open the AX3 logger.")
       return
     }
@@ -223,11 +288,29 @@ final class AppScreensUITests: XCTestCase {
     press("Done")
     XCTAssertTrue(waitUntilGone(logger), "Done must close the logger.")
 
+    // Set 1's check goes just above the stack, where a lifter working down the list meets it, so
+    // Set 2 is under the stack when Set 1 is logged.
     let check = first.buttons["Log set"]
-    guard check.waitForExistence(timeout: 5), scrollUntilHittable(check, in: app, maxSwipes: 5) else {
-      XCTFail("Set 1's own log control must be reachable once it holds weight and reps.")
+    guard check.waitForExistence(timeout: 5) else {
+      XCTFail("Set 1's own log control must exist once it holds weight and reps.")
       return
     }
+    guard
+      move(
+        "Set 1's log control", { check.exists ? check.frame.midY : nil },
+        to: { stackTop().map { $0 - 60 } })
+    else { return }
+    let before = row(2, logged: false)
+    guard let topBefore = stackTop(), check.isHittable, check.frame.maxY <= topBefore,
+      check.frame.minY >= visibleTop
+    else {
+      XCTFail("Set 1's log control \(check.frame) must be in the visible list above the stack.")
+      return
+    }
+    recordFrameReadings(
+      ["set 1 log control: \(check.frame)", "set 2 row: \(before.frame)", "stack top: \(topBefore)",
+       "set 2 starts under the stack: \(before.frame.maxY > topBefore)"],
+      for: "AX3 next set: before the log")
     capture(app, "183-before-log-ax3")
     check.tap()
     XCTAssertTrue(row(1, logged: true).waitForExistence(timeout: 10), "Set 1 must be saved.")
@@ -236,20 +319,7 @@ final class AppScreensUITests: XCTestCase {
     let next = row(2, logged: false)
     XCTAssertTrue(next.waitForExistence(timeout: 5), "Set 2 must still be on the screen after the log.")
 
-    /// The top edge of everything pinned over the list, from the controls that are drawn.
-    func stackTop() -> CGFloat? {
-      let all = app.descendants(matching: .any)
-      let candidates: [XCUIElement] = [
-        app.buttons["Finish workout"],
-        all.matching(NSPredicate(format: "label BEGINSWITH 'Resting' OR label BEGINSWITH 'Rest paused'"))
-          .firstMatch,
-        all.matching(NSPredicate(format: "label MATCHES '^[0-9]+ records?, new.*'")).firstMatch,
-      ]
-      let tops = candidates.filter { $0.exists && $0.frame.minY.isFinite && !$0.frame.isEmpty }
-        .map { $0.frame.minY }
-      return tops.min()
-    }
-    // The app's own scroll waits for the log moment's follow beat and then animates, so the
+    // The app's own scroll waits for the log moment to settle and then animates, so the
     // measurement is retried until the row stops moving, and then asserted once.
     let nextCheck = next.buttons["Log set"]
     var lastMinY = CGFloat.nan
@@ -268,7 +338,7 @@ final class AppScreensUITests: XCTestCase {
     recordFrameReadings(
       ["next row: \(next.frame)", "next row log control: \(nextCheck.frame)",
        "pinned stack top: \(top.map { "\($0)" } ?? "none")",
-       "window: \(app.windows.firstMatch.frame)", "settled: \(settled)"],
+       "window: \(window.frame)", "settled: \(settled)"],
       for: "AX3 next set after log")
     guard let top else {
       XCTFail("The pinned stack could not be located, not even by its Finish control.")
@@ -278,7 +348,7 @@ final class AppScreensUITests: XCTestCase {
       next.frame.maxY, top,
       "After a log at AX3 the next set row \(next.frame) must sit above the pinned stack, which starts at \(top).")
     XCTAssertGreaterThanOrEqual(
-      next.frame.minY, app.windows.firstMatch.frame.minY, "The next set row must not be scrolled off the top.")
+      next.frame.minY, window.frame.minY, "The next set row must not be scrolled off the top.")
     XCTAssertTrue(nextCheck.exists, "The next set row must carry its own log control.")
     XCTAssertTrue(
       nextCheck.isHittable, "The next set's log control \(nextCheck.frame) must be hittable above the stack.")

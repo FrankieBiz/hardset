@@ -485,6 +485,17 @@ Selection rows, the unit switch and pickers stay silent.
   logged can be seen and reached; `SingleThumbReachTests` hosts the session with a notice and a running
   rest at accessibility3 and accessibility5 and asserts it.
 
+  **The list follows the next set after a log, at accessibility sizes only.** A stacked row is about a
+  third of the screen, so the set after the one just logged usually starts under the pinned stack. Once
+  the log moment has settled (`LogMoment.settleCeiling`, so a rest bar or record notice arriving on the
+  follow beat is already in the stack), the list moves by the least amount that shows the next unwritten
+  row of the same movement whole, on `Motion.state`, and under Reduce Motion at once and without the
+  wait. It moves for exactly one new log (`ExerciseLogState.nextSlotAfterLog`): an undo, a correction, a
+  recovery, a movement's last set and a keypad opened in the meantime move nothing. Ordinary rows never
+  move, because the next one is already in view. `AppScreensUITests` logs Set 1 from just above the
+  stack in the real app at accessibility3 and asserts Set 2's frame, and its check's, above the stack.
+  It adds no token.
+
   The pinned figures are measured and not assumed: `SingleThumbReachTests` hosts the live session at
   402 by 874 pt, asks where the keypad and the rest bar actually are, and asserts them, writing every
   number it measured to `thumb-reach.txt` beside the renders. It does not say where a row is in the
