@@ -459,9 +459,9 @@
       }
     }
 
-    /// The start screen with the most on it: a gym, two saved workouts (one up next), the controls
-    /// that follow the empty start, and the last workout. Tall, so the whole column is in view, in
-    /// both appearances and at an accessibility size, where the rows of saved workouts stack.
+    /// The start screen with the most on it: a gym, two saved workouts (one up next, on the primary
+    /// Start; the other in "All workouts"), and the last workout. Tall, so the whole column is in
+    /// view, in both appearances and at an accessibility size.
     @Test func startScreenWithSavedWorkouts() async throws {
       guard Snapshot.directory != nil else { return }
       let database = try Fixtures.database()

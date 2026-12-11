@@ -74,7 +74,10 @@ physical iPhone, in the gym lighting where it matters.
       figure, with warm-ups under "Left out", and says it is counted and not estimated.
 - [ ] **Train.** The last-workout card opens its receipt, and the "Worked from" beneath it opens a
       line per set (weight × reps = its volume) whose sum is the 72 pt figure, with warm-ups under
-      "Left out". With no history the start screen says "No sessions yet".
+      "Left out". With no history the start screen draws no last-workout section.
+- [ ] **Train start.** One blue Start, in the same place with and without saved workouts; "All
+      workouts" opens a menu with every other start, Repeat, New, Edit and History, and its rows read
+      well at the largest text size.
 
 ## Decisions that are the owner's
 

@@ -621,9 +621,10 @@ final class AppScreensUITests: XCTestCase {
     launch(app)
 
     guard waitForStartScreen(app) else { return }
+    guard openAllWorkouts(app) else { return }
     let newSaved = app.buttons["New saved workout"]
-    guard scrollUntilHittable(newSaved, in: app, maxSwipes: 4) else {
-      XCTFail("Train did not offer 'New saved workout'")
+    guard newSaved.waitForExistence(timeout: 5) else {
+      XCTFail("Train's 'All workouts' did not offer 'New saved workout'")
       return
     }
     newSaved.tap()
@@ -643,9 +644,15 @@ final class AppScreensUITests: XCTestCase {
       return
     }
     save.tap()
+    // Saved, it is the up-next workout, so the primary Start names it.
+    guard app.buttons["Start Push day"].waitForExistence(timeout: 10) else {
+      XCTFail("The saved workout did not appear on Train as the primary Start")
+      return
+    }
+    guard openAllWorkouts(app) else { return }
     let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit Push day'")).firstMatch
     guard edit.waitForExistence(timeout: 10) else {
-      XCTFail("The saved workout did not appear on Train with an Edit control")
+      XCTFail("Train's 'All workouts' did not offer an Edit control for the saved workout")
       return
     }
     edit.tap()
@@ -663,8 +670,7 @@ final class AppScreensUITests: XCTestCase {
     }
     dismissSheets(app)
     XCTAssertTrue(
-      app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit Push day'")).firstMatch
-        .waitForExistence(timeout: 5),
+      app.buttons["Start Push day"].waitForExistence(timeout: 5),
       "Cancelling the deletion must leave the saved workout on Train")
   }
 
@@ -870,8 +876,7 @@ final class AppScreensUITests: XCTestCase {
     // logs it; typing over a prefilled row is ambiguous, because its reps figure is itself a button
     // labelled "8" beside the keypad's key.
     for index in 2...4 {
-      let again = app.buttons["Repeat last workout"]
-      guard again.waitForExistence(timeout: 10) else {
+      guard let again = allWorkoutsItem(app, "Repeat last workout") else {
         XCTFail("Seeded workout \(index): 'Repeat last workout' was not offered")
         return false
       }
@@ -1635,9 +1640,10 @@ final class AppScreensUITests: XCTestCase {
   private func driveNewSavedWorkoutEditor(_ app: XCUIApplication) {
     dismissSheets(app)
     openTab(app, "Train")
+    guard openAllWorkouts(app) else { return }
     let newSaved = app.buttons["New saved workout"]
-    guard scrollUntilHittable(newSaved, in: app, maxSwipes: 4) else {
-      XCTFail("Train did not offer 'New saved workout'")
+    guard newSaved.waitForExistence(timeout: 5) else {
+      XCTFail("Train's 'All workouts' did not offer 'New saved workout'")
       return
     }
     newSaved.tap()
@@ -2034,8 +2040,7 @@ final class AppScreensUITests: XCTestCase {
       return false
     }
     finishOneWorkout(app)
-    let again = app.buttons["Repeat last workout"]
-    guard again.waitForExistence(timeout: 10) else {
+    guard let again = allWorkoutsItem(app, "Repeat last workout") else {
       XCTFail("History: 'Repeat last workout' was not offered after the first workout")
       return false
     }
@@ -2047,14 +2052,15 @@ final class AppScreensUITests: XCTestCase {
     // snapshot was the start screen as it had been: the button still there, no 'Could not start your last
     // workout again' message, no session. A refused start says so on screen, so the tap was not received.
     // The dark pass passed on the same code. The tap is made once more only when that is what is on
-    // screen, and the retry is written to the notes so it is not invisible.
-    if !pending.waitForExistence(timeout: 6), again.exists {
+    // screen, and the retry is written to the notes so it is not invisible. The control is in "All
+    // workouts", so the start screen being unchanged is its menu control still being there.
+    if !pending.waitForExistence(timeout: 6), app.buttons["All workouts"].exists {
       capture(app, "180-history-repeat-tap-not-received")
       note(
         "History seed: the first tap on 'Repeat last workout' started nothing (the start screen was "
           + "unchanged, with no start-failure message), so it was tapped once more. See "
           + "180-history-repeat-tap-not-received.")
-      again.tap()
+      allWorkoutsItem(app, "Repeat last workout")?.tap()
     }
     guard pending.waitForExistence(timeout: 10) else {
       capture(app, "181-history-repeat-no-set")
@@ -2349,6 +2355,7 @@ final class AppScreensUITests: XCTestCase {
   private func driveSavedWorkoutEdit(_ app: XCUIApplication) {
     dismissSheets(app)
     openTab(app, "Train")
+    guard openAllWorkouts(app) else { return }
     let edit = app.buttons.matching(
       NSPredicate(format: "label BEGINSWITH 'Edit ' AND label CONTAINS 'Plan'")
     ).firstMatch
@@ -2775,6 +2782,34 @@ final class AppScreensUITests: XCTestCase {
     }
   }
 
+  /// Opens Train's "All workouts" menu, which holds every start but the primary one and the saved
+  /// workouts' Edit, History and New. Its rows are then buttons the caller looks up by name.
+  @MainActor
+  private func openAllWorkouts(_ app: XCUIApplication) -> Bool {
+    let menu = app.buttons["All workouts"]
+    guard menu.waitForExistence(timeout: 10), scrollUntilHittable(menu, in: app, maxSwipes: 4) else {
+      capture(app, "00-train-missing-all-workouts")
+      XCTFail("Train did not offer 'All workouts'")
+      return false
+    }
+    menu.tap()
+    return true
+  }
+
+  /// A row of "All workouts", with the menu open on it. The menu is drawn from the saved workouts as
+  /// last read, and finishing a workout reads them again, so a menu opened in between can lack
+  /// "Repeat last workout": it is closed with a tap on the title, outside it, and opened again.
+  @MainActor
+  private func allWorkoutsItem(_ app: XCUIApplication, _ label: String) -> XCUIElement? {
+    let item = app.buttons[label]
+    for _ in 0..<3 {
+      guard openAllWorkouts(app) else { return nil }
+      if item.waitForExistence(timeout: 3) { return item }
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.12)).tap()
+    }
+    return nil
+  }
+
   /// Swipes up until the element can be tapped, for a control below the fold of a scroll view or a
   /// sheet. Returns whether it got there.
   @MainActor
@@ -3009,16 +3044,20 @@ final class AppScreensUITests: XCTestCase {
   }
 
   /// Waits for the start screen, and when it does not come, says what is showing instead. The
-  /// first launch of every journey is on an empty store, so it also waits for the start screen's own
-  /// statement that there are no sessions: a store that was not reset would show a last workout or
-  /// resume one, and the journeys that follow would be testing another journey's leftovers.
+  /// first launch of every journey is on an empty store, so it also checks that the start screen
+  /// shows no last workout: a store that was not reset would show one or resume a workout, and the
+  /// journeys that follow would be testing another journey's leftovers. An empty history draws no
+  /// section at all, so this waits for the saved workouts to have been read ("All workouts" waits
+  /// for that read) and then gives the last-workout read, which runs beside it, time to land.
   @MainActor
   private func waitForStartScreen(_ app: XCUIApplication) -> Bool {
     if app.buttons["Start workout"].waitForExistence(timeout: 30) {
-      let noSessions = app.descendants(matching: .any)
-        .matching(NSPredicate(format: "label == 'No sessions yet'")).firstMatch
       XCTAssertTrue(
-        noSessions.waitForExistence(timeout: 10),
+        app.buttons["All workouts"].waitForExistence(timeout: 10),
+        "The start screen did not offer 'All workouts' once its saved workouts were read.")
+      let lastWorkout = app.staticTexts["Last workout"]
+      XCTAssertFalse(
+        lastWorkout.waitForExistence(timeout: 3),
         "The journey did not start from an empty store: the start screen shows a session.")
       return true
     }
