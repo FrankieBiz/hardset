@@ -20,6 +20,7 @@ public struct ExerciseSectionView: View {
   private let onShowHistory: (() -> Void)?
   private let lastRest: Duration?
   private let accentedSlotID: UUID?
+  private let entryTargetSlotID: UUID?
   private let decidesAccent: Bool
   private let allowsCorrection: Bool
   private let editingSlotID: UUID?
@@ -60,6 +61,8 @@ public struct ExerciseSectionView: View {
   ///   row blue.
   /// - Parameter accentedSlotID: The row that wears the accent when `decidesAccent`; `nil` for none
   ///   on this card.
+  /// - Parameter entryTargetSlotID: The row whose empty weight wears the accent instead, when no row
+  ///   in the workout can be logged (`ExerciseLogState.entrySlotID`); `nil` for none on this card.
   /// - Parameter allowsCorrection: Lets a saved row's figures open the keypad. The session passes
   ///   `true` when it can write a correction to a saved set.
   /// - Parameter editingSlotID: The row the session's keypad is on, if it is on this card.
@@ -78,6 +81,7 @@ public struct ExerciseSectionView: View {
     lastRest: Duration? = nil,
     decidesAccent: Bool = false,
     accentedSlotID: UUID? = nil,
+    entryTargetSlotID: UUID? = nil,
     allowsCorrection: Bool = false,
     editingSlotID: UUID? = nil,
     editingField: SetRowField? = nil,
@@ -102,6 +106,7 @@ public struct ExerciseSectionView: View {
     self.lastRest = lastRest
     self.decidesAccent = decidesAccent
     self.accentedSlotID = accentedSlotID
+    self.entryTargetSlotID = entryTargetSlotID
     self.allowsCorrection = allowsCorrection
     self.editingSlotID = editingSlotID
     self.editingField = editingField
@@ -141,6 +146,7 @@ public struct ExerciseSectionView: View {
               ExerciseSetRow(
                 exercise: state, slot: $slot, unit: unit,
                 accentOverride: decidesAccent ? slot.id == accentedSlotID : nil,
+                isEntryTarget: slot.id == entryTargetSlotID,
                 allowsCorrection: allowsCorrection,
                 isSeparated: slot.id != state.slots.first?.id,
                 editingField: isEditingRow ? editingField : nil,
@@ -618,6 +624,7 @@ struct ExerciseSetRow: View {
   @Binding var slot: SetSlot
   let unit: WeightUnit
   var accentOverride: Bool? = nil
+  var isEntryTarget = false
   var allowsCorrection = false
   var isSeparated = false
   var editingField: SetRowField? = nil
@@ -635,7 +642,8 @@ struct ExerciseSetRow: View {
       ordinal: exercise.slots[..<index].count { !$0.isWarmup },
       isWarmup: slot.isWarmup, isLogged: slot.isLogged,
       isNext: slot.id == exercise.nextUnloggedSlotID,
-      accentOverride: accentOverride, allowsCorrection: allowsCorrection,
+      accentOverride: accentOverride, isEntryTarget: isEntryTarget,
+      allowsCorrection: allowsCorrection,
       isSeparated: isSeparated, showsInlineLabels: false, unit: unit,
       machineIncrementKg: exercise.machineIncrementKg,
       previous: exercise.previousSet(forSlotID: slot.id), priorNote: nil,

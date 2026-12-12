@@ -78,8 +78,10 @@ public struct WorkoutCardsView: View {
         .fixedSize(horizontal: false, vertical: true)
 
       if let failureMessage {
+        // Arrives as every message does, fading in where it lands while nothing it displaces
+        // animates, and leaves at once.
         HardsetBanner(.error, message: failureMessage)
-          .transition(.opacity)
+          .hardsetArrival()
       }
 
       if showsOptions {

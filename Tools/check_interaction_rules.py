@@ -122,6 +122,7 @@ def check_stamp_and_follow_scope(failures):
         "HardsetUI/DesignTokens.swift",  # defines Motion.follow
         "HardsetUI/SetRowView.swift",  # the "+1 rep" mark
         "HardsetUI/SessionView.swift",  # the rest bar, the record notice, the hint
+        "HardsetUI/PitchDemos.swift",  # pitch 1's next set, the log moment demonstrated
         "HardsetUI/TokenCatalogView.swift",
     }
     for path in swift_files():

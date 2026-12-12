@@ -177,7 +177,6 @@ public struct HardsetRootView: View {
   /// starts the wait for that sheet to close (`retryReviewWhenNothingIsPresented`), because the root
   /// is not told when a screen below it dismisses a sheet of its own.
   @State private var reviewDeferrals = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let environment: HardsetEnvironment
@@ -511,7 +510,9 @@ public struct HardsetRootView: View {
       // stays as the screen's accessible name; the stock bar is hidden.
       .navigationTitle("Workout")
       .hardsetTabRoot()
-    } else if model.isReady {
+    } else if model.isReady || model.lastError == nil {
+      // Preparing and ready are one screen, so the header drawn while the workout is prepared is
+      // the header the start screen keeps, and only what is below it arrives.
       startView
         .navigationTitle("Train")
         .hardsetTabRoot()
@@ -519,14 +520,6 @@ public struct HardsetRootView: View {
       preparationFailure(error)
         .navigationTitle("Train")
         .hardsetTabRoot()
-    } else {
-      VStack(alignment: .leading, spacing: 0) {
-        trainHeader
-        HardsetLoadingState("Preparing your workout…")
-      }
-      .background(Tokens.Color.canvas)
-      .navigationTitle("Train")
-      .hardsetTabRoot()
     }
   }
 
@@ -554,8 +547,8 @@ public struct HardsetRootView: View {
     }
   }
 
-  /// The Train header, with the settings action, shared by the start screen and the states before
-  /// it so Settings is reachable while a workout is still being prepared.
+  /// The Train header with the settings action alone, for a workout that could not be prepared,
+  /// where the Library's movements may not have been read.
   private var trainHeader: some View {
     ScreenHeader("Train") {
       HeaderIconButton(systemImage: "gearshape", accessibilityLabel: "Settings", style: .bare) {
@@ -607,6 +600,12 @@ public struct HardsetRootView: View {
   /// Three things, top to bottom: the header with the gym under it, the one primary Start with
   /// everything else behind "All workouts", and the last workout with its volume. The Start is the
   /// first control in the column in every state, so it never moves.
+  ///
+  /// The same screen while the workout is prepared: the header, already whole, and a quiet line
+  /// where the Start will be. When the workout is ready the line goes and the gym and the controls
+  /// fade in where they land (`hardsetArrival()`, instant under Reduce Motion); the header does not
+  /// move or change. That fade is only for this arrival: returning from a workout inserts the whole
+  /// screen at once, as it always has.
   private var startView: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
@@ -614,43 +613,54 @@ public struct HardsetRootView: View {
         // context for the title, not a card of its own.
         VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
           startHeader
-          gymLine
-            .padding(.horizontal, Tokens.Spacing.loose)
+          if model.isReady {
+            gymLine
+              .padding(.horizontal, Tokens.Spacing.loose)
+              .hardsetArrival()
+          }
         }
 
-        VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
-          startControls
-          savedWorkoutsReadFailure
+        if model.isReady {
+          startContent
+            .hardsetArrival()
+        } else {
+          HardsetLoadingState("Preparing your workout…")
         }
-        .padding(.horizontal, Tokens.Spacing.loose)
-        // Its own anchor, around the start controls. The editor sheet is on the controls inside it,
-        // and a second sheet on one anchor never presents.
-        .sheet(item: $historyTemplate) { target in
-          TemplateHistorySheet(
-            templateID: target.id,
-            // Only a saved workout can set this, so the name is always here; the fallback keeps the
-            // title honest if a read ever lands between the tap and the sheet.
-            workoutName: savedWorkouts.value?.templates.first { $0.id == target.id }?.name
-              ?? "Workout history",
-            store: environment.templates,
-            unit: unit
-          )
-          .hardsetSheet()
-        }
-
-        lastWorkoutSection
-          .padding(.horizontal, Tokens.Spacing.loose)
       }
       .padding(.bottom, Tokens.Spacing.block)
-      .animation(
-        Tokens.Motion.adaptive(Tokens.Motion.reveal, reduceMotion: reduceMotion),
-        value: startFailure
-      )
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.canvas)
     // A failure belongs to the visit it happened in; reopening the picker starts clean.
     .sheet(isPresented: $isChoosingGym, onDismiss: { gymError = nil }) { gymSheet.hardsetSheet() }
+  }
+
+  /// Everything under the start screen's header and gym: the controls, and the last workout.
+  private var startContent: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
+        startControls
+        savedWorkoutsReadFailure
+      }
+      .padding(.horizontal, Tokens.Spacing.loose)
+      // Its own anchor, around the start controls. The editor sheet is on the controls inside it,
+      // and a second sheet on one anchor never presents.
+      .sheet(item: $historyTemplate) { target in
+        TemplateHistorySheet(
+          templateID: target.id,
+          // Only a saved workout can set this, so the name is always here; the fallback keeps the
+          // title honest if a read ever lands between the tap and the sheet.
+          workoutName: savedWorkouts.value?.templates.first { $0.id == target.id }?.name
+            ?? "Workout history",
+          store: environment.templates,
+          unit: unit
+        )
+        .hardsetSheet()
+      }
+
+      lastWorkoutSection
+        .padding(.horizontal, Tokens.Spacing.loose)
+    }
   }
 
   // MARK: - Saved workouts

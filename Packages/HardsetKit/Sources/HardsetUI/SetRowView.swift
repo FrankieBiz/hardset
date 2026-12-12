@@ -54,6 +54,7 @@ public struct SetRowView: View {
   private let isLogged: Bool
   private let isNext: Bool
   private let accentOverride: Bool?
+  private let isEntryTarget: Bool
   private let allowsCorrection: Bool
   private let isSeparated: Bool
   private let showsInlineLabels: Bool
@@ -78,6 +79,10 @@ public struct SetRowView: View {
   ///   workout's next loggable set wherever that row sits, and a warm-up with nothing in it is next
   ///   up without being loggable. It changes colour only: `isNext` still drives the spoken "next to
   ///   log", the bare Voice Control command and the −/+ steps.
+  /// - Parameter isEntryTarget: The row's empty weight is the workout's next action, because no row
+  ///   can be logged yet: a first set with nothing to prefill it. The weight's dash then wears the
+  ///   screen's one accent as a 2 pt plate-blue rule, so the first thing to tap is visible. The host
+  ///   decides it (`ExerciseLogState.entrySlotID`), and never while a log control has the accent.
   /// - Parameter allowsCorrection: Lets a saved row's figures open the keypad, so a wrong weight or
   ///   rep count is corrected where it is written. The host decides what a correction does and
   ///   whether it can; without it a saved figure is plain text, as it was.
@@ -109,6 +114,7 @@ public struct SetRowView: View {
     isLogged: Bool = false,
     isNext: Bool = false,
     accentOverride: Bool? = nil,
+    isEntryTarget: Bool = false,
     allowsCorrection: Bool = false,
     isSeparated: Bool = false,
     showsInlineLabels: Bool = true,
@@ -131,6 +137,7 @@ public struct SetRowView: View {
     self.isLogged = isLogged
     self.isNext = isNext
     self.accentOverride = accentOverride
+    self.isEntryTarget = isEntryTarget
     self.allowsCorrection = allowsCorrection
     self.isSeparated = isSeparated
     self.showsInlineLabels = showsInlineLabels
@@ -526,7 +533,8 @@ public struct SetRowView: View {
     } label: {
       SetRowFieldValue(
         text: displayText(field), suffix: suffix, state: shown, isLogged: isLogged,
-        alignment: alignment, role: figureRole, minHeight: regionHeight)
+        alignment: alignment, role: figureRole, minHeight: regionHeight,
+        isEntryTarget: field == .weight && showsEntryTarget)
     }
     // Presses dim and sink through the field's own style: with no face to darken, the figure
     // itself takes the press, as every control that draws no fill of its own does.
@@ -572,6 +580,13 @@ public struct SetRowView: View {
     .reachTarget(.logCheck, isActive: isNext && !isLogged)
   }
 
+  /// Whether the weight wears the entry accent now: only on an unsaved, empty row the keypad is not
+  /// on, so the accent leaves the moment the lifter starts typing.
+  private var showsEntryTarget: Bool {
+    isEntryTarget && !isLogged && editingField == nil && draft.weightKg == nil
+      && canEditFigures
+  }
+
   private var logState: SetLogState {
     if isLogged { return .logged }
     if draft.isLoggable { return accentOverride ?? isNext ? .nextUp : .ready }
@@ -601,6 +616,9 @@ public struct SetRowView: View {
     if isLogged, let comparison { parts.append(comparison.spokenLabel(in: unit)) }
     if isLogged {
       parts.append("logged")
+    } else if showsEntryTarget {
+      // The accented weight says this to the eye; VoiceOver says it too.
+      parts.append("enter a weight next")
     } else if isNext {
       // The filled check says this to the eye; VoiceOver says it too.
       parts.append("next to log")
@@ -616,6 +634,8 @@ public struct SetRowView: View {
       names.append(isWarmup ? "Log warm-up set" : "Log set \(ordinal + 1)")
       // The one row the filled check marks also answers to the bare command.
       if isNext { names += ["Log set", "Log"] }
+      // The accented weight answers to its own words; the row's default action opens it.
+      if showsEntryTarget { names.append("Enter weight") }
     }
     return names
   }
@@ -710,8 +730,15 @@ struct SetRowFieldValue: View {
   var role: Tokens.Text.Role = .figureXL
   /// The field's tap region: 64 pt for the 44 pt figures, 56 pt for the compact row.
   var minHeight: CGFloat = SetRowMetrics.rowHeight
+  /// The empty field is the workout's next action (`SetRowView`'s `isEntryTarget`): its dash is
+  /// `chalk` and a 2 pt `plateBlue` rule sits where the editing rule would, so the field reads as a
+  /// blank to fill in. Ignored while editing, when the field has its own chalk rule and caret, and
+  /// once the field holds a figure.
+  var isEntryTarget: Bool = false
 
   private var isEditing: Bool { state == .editing }
+
+  private var showsEntryRule: Bool { isEntryTarget && !isEditing && text == nil }
 
   /// An empty field shows an em dash, never "0": a zero on screen reads as a value. While typing,
   /// an empty field shows only its caret, so the first digit is plainly the first character.
@@ -721,7 +748,7 @@ struct SetRowFieldValue: View {
   }
 
   private var figureColor: Color {
-    guard text != nil else { return Tokens.Color.chalkDim }
+    guard text != nil else { return showsEntryRule ? Tokens.Color.chalk : Tokens.Color.chalkDim }
     return isEditing || isLogged ? Tokens.Color.chalk : Tokens.Color.chalkDim
   }
 
@@ -748,11 +775,11 @@ struct SetRowFieldValue: View {
             .accessibilityHidden(true)
         }
       }
-      .frame(minWidth: isEditing ? Self.minimumRuleWidth : nil)
+      .frame(minWidth: isEditing || showsEntryRule ? Self.minimumRuleWidth : nil)
       .overlay(alignment: .bottom) {
-        if isEditing {
+        if isEditing || showsEntryRule {
           Rectangle()
-            .fill(Tokens.Color.chalk)
+            .fill(isEditing ? Tokens.Color.chalk : Tokens.Color.plateBlue)
             .frame(height: Tokens.Stroke.selected)
             .offset(y: Tokens.Spacing.tight)
             .accessibilityHidden(true)

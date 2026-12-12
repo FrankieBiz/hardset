@@ -233,6 +233,57 @@ struct ExerciseCorrectionTests {
     #expect(ExerciseLogState.primarySlotID(in: [blank]) == nil)
   }
 
+  // MARK: - The entry target
+
+  @Test("A first set with no history makes its weight the next action")
+  func entryTargetIsTheBlankFirstSet() {
+    let blank = empty(plannedSets: 2)
+    #expect(ExerciseLogState.entrySlotID(in: [blank]) == blank.slots[0].id)
+  }
+
+  @Test("The entry target skips a blank warm-up for the working set behind it")
+  func entryTargetSkipsABlankWarmup() {
+    var state = empty(plannedSets: 1)
+    state.appendSlot(isWarmup: true)
+    let working = state.slots.first { !$0.isWarmup }?.id
+    #expect(state.slots.first?.isWarmup == true)
+    #expect(ExerciseLogState.entrySlotID(in: [state]) == working)
+  }
+
+  @Test("No entry target while any row can be logged, so the screen has one accent")
+  func entryTargetYieldsToTheLogControl() {
+    let blank = empty(plannedSets: 2)
+    let prefilled = ExerciseLogState.build(
+      exerciseID: exercise, machineID: machine, exerciseName: "Press",
+      snapshot: snapshot(prior([(100, 8)], machineID: machine))
+    )
+    #expect(ExerciseLogState.primarySlotID(in: [blank, prefilled]) != nil)
+    #expect(ExerciseLogState.entrySlotID(in: [blank, prefilled]) == nil)
+    #expect(ExerciseLogState.entrySlotID(in: [prefilled]) == nil)
+  }
+
+  @Test("A row the lifter has started typing into is not an entry target")
+  func entryTargetNeedsABlankRow() {
+    var state = empty(plannedSets: 1)
+    state.slots[0].draft = SetEntryDraft(weightKg: 100, reps: nil)
+    #expect(ExerciseLogState.primarySlotID(in: [state]) == nil)
+    #expect(ExerciseLogState.entrySlotID(in: [state]) == nil)
+  }
+
+  @Test("The entry target follows the workout to the next blank movement, and ends with none")
+  func entryTargetFollowsTheWorkout() {
+    var first = empty(plannedSets: 1)
+    first.slots[0].draft = SetEntryDraft(weightKg: 100, reps: 8)
+    first.markLogged(slotID: first.slots[0].id, setID: SetID(), completedAt: now)
+    let second = ExerciseLogState.build(
+      exerciseID: ExerciseID(), exerciseName: "Curl", snapshot: .empty(capturedAt: now),
+      plannedSets: 1
+    )
+    #expect(ExerciseLogState.entrySlotID(in: [first, second]) == second.slots[0].id)
+    #expect(ExerciseLogState.entrySlotID(in: [first]) == nil)
+    #expect(ExerciseLogState.entrySlotID(in: []) == nil)
+  }
+
   // MARK: - Removing rows
 
   @Test("Only an unlogged row can be removed")
