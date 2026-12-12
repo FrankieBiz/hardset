@@ -32,35 +32,18 @@
       ]
     }
 
-    /// The column as the Train tab draws it: the saved workouts, the empty "Start workout", then the
-    /// controls that follow it. The start is drawn here as the screen draws it, primary with nothing
-    /// saved and secondary under the workouts, so the render shows the order a lifter meets the
-    /// controls in, with the screen's own spacing between the groups.
+    /// The start as the Train tab draws it: the one primary Start, the line under it and "All
+    /// workouts". The menu's rows are the system's and are not drawn until it is opened, so the
+    /// render shows what a lifter meets on the screen itself.
     private static func cards(
-      _ cards: [WorkoutCard], canRepeatLast: Bool = true,
-      failedStartTemplate: TemplateID? = nil, failedStartMessage: String? = nil,
-      repeatFailure: String? = nil
+      _ cards: [WorkoutCard], canRepeatLast: Bool = true, failureMessage: String? = nil
     ) -> some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
-          if !cards.isEmpty {
-            WorkoutCardsView(
-              cards: cards, failedStartTemplate: failedStartTemplate,
-              failedStartMessage: failedStartMessage,
-              onStart: { _ in }, onEdit: { _ in }, onHistory: { _ in })
-          }
-          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            Button {
-            } label: {
-              Label("Start workout", systemImage: "play.fill")
-                .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(HardsetButtonStyle(cards.isEmpty ? .primary : .secondary, size: .logger))
-            WorkoutCardActions(
-              canRepeatLast: canRepeatLast, repeatFailure: repeatFailure,
-              onRepeatLast: {}, onNew: {})
-          }
-        }
+        WorkoutCardsView(
+          cards: cards, showsOptions: true, canRepeatLast: canRepeatLast,
+          failureMessage: failureMessage,
+          onStartEmpty: {}, onStart: { _ in }, onRepeatLast: {}, onNew: {},
+          onEdit: { _ in }, onHistory: { _ in })
         .padding(Tokens.Spacing.loose)
       }
       .background(Tokens.Color.canvas.ignoresSafeArea())
@@ -78,7 +61,7 @@
       ) { Self.cards(Self.rotation) }
     }
 
-    /// With nothing saved there are no cards: the empty start, then the ways to make a workout.
+    /// With nothing saved the primary button starts an empty workout, in the same place.
     @Test func noWorkoutsAndNothingToRepeat() async throws {
       try await Snapshot.capture("kit-workoutcards-empty-dark", size: Self.phone) {
         Self.cards([], canRepeatLast: false)
@@ -94,18 +77,14 @@
       ) { Self.cards(Self.rotation) }
     }
 
-    /// B1: a start that failed is said under the control that asked for it, and names the workout.
-    /// The old single banner sat below every card and both Start controls, so a tap on a card with
-    /// several above it looked like nothing had happened.
+    /// B1: a start that failed is said in view, under the primary block, and names the workout,
+    /// whichever control asked: the primary Start or a row in "All workouts".
     @Test func aFailedStartIsSaidUnderItsControl() async throws {
-      let rotation = Self.rotation
-      let failing = rotation[1]
+      let failing = Self.rotation[1]
       try await Snapshot.capture("kit-workoutcards-start-failed-dark", size: Self.tall) {
         Self.cards(
-          rotation,
-          failedStartTemplate: failing.id,
-          failedStartMessage: "Could not start “\(failing.name)”. Nothing has been lost — try its Start again.",
-          repeatFailure: "Could not start your last workout again. Nothing has been lost — try again.")
+          Self.rotation,
+          failureMessage: "Could not start “\(failing.name)”. Nothing has been lost — try its Start again.")
       }
     }
 
