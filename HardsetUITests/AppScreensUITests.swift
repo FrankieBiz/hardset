@@ -196,8 +196,9 @@ final class AppScreensUITests: XCTestCase {
   /// measured the top of Finish while the tip sat about 140 pt above it. Set 1's check is placed just
   /// above the stack before it is tapped, so Set 2 starts under the stack and only the app's own move
   /// after the log can bring it into view. Nothing scrolls between the log and the assertions: the
-  /// only wait is for the app's own scroll to finish. Straight after the log, before that move, Set
-  /// 1's logged control must still be in view above the stack: the stamp is not covered.
+  /// only wait is for the app's own scroll to finish. Until that move, Set 1's logged control must
+  /// still be in view above the stack: the stamp is not covered. It is checked against where the log
+  /// control was, because no query is quick enough to land before the move.
   ///
   /// Every tap lands at a point read from the row's frame and held inside the visible list, below the
   /// status bar and above the stack. A stacked row is about a third of the screen, so "hittable"
@@ -359,28 +360,37 @@ final class AppScreensUITests: XCTestCase {
        "set 2 starts under the stack: \(pending.frame.maxY > topBefore)", "rest running: \(restRunning)"],
       for: "AX3 next set: before the log")
     capture(app, before)
+    // Where the seal will be stamped: the log control's place, which the list keeps until the follow.
+    let stampFrame = check.frame
     check.tap()
     let saved = row(1, logged: true)
     XCTAssertTrue(saved.waitForExistence(timeout: 10), "Set 1 must be saved.")
 
-    // Straight after the log, before the follow: the seal just stamped is in view, above the stack
-    // and under the top of the list. The follow can only move it up, never under the stack.
+    // The seal just stamped is not covered before the follow. A query here cannot be made to land
+    // before the follow (the first run read Set 1 after it had moved: element queries take longer
+    // than the 0.45 s the follow waits), so this is proved from what does not depend on timing: the
+    // list holds still until the follow, so the seal is stamped where the log control was, which was
+    // in the visible list above the stack (asserted before the tap), and what the log adds to the
+    // stack must not reach up to that place. The follow then only moves the seal up, so it is never
+    // under the stack after it either; it may leave the top of the list, which is the follow working.
     let seal = saved.buttons["Logged"]
     XCTAssertTrue(seal.exists, "The saved row must carry its logged control.")
     let sealFrame = seal.frame
     let topAtLog = stackTop()
     recordFrameReadings(
-      ["set 1 logged control: \(sealFrame)", "stack top: \(topAtLog.map { "\($0)" } ?? "none")"],
+      ["set 1 stamped at: \(stampFrame)", "set 1 logged control now: \(sealFrame)",
+       "stack top: \(topAtLog.map { "\($0)" } ?? "none")"],
       for: "AX3 next set: at the log")
     guard let topAtLog else {
       XCTFail("The pinned stack could not be located after the log.")
       return
     }
     XCTAssertLessThanOrEqual(
+      stampFrame.maxY, topAtLog,
+      "The stack after the log (top \(topAtLog)) must not cover where Set 1's seal was stamped, \(stampFrame).")
+    XCTAssertLessThanOrEqual(
       sealFrame.maxY, topAtLog,
-      "Set 1's logged control \(sealFrame) must not be covered by the stack, which starts at \(topAtLog).")
-    XCTAssertGreaterThanOrEqual(
-      sealFrame.minY, visibleTop(), "Set 1's logged control must still be in the visible list.")
+      "Set 1's logged control \(sealFrame) must not be under the stack, which starts at \(topAtLog).")
 
     // No scrolling from here. The next set is the row the lifter logs next.
     let next = row(2, logged: false)
