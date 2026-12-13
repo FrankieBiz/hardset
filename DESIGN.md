@@ -67,8 +67,8 @@ beneath it is never glass.
   `chalkDim`. Certainty is a phrase, not a coloured capsule (see `CertaintyBadge`). The finish
   confirmation's primary button is the one other plate-blue fill, and it exists only while the
   lifter is answering that question.
-- **When nothing can be logged yet, the accent is on the weight to type (item 98; proposed, for
-  the owner to confirm and record in `DECISIONS.md`).** A lifter's first set of a movement with no history is blank: nothing
+- **When nothing can be logged yet, the accent is on the weight to type (item 98; confirmed by the
+  owner and recorded as D33 in `DECISIONS.md`).** A lifter's first set of a movement with no history is blank: nothing
   prefilled it, so no row is loggable, no log control holds the accent, and the screen had no
   marked first action at all while its biggest filled control was "Discard this workout". So the
   accent is tied to the workout's next action and not only to a log control. When no set in the
