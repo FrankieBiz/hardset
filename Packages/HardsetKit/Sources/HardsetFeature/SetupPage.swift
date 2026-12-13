@@ -3,7 +3,11 @@ import HardsetStore
 import HardsetUI
 import SwiftUI
 
-/// The last page of the first launch: "Before your first set." Units and gym, then "Start logging".
+/// The last page of the first launch: "Before your first set." Units and gym, then "Go to Train".
+///
+/// The button names where it goes. It was "Start logging", which promised a workout and landed on
+/// Train asking the same question again, so the first run ended twice; Train's "Start workout" is
+/// the one start.
 ///
 /// Units are two selection rows that edit the app's one stored preference directly, so a choice
 /// here is the choice Settings shows. A lifter who already has gyms sees them as selection rows
@@ -18,7 +22,7 @@ struct SetupPage: View {
   let onStart: () -> Void
 
   @FocusState private var isNameFocused: Bool
-  /// Counts the times "Start logging" did not close Setup. `model.setupError` keeps the same words
+  /// Counts the times "Go to Train" did not close Setup. `model.setupError` keeps the same words
   /// when a retry fails the same way, so it cannot tell VoiceOver a second failure happened.
   @State private var failedStarts = 0
 
@@ -42,7 +46,7 @@ struct SetupPage: View {
     .scrollBounceBehavior(.basedOnSize)
     .scrollDismissesKeyboard(.interactively)
     .safeAreaInset(edge: .bottom) {
-      Button("Start logging") {
+      Button("Go to Train") {
         isNameFocused = false
         if model.completeSetup() { onStart() } else { failedStarts += 1 }
       }

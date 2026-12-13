@@ -72,7 +72,6 @@ public struct PitchSetRowDemo: View {
   @State private var second: SetEntryDraft
   @State private var firstLogged: Bool
   @State private var secondLogged = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   /// The set the demo says was done last time. Round in the unit it is read in: 60 kg, or 135 lb
   /// on a pounds phone, rather than a converted 132.28 lb.
@@ -102,18 +101,20 @@ public struct PitchSetRowDemo: View {
       SetRowView(
         draft: $first, ordinal: 0, isLogged: firstLogged, isNext: !firstLogged, unit: unit,
         previous: lastTime,
-        onLog: {
-          withAnimation(Tokens.Motion.adaptive(Tokens.Motion.reveal, reduceMotion: reduceMotion)) {
-            firstLogged = true
-          }
-        })
+        // No animated transaction: the log moment is the row's own, as in the logger. The figures
+        // go to chalk in the frame the set is logged, the seal stamps on `Motion.stamp`, and the
+        // clank plays once (`LogMoment`). A transaction here faded the figures over the reveal,
+        // which the logger never does.
+        onLog: { firstLogged = true })
       if firstLogged {
         SetRowView(
           draft: $second, ordinal: 1, isLogged: secondLogged, isNext: !secondLogged, unit: unit,
           previous: lastTime,
           onLog: { secondLogged = true }
         )
-        .transition(.opacity)
+        // The second beat: the next set arrives as the rest bar and the mark do after a real log,
+        // 120 ms after the stamp, and together with it under Reduce Motion.
+        .hardsetArrival(beat: .follow)
       }
     }
   }

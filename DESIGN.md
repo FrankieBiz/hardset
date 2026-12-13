@@ -67,6 +67,20 @@ beneath it is never glass.
   `chalkDim`. Certainty is a phrase, not a coloured capsule (see `CertaintyBadge`). The finish
   confirmation's primary button is the one other plate-blue fill, and it exists only while the
   lifter is answering that question.
+- **When nothing can be logged yet, the accent is on the weight to type (item 98; proposed, for
+  the owner to confirm and record in `DECISIONS.md`).** A lifter's first set of a movement with no history is blank: nothing
+  prefilled it, so no row is loggable, no log control holds the accent, and the screen had no
+  marked first action at all while its biggest filled control was "Discard this workout". So the
+  accent is tied to the workout's next action and not only to a log control. When no set in the
+  workout can be logged, the keypad is down and the first working set still to log, in workout
+  order, holds neither figure and was prefilled by neither last time nor a target, that set's empty
+  weight is the next action: its dash reads in `chalk` and a 2 pt `plateBlue` rule (`Stroke.selected`)
+  sits under it where the editing rule would, so the dash reads as a blank to fill in.
+  `ExerciseLogState.entrySlotID` decides it beside `primarySlotID` and is `nil` whenever any row is
+  loggable, so the screen still has one accent, and it leaves the moment the keypad opens or the
+  field holds a figure. A blank warm-up is skipped, as the log control's accent skips it. The rule
+  is a shape as well as a hue, and the row says it in words to VoiceOver ("enter a weight next") and
+  answers to "Enter weight" for Voice Control. It adds no token, size or motion.
 - **Numbers are the hero, and size is earned by being a measurement.** Weights, reps and rest are
   set in SF Pro Condensed with tabular figures: large, narrow and steady, like stamped plates or a
   scale readout. A number the lifter typed or the app counted is large, up to an 88 pt monument (72
@@ -374,7 +388,10 @@ Rules, each of which a future change has to break on purpose:
 - **Nothing else is this theatrical.** No other control stamps, springs with bounce, or sequences a
   second beat. A new use of `Motion.stamp` or of `hardsetArrival(beat: .follow)` outside the set a
   lifter just logged is a change to this section first. A failure, a stale-workout notice and every
-  other message stay on the plain reveal.
+  other message stay on the plain reveal. The one use outside the logger is the first pitch's
+  demo, which is the log moment demonstrated: its log has no animated transaction, so the figures
+  cut to `chalk` and the seal stamps as in the logger, and the demo's next set arrives on the follow
+  beat as the rest bar does after a real log (item 98).
 
 What this does not claim: that it feels right. The sequence and the Reduce Motion variant are
 checked as data and in the code; the felt alignment of the clank with the stamp is a device check
@@ -565,6 +582,9 @@ Selection rows, the unit switch and pickers stay silent.
 - **Arrival** (`hardsetArrival()`): the one public modifier that carries a message's
   insertion-only opacity reveal on `Motion.reveal`, with no animated transaction. The pickers and
   the name entry sheet and the session use it; the root screens adopt it when they are rebuilt.
+  Train's start-failure banner uses it, with no container animation around it. Two first-screen
+  arrivals use it as well (item 98): the app arriving over the startup line, and Train's gym line and
+  start controls arriving when the workout is prepared, under a header that was already drawn.
 - **Ledger** (`StatLedger`): a row of labelled figures separated by hairlines, used for session
   totals. Its values are `figureXL`, 44 pt, because each is a count or a sum of what was logged. The
   columns are the width of their figures, so a five-digit volume has room. Three figures take one
@@ -890,7 +910,9 @@ Selection rows, the unit switch and pickers stay silent.
 - **Setup** (`SetupPage`): "Before your first set." Two selection rows for the unit, which edit the
   stored preference in place, and the gym: existing gyms as selection rows with one preselected, or
   for a new lifter one name field that may stay blank. A failed save stays on the page with the
-  reason and the typed name kept.
+  reason and the typed name kept. Its button reads "Go to Train", which is where it goes: it was
+  "Start logging", which promised a workout and landed on Train asking the same question, so the
+  first run ended twice. Train's Start is the one start (item 98).
 - **Text entry** (`entryFieldChrome`): raised fill, control border, and a 2 pt plate blue ring that
   fades in on focus. Used by the search field and the name entry sheet. An input keeps its outline,
   because it is identified by its box.
@@ -901,7 +923,13 @@ Selection rows, the unit switch and pickers stay silent.
   they separate; the totals are a section label and a ledger with no card. The rest bar and the
   record notice are panels. The screen's contents are, top to bottom: the header, the gym line,
   the movements, one "Add movement" inline control, the totals and the finish control; nothing
-  on it is a card except the stale-workout notice, which holds buttons.
+  on it is a card except the stale-workout notice, which holds buttons. With nothing logged the
+  finish control is "Discard this workout": a `secondary` 56 pt button while the workout has no
+  movement, and once a movement is on the screen a 56 pt inline control in `provenance` medium and
+  `chalkDim` with its trash glyph, so the first set leads and not the way out (item 98). It is
+  still in the bottom inset and still in the "…" menu, and outlined under Increase Contrast and
+  Button Shapes as every inline control is. Not the `quiet` button: its plate blue would be a second
+  accent.
 - **Set row**: the figures are the content. Weight and reps are the `figureXL` role, 44 pt, the
   largest text on the card, tabular and set tight, in a 64 pt row, with a quiet multiply sign
   between them in `provenance` and `chalkDim`: weight ends at the sign and reps begin after it, so
@@ -1096,8 +1124,12 @@ components rather than native spinners.
   the whole resource set succeeds. A failure uses `HardsetEmptyState` with an explicit retry
   action in `HardsetButtonStyle(.primary)`. A disappearing scene does not restart or cancel
   process-owned preparation.
-- Neither adds motion or colour-only feedback, so Reduce Motion users see the same immediate
-  state changes.
+- The interface arrives over the startup line by `hardsetArrival()`: it fades in on
+  `Motion.reveal` while the line leaves at once (item 98). Train's preparing state draws the start
+  screen's own header, Library and Settings included, with the quiet line where the Start will
+  be, so the header never changes; when the workout is ready the line leaves and the gym line and
+  the start controls arrive the same way. Returning from a workout is unchanged, a cut. Neither
+  adds colour-only feedback, and under Reduce Motion both are instant.
 
 - Root readiness: catalog, workout recovery and gym options must load successfully
   before a new workout is offered. Use `HardsetLoadingState` and the existing

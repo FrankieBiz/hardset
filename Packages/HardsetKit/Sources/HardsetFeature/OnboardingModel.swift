@@ -34,7 +34,7 @@ public final class OnboardingModel {
   /// The name typed for a first gym, used only when no gym exists yet. Blank is allowed.
   public var gymName = ""
 
-  /// Why Setup could not read or save, in the lifter's words. Shown above "Start logging".
+  /// Why Setup could not read or save, in the lifter's words. Shown above "Go to Train".
   public private(set) var setupError: String?
 
   /// The gym Setup settled on, once `completeSetup()` has succeeded. `nil` means none was named.

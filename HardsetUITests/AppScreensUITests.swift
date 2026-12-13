@@ -778,7 +778,7 @@ final class AppScreensUITests: XCTestCase {
     XCTAssertFalse(app.buttons["Skip"].exists, "Setup is where skip leads")
     capture(app, "60-onboarding-setup")
     audit(app, screen: "onboarding setup")
-    app.buttons["Start logging"].tap()
+    app.buttons["Go to Train"].tap()
     guard waitForStartScreen(app) else { return }
     capture(app, "61-onboarding-done")
 

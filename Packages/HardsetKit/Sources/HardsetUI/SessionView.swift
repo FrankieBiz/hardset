@@ -736,6 +736,7 @@ public struct SessionView: View {
       // as ready, in chalk.
       decidesAccent: true,
       accentedSlotID: accentSlotID,
+      entryTargetSlotID: entryTargetSlotID,
       allowsCorrection: onCorrectSet != nil,
       editingSlotID: editsThisCard ? keypad?.slotID : nil,
       editingField: editsThisCard ? keypad?.field : nil,
@@ -1291,15 +1292,29 @@ public struct SessionView: View {
     } else if loggedSetCount == 0, onDiscard != nil {
       // Nothing has been logged, so there is nothing to finish. Discard is the only honest way
       // out, and its confirmation says nothing is lost and it will not appear in History.
-      Button {
+      let button = Button {
         requestDiscard()
       } label: {
         // "This workout", not the menu's "Discard workout": the two are on screen together in an
         // empty workout, and one name for two controls is a name that cannot be tapped by voice.
         Label("Discard this workout", systemImage: "trash")
       }
-      .buttonStyle(HardsetButtonStyle(.secondary, size: .logger))
-      .hardsetArrival()
+      if exercises.isEmpty {
+        button
+          .buttonStyle(HardsetButtonStyle(.secondary, size: .logger))
+          .hardsetArrival()
+      } else {
+        // Once a movement is on the screen the next thing to do is its first set, and a filled,
+        // full-width Discard was the most prominent control on a first workout. It becomes a quiet
+        // line of type, still in reach and still in the "…" menu, so the set row leads. `chalkDim`
+        // and not the quiet button's plate blue: the screen's one accent is the set's.
+        button
+          .font(Tokens.Text.provenance.weight(.medium))
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .buttonStyle(InlineControlStyle(minHeight: Tokens.loggerTapTarget, alignment: .leading))
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .hardsetArrival()
+      }
     } else if loggedSetCount > 0 {
       finishButton
     }
@@ -1473,6 +1488,13 @@ public struct SessionView: View {
   /// up its own primary action, Next or Log set, is the accent, and no row has it.
   private var accentSlotID: UUID? {
     keypad == nil ? ExerciseLogState.primarySlotID(in: exercises) : nil
+  }
+
+  /// The row whose empty weight wears the accent when no row can be logged: a first set with no
+  /// history, which otherwise left the screen with nothing marked to do (`ExerciseLogState.entrySlotID`).
+  /// `nil` whenever a log control has the accent and while the keypad is up, so there is one.
+  private var entryTargetSlotID: UUID? {
+    keypad == nil ? ExerciseLogState.entrySlotID(in: exercises) : nil
   }
 
   private func slot(exerciseID: UUID, slotID: UUID) -> SetSlot? {
