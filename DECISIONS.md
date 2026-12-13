@@ -345,3 +345,19 @@ Planned as part of this series and cited by number in none of the source, tests,
 requests or commit messages in the repository, so there is nothing to record without inventing a
 ruling. A pull request noted this gap for D30 to D35 as a group. The owner's ruling, if one was made,
 belongs here.
+
+### D33. When nothing can be logged yet, the accent is on the weight to type
+
+Confirmed by the owner on 2026-12-13 (item 98), built in PR #85 and merged as `e7247da`. The number
+is free: D30 to D35 were planned as a group and no ruling for 33 was cited anywhere, so this is the
+first one recorded under it. A lifter's first working set of a movement with no history is blank,
+and before this ruling no screen marked a first action while its largest filled control was
+"Discard this workout". The rule is that, when no set in a workout can be logged, the keypad is
+down, and the first working set still to log (in workout order) holds neither a figure nor a
+prefill, that set's empty weight is the next action. Its dash reads in `chalk`, with a 2 pt
+`plateBlue` rule (`Stroke.selected`) under it where the editing rule would sit. It rules out a
+second accent on the screen, a warm-up being marked, and a motion or token added for this. The rule
+leaves the moment the keypad opens or the field holds a figure. Decided by `ExerciseLogState.entrySlotID`,
+which is `nil` whenever any row is loggable. The row speaks it to VoiceOver ("enter a weight next")
+and answers to "Enter weight" for Voice Control. Cited in `DESIGN.md` (Point of view, plate colour rules) and in
+`Packages/HardsetKit/Tests/HardsetCoreTests/ExerciseCorrectionTests.swift`.

@@ -18,8 +18,8 @@ physical iPhone, in the gym lighting where it matters.
       segments read high, moderate, low, not evaluated. The rest bar counts down and −15, +15, pause
       and skip each answer with a selection tick.
 - [ ] **Setup.** On an install that already has a gym, the unit and the gym are preselected and no
-      name field appears. On a fresh install a blank gym name starts logging.
-- [ ] **Reduce Motion, VoiceOver and the largest Dynamic Type** each reach "Start logging".
+      name field appears. On a fresh install a blank gym name goes to Train.
+- [ ] **Reduce Motion, VoiceOver and the largest Dynamic Type** each reach "Go to Train".
 
 ## The daily app
 
