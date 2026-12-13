@@ -67,6 +67,20 @@ beneath it is never glass.
   `chalkDim`. Certainty is a phrase, not a coloured capsule (see `CertaintyBadge`). The finish
   confirmation's primary button is the one other plate-blue fill, and it exists only while the
   lifter is answering that question.
+- **When nothing can be logged yet, the accent is on the weight to type (item 98; proposed, for
+  the owner to confirm and record in `DECISIONS.md`).** A lifter's first set of a movement with no history is blank: nothing
+  prefilled it, so no row is loggable, no log control holds the accent, and the screen had no
+  marked first action at all while its biggest filled control was "Discard this workout". So the
+  accent is tied to the workout's next action and not only to a log control. When no set in the
+  workout can be logged, the keypad is down and the first working set still to log, in workout
+  order, holds neither figure and was prefilled by neither last time nor a target, that set's empty
+  weight is the next action: its dash reads in `chalk` and a 2 pt `plateBlue` rule (`Stroke.selected`)
+  sits under it where the editing rule would, so the dash reads as a blank to fill in.
+  `ExerciseLogState.entrySlotID` decides it beside `primarySlotID` and is `nil` whenever any row is
+  loggable, so the screen still has one accent, and it leaves the moment the keypad opens or the
+  field holds a figure. A blank warm-up is skipped, as the log control's accent skips it. The rule
+  is a shape as well as a hue, and the row says it in words to VoiceOver ("enter a weight next") and
+  answers to "Enter weight" for Voice Control. It adds no token, size or motion.
 - **Numbers are the hero, and size is earned by being a measurement.** Weights, reps and rest are
   set in SF Pro Condensed with tabular figures: large, narrow and steady, like stamped plates or a
   scale readout. A number the lifter typed or the app counted is large, up to an 88 pt monument (72
@@ -374,7 +388,10 @@ Rules, each of which a future change has to break on purpose:
 - **Nothing else is this theatrical.** No other control stamps, springs with bounce, or sequences a
   second beat. A new use of `Motion.stamp` or of `hardsetArrival(beat: .follow)` outside the set a
   lifter just logged is a change to this section first. A failure, a stale-workout notice and every
-  other message stay on the plain reveal.
+  other message stay on the plain reveal. The one use outside the logger is the first pitch's
+  demo, which is the log moment demonstrated: its log has no animated transaction, so the figures
+  cut to `chalk` and the seal stamps as in the logger, and the demo's next set arrives on the follow
+  beat as the rest bar does after a real log (item 98).
 
 What this does not claim: that it feels right. The sequence and the Reduce Motion variant are
 checked as data and in the code; the felt alignment of the clank with the stamp is a device check
@@ -565,6 +582,9 @@ Selection rows, the unit switch and pickers stay silent.
 - **Arrival** (`hardsetArrival()`): the one public modifier that carries a message's
   insertion-only opacity reveal on `Motion.reveal`, with no animated transaction. The pickers and
   the name entry sheet and the session use it; the root screens adopt it when they are rebuilt.
+  Train's start-failure banner uses it, with no container animation around it. Two first-screen
+  arrivals use it as well (item 98): the app arriving over the startup line, and Train's gym line and
+  start controls arriving when the workout is prepared, under a header that was already drawn.
 - **Ledger** (`StatLedger`): a row of labelled figures separated by hairlines, used for session
   totals. Its values are `figureXL`, 44 pt, because each is a count or a sum of what was logged. The
   columns are the width of their figures, so a five-digit volume has room. Three figures take one
@@ -574,15 +594,16 @@ Selection rows, the unit switch and pickers stay silent.
   fall to the same two columns. At accessibility sizes each takes a line. An item marked `isEstimate` is drawn at `readout`. A ledger may lead with one
   monument, above the columns, when its screen has one, and says which kind it is (`MonumentKind`):
   `.subject`, 88 pt, where the screen's subject is the number, and `.aside`, 72 pt, where it is an
-  action. Train's last-workout section leads with its volume as an aside and leaves sets and reps in
-  the columns, and with no volume, as in a bodyweight session, it has no monument.
+  action. Train's last-workout section draws its volume as an aside with no columns, and puts sets
+  and reps in one line of text under it; with no volume, as in a bodyweight session, it has no
+  monument and the counts are the columns.
 - **Empty and loading states**: explain what is missing and what to do next; loading is a quiet line
   of text, not a spinner. An empty slot is drawn with a dashed outline, the app's one mark for
   "nothing here yet": the empty-state socket, the workout editor's "Add movement" slot and the rule
   under "Not evaluated". The live session draws none: its "Add movement" is an inline control, a
   warm-up's ordinal is a plain "W", and an incomplete set's log control is an empty square. A screen
   that has dropped its containers asks `HardsetEmptyState` for `.quiet`, the same symbol and words
-  with no socket, and Train's "No sessions yet" is plain left-aligned type with no symbol.
+  with no socket, and Train draws nothing in place of a last workout it does not have.
 - **Tags versus chips**: a chip can be tapped and is a raised fill with an action label; a tag
   (modality, "Recent", "Custom", an untrained muscle) is flat `steelRaised`, so it never imitates a
   control. At
@@ -609,6 +630,15 @@ Selection rows, the unit switch and pickers stay silent.
   there: loading is a quiet line, a failed read says so in `HardsetEmptyState` with the quiet style, and
   neither draws an empty library. The one accent on the screen is the "New movement" plus in the bar,
   which is the screen's primary action. It adds no token and no motion.
+- **Library usage line** (`LibraryUsage`, `CatalogSeeder.libraryUsage`): under a movement's muscles and
+  equipment, a dim `provenance` line says how many working sets the lifter has logged on it and when it
+  was last done, in `LastDoneText`'s words ("38 working sets · last done 12 days ago"). Imported sets are
+  counted apart and never added to the native count ("· 42 imported sets"), and an imported-only movement
+  says its count with no "last done", because imported history is not the lifter's live baseline. Warm-ups
+  are not working sets, so a movement with only warm-ups, or nothing logged, draws no line at all — never
+  "0 sets", "not done yet" or a dash. Future-dated sets are in the count but never in "last done" (D31); a
+  movement whose only native sets are in the future says just its count. The line is a fact read from what
+  was logged, never a target, a judgement or a nudge, and it adds no token, control or motion.
 - **Movement editor** (`MovementEditorSheet`, `MovementEditorDraft`): a name field in `entryFieldChrome`,
   body-part chips, a `SelectionRow` per muscle where the body part has more than one, up to three optional
   secondary muscles chosen from chips (each counts half a set), and the equipment as chips. Chips wrap
@@ -626,51 +656,59 @@ Selection rows, the unit switch and pickers stay silent.
   `caption` under "Equipment" saying that no max is estimated until the lifter says what the load is.
   Saving without choosing leaves the equipment as it was, so naming a body part never declares
   equipment; only a chip the lifter taps does.
-- **Train start screen** (`HardsetRootView.startView`, `WorkoutCardsView`): nothing on it is boxed.
-  Top to bottom: the header, with Library and Settings as `.bare` header glyphs and the gym as the
-  header's own line; the saved workouts; the empty "Start workout", its sentence, and the two
-  controls that follow it; then, under a hairline, the last workout. The gym line is the live
-  session's gym chip: a pin, "Training at" and the name in `chalkDim`, and a chevron that says it
-  opens the list, wrapping rather than truncating a long name; with no gym it is "Add a gym to track machines" in full `chalk` with a plus and its
-  reason in `caption` under it, an invitation and not a warning. Its accessible name is unchanged,
-  and Voice Control also answers to "Change gym". The last workout is a section label and one
-  button: the workout's title (or its date) in `headline`, its length in `figure` with a clock, said
-  as a length and never as a clock face ("2 min", "1 h 44 min", nothing under a minute, so "1:44" is
-  never read as an hour and forty-four minutes; History says it the same way), a
-  chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb volume"
-  beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as labelled on
-  each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines the working sets
-  were on, and say only "Sum of weight × reps" when none was on a machine), so a bare "800 lb"
-  is never read as a lift or as a force measured at a handle:
-  the subject of this screen is starting a workout, so the number sits beside the action and does not outrank it)
-  over a `StatLedger` of working sets and reps at `figureXL`, and the movements in `label` and
-  `chalkDim`. With no volume, as in a bodyweight session, there is no monument and the ledger is
-  the counts. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as
-  its own control and never inside it, an inline "Worked from" opens the sets the volume was summed
-  from. With no finished workout, "No sessions yet" is left-aligned type under the same hairline and no symbol. The one
-  accent is the primary Start: the up-next workout's when one is saved, the empty "Start workout"
-  otherwise. It adds no token and no motion.
-- **Workout cards** (`WorkoutCardsView`, `WorkoutCard`): the Train tab's saved workouts, drawn without
-  cards. The workout done longest ago, or never, is the up-next workout, type on the canvas, with its
-  name in `title`, "3 movements" in `label` and a context line in `provenance`: "Up next · last done 4
-  days ago · beat 4 of 6 last time". Its one `primary` 56 pt button reads "Start" and the name;
-  starting is a single tap with no confirmation, because the lifter is standing at a machine. Under it
-  is "Edit", an inline control in `chalkDim`. It is the screen's one primary button: while a saved
-  workout is shown, the empty "Start workout" below it steps down to `secondary`. The other workouts
-  are rows under a "Your workouts" label, each under a hairline: the name in `headline` and its line
-  in `provenance`, with "Start" in `chalk` and "Edit" in `chalkDim` as inline controls at the
-  trailing edge. The empty "Start workout" follows the workouts, and under it are the inline controls
-  "Repeat last workout", only when a finished workout of the lifter's own exists (an imported one does
-  not count), and "New saved workout", which opens the plan editor and starts nothing. "Repeat" keeps
-  the logger's 56 pt region, because it starts a workout; "New saved workout" is 44 pt. They sit
-  below the start and never above it, and the editor's control says it makes a saved workout, so a
-  lifter in a hurry cannot take it for starting one (`WorkoutCardActions`). Nothing is claimed that
-  was not measured: "beat 4 of 6" appears only when something was compared, and only on the workout
-  it belongs to. The order is the rotation, never a schedule or a streak. A workout counts as done,
-  for the rotation, the last-done day, "last time" and "Repeat last workout" alike, only when it
-  finished with a working set: an accidental Start finished with nothing logged,
-  or with warm-ups only, leaves all of them where they were. At accessibility sizes a row's controls
-  stack under its text. It adds no token and no motion.
+- **Train start screen** (`HardsetRootView.startView`, `WorkoutCardsView`): nothing on it is boxed,
+  and it carries one decision. Top to bottom: the header, "Train" with no date line, with Library and
+  Settings as `.bare` header glyphs and the gym as the header's own line; the one primary Start, the
+  line under it and "All workouts"; then, under a hairline, the last workout. The Start is the first
+  control in the column in every state, so it never moves: it starts the up-next saved workout and
+  names it ("Start Upper B") when one is saved, and otherwise reads "Start workout" and starts an empty
+  one, which is also what it does before the saved workouts have been read and when that read failed.
+  The gym line is the live session's gym chip: a pin, "Training at" and the name in `chalkDim`, and a
+  chevron that says it opens the list, wrapping rather than truncating a long name; with no gym it is
+  "Add a gym to track machines" in full `chalk` with a plus, an invitation and not a warning, whose own
+  words carry the reason (the sentence about gyms and machines is in the "Add a gym" sheet). Its
+  accessible name is unchanged, and Voice Control also answers to "Change gym". The last workout is a
+  section label and one button: the workout's title (or its date) in `headline`, its length in
+  `figure` with a clock, said as a length and never as a clock face ("2 min", "1 h 44 min", nothing
+  under a minute, so "1:44" is never read as an hour and forty-four minutes; History says it the same
+  way), a chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb
+  volume" beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as
+  labelled on each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines
+  the working sets were on, and say only "Sum of weight × reps" when none was on a machine), so a bare
+  "800 lb" is never read as a lift or as a force measured at a handle: the subject of this screen is
+  starting a workout, so the number sits beside the action and does not outrank it), then the counts as
+  one line in `label` and `chalkDim` with tabular digits, "6 working sets · 48 reps", so no second tier
+  of large figures competes with it. The movements are on the receipt the block opens. With no volume,
+  as in a bodyweight session, there is no monument and a `StatLedger` of the counts at `figureXL` takes
+  its place. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as its
+  own control and never inside it, an inline "Worked from" opens the sets the volume was summed from.
+  With no finished workout the section is not drawn at all: the Start already says what to do, and a
+  heading that only said "nothing yet" repeated it. The one accent is the primary Start. It adds no
+  token and no motion.
+- **Workout cards** (`WorkoutCardsView`, `WorkoutCard`): the Train tab's start, drawn without cards.
+  The workout done longest ago, or never, is the up-next workout, and it owns the screen's one
+  `primary` 56 pt button, which reads "Start" and the name; starting is a single tap with no
+  confirmation, because the lifter is standing at a machine. Under it, one line in `provenance` and
+  `chalkDim` says what the tap starts: "6 movements · Up next · last done 4 days ago · beat 4 of 6 last
+  time", or, with nothing saved, "Starts empty. Add movements as you go." A failed start, whichever
+  control asked for it, is an error banner under that line, naming what did not start. Under it,
+  "All workouts" is an inline control, `provenance` medium in `chalk` with a list glyph and a down
+  chevron, 44 pt, that opens a system menu, so its rows, Dynamic Type, VoiceOver and motion are the
+  system's own and the order is fixed. Its first section starts things: each other saved workout,
+  "Start Upper A" over its movements and last-done line, in rotation order; "Start an empty workout"
+  when a saved one holds the primary button; and "Repeat last workout", only when a finished workout of
+  the lifter's own exists (an imported one does not count). Its second section plans: "Edit Upper B" and
+  "History of Upper B" for a single saved workout, or "Edit a saved workout" and "Saved workout
+  history" as submenus of names when there are several; and "New saved workout", which opens the plan
+  editor and starts nothing. Every one of these was on the home screen before, three verbs to a
+  workout and two more controls under the empty start; they are one tap further away, so the home
+  screen asks one question. The menu waits for the saved workouts to be read, so it never offers a list
+  that might be missing what is saved, and a failed read says so under it with a retry. Nothing is
+  claimed that was not measured: "beat 4 of 6" appears only when something was compared, and only on
+  the workout it belongs to. The order is the rotation, never a schedule or a streak. A workout counts
+  as done, for the rotation, the last-done day, "last time" and "Repeat last workout" alike, only when
+  it finished with a working set: an accidental Start finished with nothing logged, or with warm-ups
+  only, leaves all of them where they were. It adds no token and no motion.
 - **Workout editor** (`WorkoutEditorView`, `WorkoutEditorScreen`, `WorkoutDraft`): a name field in
   `entryFieldChrome` and a card per movement. Each card has Sets and, once added, a rep range as large
   44 pt minus and plus controls around a `figure` value, so a plan made sitting down cannot hold a number
@@ -872,7 +910,9 @@ Selection rows, the unit switch and pickers stay silent.
 - **Setup** (`SetupPage`): "Before your first set." Two selection rows for the unit, which edit the
   stored preference in place, and the gym: existing gyms as selection rows with one preselected, or
   for a new lifter one name field that may stay blank. A failed save stays on the page with the
-  reason and the typed name kept.
+  reason and the typed name kept. Its button reads "Go to Train", which is where it goes: it was
+  "Start logging", which promised a workout and landed on Train asking the same question, so the
+  first run ended twice. Train's Start is the one start (item 98).
 - **Text entry** (`entryFieldChrome`): raised fill, control border, and a 2 pt plate blue ring that
   fades in on focus. Used by the search field and the name entry sheet. An input keeps its outline,
   because it is identified by its box.
@@ -883,7 +923,13 @@ Selection rows, the unit switch and pickers stay silent.
   they separate; the totals are a section label and a ledger with no card. The rest bar and the
   record notice are panels. The screen's contents are, top to bottom: the header, the gym line,
   the movements, one "Add movement" inline control, the totals and the finish control; nothing
-  on it is a card except the stale-workout notice, which holds buttons.
+  on it is a card except the stale-workout notice, which holds buttons. With nothing logged the
+  finish control is "Discard this workout": a `secondary` 56 pt button while the workout has no
+  movement, and once a movement is on the screen a 56 pt inline control in `provenance` medium and
+  `chalkDim` with its trash glyph, so the first set leads and not the way out (item 98). It is
+  still in the bottom inset and still in the "…" menu, and outlined under Increase Contrast and
+  Button Shapes as every inline control is. Not the `quiet` button: its plate blue would be a second
+  accent.
 - **Set row**: the figures are the content. Weight and reps are the `figureXL` role, 44 pt, the
   largest text on the card, tabular and set tight, in a 64 pt row, with a quiet multiply sign
   between them in `provenance` and `chalkDim`: weight ends at the sign and reps begin after it, so
@@ -960,6 +1006,16 @@ Selection rows, the unit switch and pickers stay silent.
     take a control's face, so a tag never imitates a control.
   - Reduce Motion drops the scale and keeps only the fill or opacity change. Disabled controls are
     never dimmed by a press style, so saved rows and inert titles keep full contrast.
+- **Dated Last time** (set row header): when a movement's "Last time" column quotes sets saved on
+  this machine, the card says when they were done in one quiet line under the machine chip, or under
+  the name when there is no chip: "Last time 25 Oct · 2 weeks ago", or "Last time today" for sets
+  logged today, in `provenance` and `chalkDim`. The date is the newest `completedAt` among the sets
+  the column quotes, not the heaviest set, which can be years old. Borrowed history gets no second
+  line: the existing "From another machine" badge takes the date into its context ("From another
+  machine · 25 Oct · 2 weeks ago · Low confidence"). A movement with no prior, or a prior with no
+  sets, draws nothing — never "never". It states what the row already relies on: no advice, no
+  detraining model, no "you may be weaker", and no cutoff for a "long" gap. No icon, capsule, tap
+  target or motion.
 - **Target line** (set row): when a movement has a rep range and history on this exact machine, an
   unlogged row is prefilled with the double-progression target and says where it came from in `provenance`
   and `chalkDim`: "Target · One more rep than last time", "Top of your range; hold it", or "Every set hit
@@ -1068,8 +1124,12 @@ components rather than native spinners.
   the whole resource set succeeds. A failure uses `HardsetEmptyState` with an explicit retry
   action in `HardsetButtonStyle(.primary)`. A disappearing scene does not restart or cancel
   process-owned preparation.
-- Neither adds motion or colour-only feedback, so Reduce Motion users see the same immediate
-  state changes.
+- The interface arrives over the startup line by `hardsetArrival()`: it fades in on
+  `Motion.reveal` while the line leaves at once (item 98). Train's preparing state draws the start
+  screen's own header, Library and Settings included, with the quiet line where the Start will
+  be, so the header never changes; when the workout is ready the line leaves and the gym line and
+  the start controls arrive the same way. Returning from a workout is unchanged, a cut. Neither
+  adds colour-only feedback, and under Reduce Motion both are instant.
 
 - Root readiness: catalog, workout recovery and gym options must load successfully
   before a new workout is offered. Use `HardsetLoadingState` and the existing
@@ -1095,6 +1155,13 @@ components rather than native spinners.
 - Settings adds file import/export and a StoreKit Lifetime section. Reuse existing spacing, typography, buttons and semantic error colours.
   Import previews state unknown equipment and unit/time-zone interpretation before
   saving. Busy operations disable their controls and expose native progress.
+- The import/restore preview names the span of workout starts the file holds, "Workout dates
+  3 Jan 2024 to 8 Nov 2026", and how many starts are later than now. It describes the file's starts,
+  not what will be inserted: a workout already here is skipped and a file can hold duplicates. Dates
+  are drawn in the device's calendar and time zone, so a start recorded just before midnight in
+  another zone can show the neighbouring day. A later-than-now start is neither clamped nor
+  reordered, and the line claims nothing about the file being complete or safe to commit. It draws
+  no dates line at all when the file holds no workouts.
 - History opens a static receipt of committed sets. It states equipment provenance,
   caveats and same-machine record definitions. Native share sheets handle text and a
   deliberately dark image; long sessions retain text sharing rather than render an

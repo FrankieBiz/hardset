@@ -378,6 +378,13 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
 
   public var loggedCount: Int { slots.count(where: \.isLogged) }
 
+  /// When the sets the "Last time" column quotes were done, and whether they came from this
+  /// machine. `nil` when there is no prior, or the prior has no sets. It reports the source; it
+  /// never changes the prefill or the target.
+  public var lastTimeSource: LastTimeSource? {
+    LastTimeSource(prior: prior, borrowed: priorNote != nil)
+  }
+
   /// When the most recent of this exercise's saved sets was written, or `nil` when none is.
   public var lastLoggedAt: Date? { slots.compactMap(\.loggedAt).max() }
 
@@ -621,6 +628,30 @@ extension ExerciseLogState {
       if let slot = exercise.slots.first(where: { !$0.isLogged && $0.draft.isLoggable }) {
         return slot.id
       }
+    }
+    return nil
+  }
+
+  /// The row whose weight is the workout's next action when no row can be logged, or `nil`.
+  ///
+  /// A lifter with no history on a movement meets its first set blank: nothing prefilled it, so no
+  /// row is loggable and `primarySlotID` is `nil`, and the screen had no accent at all. The action
+  /// then is to type a weight, so the accent goes to that field. It is the first working set, in
+  /// workout order, that is not logged, and only when it holds neither figure and was seeded by
+  /// neither a suggestion nor a target: a row the lifter has started typing into, or one history
+  /// prefilled, already says what to do. A blank warm-up is skipped, as `primarySlotID` skips it,
+  /// because the accent belongs to the working set. Whenever a row is loggable this is `nil`, so
+  /// the screen never has two accents.
+  public static func entrySlotID(in exercises: [ExerciseLogState]) -> UUID? {
+    guard primarySlotID(in: exercises) == nil else { return nil }
+    for exercise in exercises {
+      guard let slot = exercise.slots.first(where: { !$0.isLogged && !$0.isWarmup }) else {
+        continue
+      }
+      let draft = slot.draft
+      let isBlank = draft.weightKg == nil && draft.reps == nil
+      let isUnseeded = draft.suggestion == nil && draft.target == nil
+      return isBlank && isUnseeded ? slot.id : nil
     }
     return nil
   }

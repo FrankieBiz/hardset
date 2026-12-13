@@ -111,6 +111,9 @@ private struct StartupView: View {
     Group {
       if let resources = startup.resources, timerReady {
         RootView(database: resources.database, sync: resources.sync, restTimer: restTimer)
+          // Fades in over the startup line, which leaves at once, rather than cutting to it: the
+          // first screen a lifter sees arrives as every message does. Instant under Reduce Motion.
+          .hardsetArrival()
       } else if let error = startup.lastError {
         // The design system's empty state and primary button, not the stock bordered one, so the
         // first screen a lifter might ever see already looks like the rest of the app. A build

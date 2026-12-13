@@ -51,6 +51,12 @@ private nonisolated struct LastWorkoutReceipt: Identifiable {
   let id: SessionID
 }
 
+/// Which saved workout's history sheet is open. `TemplateID` is not `Identifiable`, so the sheet's
+/// item carries it in this wrapper rather than the plain id.
+private nonisolated struct WorkoutHistoryTarget: Identifiable {
+  let id: TemplateID
+}
+
 /// One read of the saved workouts, and how the one up next went the last time it was done.
 private nonisolated struct SavedWorkouts: Sendable {
   let templates: [WorkoutTemplate]
@@ -131,6 +137,9 @@ public struct HardsetRootView: View {
   @State private var savedWorkouts = SnapshotLoader<SavedWorkouts>()
   /// The workout editor, open on a saved workout or on a new one.
   @State private var workoutEditor: WorkoutEditorTarget?
+  /// The saved workout whose history sheet is open. Attached to the cards themselves, not to the
+  /// actions below them, because a second sheet on one anchor never presents.
+  @State private var historyTemplate: WorkoutHistoryTarget?
   @State private var isShowingLibrary = false
   /// The day the start screen's header names. Read when the view is made and again whenever the
   /// app returns to the foreground on a later day; read only while drawing, the header went on
@@ -168,7 +177,6 @@ public struct HardsetRootView: View {
   /// starts the wait for that sheet to close (`retryReviewWhenNothingIsPresented`), because the root
   /// is not told when a screen below it dismisses a sheet of its own.
   @State private var reviewDeferrals = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let environment: HardsetEnvironment
@@ -502,7 +510,9 @@ public struct HardsetRootView: View {
       // stays as the screen's accessible name; the stock bar is hidden.
       .navigationTitle("Workout")
       .hardsetTabRoot()
-    } else if model.isReady {
+    } else if model.isReady || model.lastError == nil {
+      // Preparing and ready are one screen, so the header drawn while the workout is prepared is
+      // the header the start screen keeps, and only what is below it arrives.
       startView
         .navigationTitle("Train")
         .hardsetTabRoot()
@@ -510,20 +520,12 @@ public struct HardsetRootView: View {
       preparationFailure(error)
         .navigationTitle("Train")
         .hardsetTabRoot()
-    } else {
-      VStack(alignment: .leading, spacing: 0) {
-        trainHeader
-        HardsetLoadingState("Preparing your workout…")
-      }
-      .background(Tokens.Color.canvas)
-      .navigationTitle("Train")
-      .hardsetTabRoot()
     }
   }
 
   /// The start screen's header: the settings action, and the movement library beside it.
   private var startHeader: some View {
-    ScreenHeader("Train", subtitle: Self.dayLabel(today)) {
+    ScreenHeader("Train") {
       HStack(spacing: Tokens.Spacing.regular) {
         // The word, not only the glyph. Volume, Progress and the body-part notes all send a lifter
         // to "Library", and an unlabelled icon is not something they can find by that name.
@@ -545,10 +547,10 @@ public struct HardsetRootView: View {
     }
   }
 
-  /// The Train header, with the settings action, shared by the start screen and the states before
-  /// it so Settings is reachable while a workout is still being prepared.
+  /// The Train header with the settings action alone, for a workout that could not be prepared,
+  /// where the Library's movements may not have been read.
   private var trainHeader: some View {
-    ScreenHeader("Train", subtitle: Self.dayLabel(today)) {
+    ScreenHeader("Train") {
       HeaderIconButton(systemImage: "gearshape", accessibilityLabel: "Settings", style: .bare) {
         isShowingSettings = true
       }
@@ -592,8 +594,18 @@ public struct HardsetRootView: View {
   /// The start screen: where the lifter is, the one action, and what they did last time.
   ///
   /// Deliberately calm. There is no streak to keep and no prompt to train more, and nothing is
-  /// filled in that the lifter has not recorded — with no history, the last-workout card is absent
-  /// rather than a placeholder implying one.
+  /// filled in that the lifter has not recorded — with no history, the last-workout section is
+  /// absent rather than a placeholder implying one.
+  ///
+  /// Three things, top to bottom: the header with the gym under it, the one primary Start with
+  /// everything else behind "All workouts", and the last workout with its volume. The Start is the
+  /// first control in the column in every state, so it never moves.
+  ///
+  /// The same screen while the workout is prepared: the header, already whole, and a quiet line
+  /// where the Start will be. When the workout is ready the line goes and the gym and the controls
+  /// fade in where they land (`hardsetArrival()`, instant under Reduce Motion); the header does not
+  /// move or change. That fade is only for this arrival: returning from a workout inserts the whole
+  /// screen at once, as it always has.
   private var startView: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
@@ -601,51 +613,21 @@ public struct HardsetRootView: View {
         // context for the title, not a card of its own.
         VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
           startHeader
-          gymLine
-            .padding(.horizontal, Tokens.Spacing.loose)
-        }
-
-        VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
-          savedWorkoutCards
-
-          VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-            Button(action: startEmptyWorkout) {
-              Label("Start workout", systemImage: "play.fill")
-                .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(HardsetButtonStyle(startRole, size: .logger))
-
-            if case .empty? = startFailure {
-              HardsetBanner(
-                .error,
-                message: StartFailure.empty.message
-              )
-              .transition(.opacity)
-            }
-
-            // Said where the button is, because it is the first thing a lifter used to a
-            // programme app would expect: the workout is theirs to build, not one handed to them.
-            Text(
-              "The workout starts empty and you add movements as you go. Hardset does not "
-                + "invent a program."
-            )
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-
-            savedWorkoutActions
+          if model.isReady {
+            gymLine
+              .padding(.horizontal, Tokens.Spacing.loose)
+              .hardsetArrival()
           }
         }
-        .padding(.horizontal, Tokens.Spacing.loose)
 
-        lastWorkoutSection
-          .padding(.horizontal, Tokens.Spacing.loose)
+        if model.isReady {
+          startContent
+            .hardsetArrival()
+        } else {
+          HardsetLoadingState("Preparing your workout…")
+        }
       }
       .padding(.bottom, Tokens.Spacing.block)
-      .animation(
-        Tokens.Motion.adaptive(Tokens.Motion.reveal, reduceMotion: reduceMotion),
-        value: startFailure
-      )
     }
     .scrollBounceBehavior(.basedOnSize)
     .background(Tokens.Color.canvas)
@@ -653,23 +635,83 @@ public struct HardsetRootView: View {
     .sheet(isPresented: $isChoosingGym, onDismiss: { gymError = nil }) { gymSheet.hardsetSheet() }
   }
 
-  // MARK: - Saved workouts
+  /// Everything under the start screen's header and gym: the controls, and the last workout.
+  private var startContent: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.section) {
+        startControls
+        savedWorkoutsReadFailure
+      }
+      .padding(.horizontal, Tokens.Spacing.loose)
+      // Its own anchor, around the start controls. The editor sheet is on the controls inside it,
+      // and a second sheet on one anchor never presents.
+      .sheet(item: $historyTemplate) { target in
+        TemplateHistorySheet(
+          templateID: target.id,
+          // Only a saved workout can set this, so the name is always here; the fallback keeps the
+          // title honest if a read ever lands between the tap and the sheet.
+          workoutName: savedWorkouts.value?.templates.first { $0.id == target.id }?.name
+            ?? "Workout history",
+          store: environment.templates,
+          unit: unit
+        )
+        .hardsetSheet()
+      }
 
-  /// The saved workouts, as cards above the empty start, once they have been read.
-  ///
-  /// Starting one is one tap on its card, with no confirmation: the workout opens with every
-  /// movement, machine and set row ready. The empty "Start workout" is the screen's one primary
-  /// button until a saved workout is shown: its up-next card then carries the primary "Start" and
-  /// this one steps down to secondary, so the screen never has two accent fills competing for the
-  /// same tap.
-  private var startRole: HardsetButtonStyle.Role {
-    savedWorkouts.value?.templates.isEmpty == false ? .secondary : .primary
+      lastWorkoutSection
+        .padding(.horizontal, Tokens.Spacing.loose)
+    }
   }
 
-  /// Drawn only when there are cards: with none the view would be an empty stack that still takes
-  /// its share of the column's spacing. A failed read says so with a retry, because an absent list
-  /// reads as saved workouts having been deleted.
-  @ViewBuilder private var savedWorkoutCards: some View {
+  // MARK: - Saved workouts
+
+  /// The one primary Start and "All workouts".
+  ///
+  /// Before the saved workouts have been read, and when the read failed, the primary button starts
+  /// an empty workout, so a lifter is never kept from training by a read; once they are read and
+  /// one is saved, it starts the up-next workout. Starting a saved one is one tap with no
+  /// confirmation: the workout opens with every movement, machine and set row ready.
+  ///
+  /// The editor is its own sheet, attached here: the controls are always drawn, so the sheet has an
+  /// anchor even when nothing is saved, and the gym sheet stays alone on the start screen's own
+  /// anchor. Editing a saved workout and "New saved workout" set the same `workoutEditor`, so the
+  /// sheet answers to both.
+  private var startControls: some View {
+    let saved = savedWorkouts.value
+    let templates = saved?.templates ?? []
+    return WorkoutCardsView(
+      cards: WorkoutCard.cards(templates: templates, now: today, lastResult: saved?.lastResult),
+      showsOptions: saved != nil,
+      canRepeatLast: saved?.canRepeatLast ?? false,
+      failureMessage: startFailure?.message,
+      onStartEmpty: { startEmptyWorkout() },
+      onStart: { startSavedWorkout($0) },
+      onRepeatLast: { repeatLastWorkout() },
+      onNew: { workoutEditor = WorkoutEditorTarget(template: nil, others: templates) },
+      onEdit: { id in
+        guard let template = templates.first(where: { $0.id == id }) else { return }
+        workoutEditor = WorkoutEditorTarget(
+          template: template, others: templates.filter { $0.id != id })
+      },
+      onHistory: { historyTemplate = WorkoutHistoryTarget(id: $0) }
+    )
+    .sheet(item: $workoutEditor) { target in
+      WorkoutEditorScreen(
+        templates: environment.templates,
+        catalog: environment.catalog,
+        volume: environment.volume,
+        template: target.template,
+        others: target.others,
+        onSaved: { Task { await refreshSavedWorkouts() } },
+        onClose: { workoutEditor = nil }
+      )
+      .hardsetSheet()
+    }
+  }
+
+  /// A failed read says so with a retry, because an absent "All workouts" reads as saved workouts
+  /// having been deleted. The primary button above it still starts an empty workout.
+  @ViewBuilder private var savedWorkoutsReadFailure: some View {
     if savedWorkouts.loadFailed, savedWorkouts.value == nil {
       HardsetEmptyState(
         title: "Could not read your saved workouts",
@@ -681,63 +723,7 @@ public struct HardsetRootView: View {
         style: .quiet,
         action: { Task { await refreshSavedWorkouts() } }
       )
-    } else if let saved = savedWorkouts.value, !saved.templates.isEmpty {
-      WorkoutCardsView(
-        cards: WorkoutCard.cards(
-          templates: saved.templates, now: today, lastResult: saved.lastResult),
-        failedStartTemplate: failedSavedWorkout?.id,
-        failedStartMessage: failedSavedWorkout?.message,
-        onStart: { startSavedWorkout($0) },
-        onEdit: { id in
-          guard let template = saved.templates.first(where: { $0.id == id }) else { return }
-          workoutEditor = WorkoutEditorTarget(
-            template: template, others: saved.templates.filter { $0.id != id })
-        }
-      )
     }
-  }
-
-  /// "Repeat last workout" and "New saved workout", below the empty start so the buttons that start
-  /// a workout come before the one that opens an editor.
-  ///
-  /// The editor is its own sheet, attached here: the buttons are always drawn once the saved
-  /// workouts have been read, so the sheet has an anchor even when there are no cards, and the gym
-  /// sheet stays alone on the start screen's own anchor, because a second sheet on one anchor never
-  /// presents. Editing a card sets the same `workoutEditor`, so the sheet answers to both.
-  @ViewBuilder private var savedWorkoutActions: some View {
-    if let saved = savedWorkouts.value {
-      WorkoutCardActions(
-        canRepeatLast: saved.canRepeatLast,
-        repeatFailure: repeatFailureMessage,
-        onRepeatLast: { repeatLastWorkout() },
-        onNew: { workoutEditor = WorkoutEditorTarget(template: nil, others: saved.templates) }
-      )
-      .sheet(item: $workoutEditor) { target in
-        WorkoutEditorScreen(
-          templates: environment.templates,
-          catalog: environment.catalog,
-          volume: environment.volume,
-          template: target.template,
-          others: target.others,
-          onSaved: { Task { await refreshSavedWorkouts() } },
-          onClose: { workoutEditor = nil }
-        )
-        .hardsetSheet()
-      }
-    }
-  }
-
-  /// Why "Repeat last workout" failed, when that is what failed.
-  private var repeatFailureMessage: String? {
-    guard case .repeatLast? = startFailure else { return nil }
-    return StartFailure.repeatLast.message
-  }
-
-  /// The saved workout whose Start failed, if that is what failed, with its message. The card it
-  /// belongs to draws the failure under its own Start button.
-  private var failedSavedWorkout: (id: TemplateID, message: String)? {
-    guard case .savedWorkout(let id, let name)? = startFailure else { return nil }
-    return (id, StartFailure.savedWorkout(id, name).message)
   }
 
   /// Opens the Library from a tab that does not host it. The Library is a destination on the Train
@@ -747,19 +733,17 @@ public struct HardsetRootView: View {
     isShowingLibrary = true
   }
 
-  /// A day, as the start screen's context line: "Saturday 7 November", in the device's format.
-  private static func dayLabel(_ date: Date) -> String {
-    date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-  }
-
   /// Sets where this workout is, which is what makes per-machine tracking reachable at all: a
   /// machine belongs to a gym, so a session with no gym can only ever log `machineID == nil`.
   ///
   /// Stated as one line of type under the title rather than a required step or a card, and drawn as
   /// the live session draws the same fact: a pin, the name in `chalkDim` and a chevron that says it
   /// opens. It is preselected from the last gym used, so the common case, training at the same
-  /// place, costs nothing. With no gym it is an invitation in full `chalk`, with the reason under
-  /// it, not a warning: training without one is a valid choice.
+  /// place, costs nothing. With no gym it is an invitation in full `chalk`, not a warning: training
+  /// without one is a valid choice. The invitation's own words carry the reason ("to track
+  /// machines"); the sentence that explained gyms and machines under it is in the gym picker's
+  /// "Add a gym" sheet, which says machines are recorded per gym, and is no longer on the home
+  /// screen.
   private var gymLine: some View {
     let isSet = selectedGymName != nil
     return VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
@@ -790,13 +774,6 @@ public struct HardsetRootView: View {
       // Begins with the words on the line, so a Voice Control user can say what they see.
       .accessibilityInputLabels(
         selectedGymName.map { [$0, "Change gym", "Gym"] } ?? [gymInvitation, "Gym"])
-
-      if !isSet {
-        Text("Optional. Loads are recorded per machine, and machines belong to a gym.")
-          .font(Tokens.Text.caption)
-          .foregroundStyle(Tokens.Color.chalkDim)
-          .fixedSize(horizontal: false, vertical: true)
-      }
     }
   }
 
@@ -833,9 +810,10 @@ public struct HardsetRootView: View {
   ///
   /// The receipt is a static record, so the section still cannot be mistaken for a plan to repeat.
   /// Duration appears only when the timeline is plausible — a forgotten session is not presented as
-  /// a six-hour effort here any more than it is in history. With no finished workout read, it says
-  /// so in words; before the read has returned, or if it failed, nothing is drawn, so this never
-  /// appears on a guess.
+  /// a six-hour effort here any more than it is in history. With no finished workout there is
+  /// nothing to show and nothing is drawn: the Start above already says what to do, and a heading
+  /// that only says "nothing yet" repeated it. Before the read has returned, or if it failed,
+  /// nothing is drawn either, so this never appears on a guess.
   @ViewBuilder private var lastWorkoutSection: some View {
     if let lastWorkout {
       VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
@@ -869,20 +847,6 @@ public struct HardsetRootView: View {
       .sheet(item: $volumeWorking) { presentation in
         WorkedFromSheet(account: presentation.account)
           .hardsetSheet()
-      }
-    } else if lastWorkoutSnapshot.value != nil {
-      VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-        sectionRule
-        VStack(alignment: .leading, spacing: Tokens.Spacing.tight) {
-          Text("No sessions yet")
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-          Text("Start a workout and your last one will live here.")
-            .font(Tokens.Text.provenance)
-            .foregroundStyle(Tokens.Color.chalkDim)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
       }
     }
   }
@@ -966,19 +930,21 @@ public struct HardsetRootView: View {
         // The volume leads when there is one, the screen's one monument: a sum of the loads and
         // reps the lifter logged, so it is a measurement and earns the size. It is the aside kind,
         // 72 pt and not 88: this screen's subject is starting a workout, and a number that
-        // outranked the Start button would make it harder to use. The counts sit under it at 44 pt.
-        // With no volume, as in a bodyweight session, there is nothing honest to lead with and the
-        // counts are the ledger.
+        // outranked the Start button would make it harder to use. The counts are one quiet line
+        // under it, so nothing else on the screen competes with the one large figure. With no
+        // volume, as in a bodyweight session, there is nothing honest to lead with and the counts
+        // are the ledger. The movements are on the receipt the block opens.
         let ledger = ledgerItems(summary)
-        StatLedger(ledger.counts, monument: ledger.volume, monumentKind: .aside)
-      }
-
-      if !summary.exerciseNames.isEmpty {
-        Text(summary.exerciseNames.joined(separator: ", "))
-          .font(Tokens.Text.label)
-          .foregroundStyle(Tokens.Color.chalkDim)
-          .lineLimit(2)
-          .multilineTextAlignment(.leading)
+        if let volume = ledger.volume {
+          StatLedger([], monument: volume, monumentKind: .aside)
+          Text(Self.countsLine(summary.volume))
+            .font(Tokens.Text.label)
+            .monospacedDigit()
+            .foregroundStyle(Tokens.Color.chalkDim)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+          StatLedger(ledger.counts)
+        }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1010,6 +976,13 @@ public struct HardsetRootView: View {
     let displayed = unit.fromKilograms(volume.volumeKg).rounded()
     guard displayed > 0 else { return (counts, nil) }
     return (counts, StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes))
+  }
+
+  /// "6 working sets · 48 reps": the last workout's counts as one line under its volume.
+  private static func countsLine(_ volume: SessionVolume) -> String {
+    let sets = volume.workingSets == 1 ? "1 working set" : "\(volume.workingSets.formatted()) working sets"
+    let reps = volume.reps == 1 ? "1 rep" : "\(volume.reps.formatted()) reps"
+    return "\(sets) · \(reps)"
   }
 
   /// "Thursday 5 November", with the year added only when it is not this year, so an old session
