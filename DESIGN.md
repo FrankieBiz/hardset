@@ -98,7 +98,8 @@ beneath it is never glass.
 - **Restraint everywhere except the log tap.** The one memorable moment is logging a set: the
   check stamps in with a short spring and the clank, the row settles into its logged state, and the
   rest bar and marks arrive just after, as one event (see The log moment). Nothing else moves
-  without being asked.
+  without being asked, with one recorded exception: at accessibility sizes the list follows to the
+  next set once the log moment has settled (see The single-thumb pad traversal).
 
 ## Palette
 
@@ -497,10 +498,35 @@ Selection rows, the unit switch and pickers stay silent.
   of the list to log in; that grew worse when the figure scale grew. So at accessibility sizes the
   notice collapses to one line (a trophy, "2 records" and a close mark, a 56 pt control) that opens
   its detail, and the rest bar keeps only the countdown and the four controls (see Record notice and
-  Rest bar), and the one-time correction hint waits for the rest to end. The rule is that the two
+  Rest bar), and the one-time correction hint is not pinned at all but drawn in the list (see Set
+  row), so it never stacks on the rest bar and never waits for the rest to end. The rule is that the two
   together cover at most half the screen, so the upper half always holds the list and the set being
   logged can be seen and reached; `SingleThumbReachTests` hosts the session with a notice and a running
   rest at accessibility3 and accessibility5 and asserts it.
+
+  **The list follows the next set after a log, at accessibility sizes only.** A stacked row is about a
+  third of the screen, so the set after the one just logged usually starts under the pinned stack. Once
+  the log moment has settled (`LogMoment.settleCeiling`, so a rest bar or record notice arriving on the
+  follow beat is already in the stack), the list moves by the least amount that shows the next unwritten
+  row of the same movement whole, on `Motion.state`. Under Reduce Motion it waits the same 0.45 s and
+  then jumps with no animation, so the stamped seal is seen where it was tapped before the list moves.
+  It moves for exactly one new log (`ExerciseLogState.nextSlotAfterLog`): an undo, a correction, a
+  recovery, a movement's last set and a keypad opened in the meantime move nothing. After a movement's
+  last set it does nothing, because moving to another movement is the lifter's choice. VoiceOver gets
+  no special case: the move does not take focus. Ordinary rows never move, because the next one is
+  already in view.
+
+  This is a deliberate exception to "nothing else moves without being asked" (Point of view) and to
+  the bottom inset's own rule that an arrival moves nothing already on screen. It is one move, bounded
+  to the least that shows one row, made only after the lifter's own log and only at accessibility
+  sizes, where without it the next set is under the stack after every log. A change that adds a
+  second self-moving list, or widens this one, is a change to this paragraph first.
+
+  `AppScreensUITests` logs Set 1 from just above the stack in the real app at accessibility3, once with
+  no rest and once with a rest running so the rest bar is pinned, and asserts that Set 1's logged
+  control is still in view above the stack straight after the log, and then Set 2's frame, and its
+  check's, above the stack. It measures the stack by the frame of the inset itself
+  (`session-bottom-stack`), not by the controls it expects to find there. It adds no token.
 
   The pinned figures are measured and not assumed: `SingleThumbReachTests` hosts the live session at
   402 by 874 pt, asks where the keypad and the rest bar actually are, and asserts them, writing every
@@ -968,13 +994,22 @@ Selection rows, the unit switch and pickers stay silent.
   single set is saved, a list naming each set by its figures ("Set 2 · 100 kg × 10") when several
   are, and each puts the keypad on that set's weight exactly as a tap does. It is another way to
   the same correction, not a second mechanism. And once, in a lifter's first workout, one quiet
-  line at the bottom edge says "Tap a saved weight or reps to correct it." in `provenance` and
-  `chalkDim` with an inline "Got it": not a modal, not a banner, no colour, the insertion-only
-  reveal on `Motion.reveal` (instant under Reduce Motion), wrapped and with the dismissal below it
-  at accessibility sizes. It is drawn only once a set is saved, only where a correction can be
-  written, never over the keypad, an error or a new record.
+  line says "Tap a saved weight or reps to correct it." in `provenance` and `chalkDim` with an
+  inline "Got it": not a modal, not a banner, no colour, the insertion-only reveal on
+  `Motion.reveal` (instant under Reduce Motion). At ordinary sizes it is at the bottom edge, in the
+  pinned stack. At accessibility sizes it is in the list instead, wrapped and with the dismissal
+  below it: inside the first movement that has a saved set, directly under that movement's last set
+  row and above its rest control and "Add set". Pinned there, about 140 pt of it stacked over the
+  list covered the log control just tapped on the follow beat, and arrived when a rest ended over
+  the next set the list had just brought into view; in the list it covers nothing, and its arrival
+  moves nothing above it. Logging in a later movement does not move it to that movement. It is
+  drawn only once a set is saved and only where a correction can be written; at the bottom edge it
+  is never over the keypad, an error or a new record, and in the list it waits for none of them,
+  nor for a rest, but is first placed only with the keypad down.
   It is spent when it is drawn, not when it is dismissed (`HintPreferences`, a device preference),
-  and opening a saved figure to correct it dismisses it too.
+  and opening a saved figure to correct it dismisses it too. In the list, drawn means at least half
+  of it scrolled into view, not its card being built, since under a long movement it can start well
+  below the screen.
 - **Set log control**: four states, never confused, each one SF Symbol of one weight and one size,
   about 30 pt inside the logger's whole 56 pt region: incomplete is an empty square in `controlEdge`
   (faint, and above the 3:1 floor for a graphic), ready is a checked square in `chalkDim`, next up is
