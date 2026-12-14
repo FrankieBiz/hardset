@@ -35,6 +35,11 @@ physical iPhone, in the gym lighting where it matters.
       on, the seal, the mark and the rest bar appear at once with the clank and nothing travels;
       (6) a write that fails plays nothing and stamps nothing. If the clank reads as too heavy,
       lower its intensity in `ClankPlayer` before anything else.
+- [ ] **The next set at AX3 (item 48).** At accessibility3, log a set with its check: the stamp is
+      seen where it was tapped, then about half a second later the list moves up just enough to show
+      the next set whole above the rest bar, and the move feels like part of the log and not a jump
+      away from it (with Reduce Motion on, the same wait and then a cut); the one-time correction
+      tip sits in the list under the movement's last set and covers nothing.
 - [ ] **Auto rest.** A movement you have chosen a rest for starts that rest when a working set is
       saved; a warm-up starts none; a movement with no remembered rest starts none and asks once.
 - [ ] **Next rest.** The row under the rest bar and a drag up on the bar open the lengths, a drag

@@ -97,6 +97,13 @@ public struct SessionView: View {
   /// removed in the same update that ends the rest, and cannot speak it itself.
   @State private var restIntent: RestSpeechCopy.Intent?
   @State private var scrollRequest: ScrollRequest?
+  /// At accessibility sizes, the set after the one just logged, waiting for the log moment to settle
+  /// before the list is moved to it.
+  @State private var nextSetFollow: ScrollRequest?
+  /// At accessibility sizes, whether the correction hint has been drawn in the list. It is first
+  /// placed only with the keypad down, so it is never spent behind the full-screen logger; once
+  /// placed it stays while the logger comes and goes, so the list behind the logger keeps its shape.
+  @State private var isCorrectionHintPlaced = false
   /// Counts taps on the rest controls, so each is felt. Kept here rather than in the rest bar,
   /// which leaves the hierarchy the moment a −15 or Skip ends the rest.
   @State private var restControlTaps = 0
@@ -143,10 +150,12 @@ public struct SessionView: View {
   /// - Parameter showsCorrectionHint: Offers the one-time line saying a saved weight can be tapped to
   ///   correct it. Drawn only once a set is saved, only where `onCorrectSet` can write a correction,
   ///   and never over the keypad, an error or a new record; the host decides whether it is still
-  ///   owed. See `onCorrectionHintShown`.
-  /// - Parameter onCorrectionHintShown: Called each time the hint is drawn, so the host can note it
-  ///   as seen. The host should keep `showsCorrectionHint` true for the rest of this screen's life,
-  ///   so the line does not vanish the moment it is noted.
+  ///   owed. At accessibility sizes it is drawn in the list, under the first movement with a saved
+  ///   set, instead of at the bottom edge. See `onCorrectionHintShown`.
+  /// - Parameter onCorrectionHintShown: Called each time the hint is drawn (in the list, each time it
+  ///   scrolls into view), so the host can note it as seen. The host should keep
+  ///   `showsCorrectionHint` true for the rest of this screen's life, so the line does not vanish the
+  ///   moment it is noted.
   /// - Parameter onDismissCorrectionHint: Called when the lifter dismisses the hint, and when they
   ///   open a saved figure to correct it, which is the thing the hint was about.
   /// - Parameter onFinishAt: Finishes at a given instant; offered with the last set's time when
@@ -449,6 +458,28 @@ public struct SessionView: View {
       // A request that waits for the keypad to leave runs at the latest after a bounded wait, for a
       // dismissal the system never reports, as when the sheet becomes a full-screen cover.
       .task(id: afterDismiss.generation) { await flushStalledClose() }
+      // At accessibility sizes a stacked row is about a third of the screen and the pinned stack
+      // covers the bottom of it, so the set after a log usually starts below the stack. One log moves
+      // the list by the least amount that shows that row whole; an undo, a correction or a recovery
+      // moves nothing (`ExerciseLogState.nextSlotAfterLog`). Ordinary rows are 64 pt and the next one
+      // is already in view, so they never move.
+      .onChange(of: ExerciseLogState.loggedSlotIDs(in: exercises)) { old, _ in
+        guard dynamicTypeSize.isAccessibilitySize,
+          let next = ExerciseLogState.nextSlotAfterLog(previouslyLogged: old, in: exercises)
+        else { return }
+        nextSetFollow = ScrollRequest(target: .view(next), anchor: nil)
+      }
+      // After the log moment has settled, so the rest bar and a record notice that arrive on its
+      // follow beat are already in the inset the row is moved clear of. Under Reduce Motion the wait
+      // is the same and the move is a jump with no animation (the scroll observer reads the setting),
+      // so the stamped seal is seen where it was tapped before the list moves. A keypad opened in the
+      // meantime has put the lifter somewhere else, and the list stays where it is.
+      .task(id: nextSetFollow?.token) {
+        guard let request = nextSetFollow else { return }
+        try? await Task.sleep(for: .seconds(LogMoment.settleCeiling))
+        guard !Task.isCancelled, keypad == nil else { return }
+        scrollRequest = request
+      }
   }
 
   /// What the phone says and feels: the clank engine, and every announcement a lifter cannot see.
@@ -754,7 +785,8 @@ public struct SessionView: View {
       },
       onMoveUp: onMoveExercise == nil || isFirst ? nil : { move(id, by: -1) },
       onMoveDown: onMoveExercise == nil || isLast ? nil : { move(id, by: 1) },
-      onRemove: onRemoveExercise == nil ? nil : { requestRemoval(of: id) }
+      onRemove: onRemoveExercise == nil ? nil : { requestRemoval(of: id) },
+      belowRows: correctionHintExerciseID == id ? AnyView(inlineCorrectionHint) : nil
     )
   }
 
@@ -830,7 +862,8 @@ public struct SessionView: View {
   /// The stack is capped at accessibility sizes, where the type that is meant to be readable would
   /// otherwise cover most of the screen and leave no window to log in: the record notice collapses to
   /// one line that opens its detail, the rest bar keeps its countdown and controls, and the one-time
-  /// correction hint waits for the rest to end. `SingleThumbReachTests` measures what is left.
+  /// correction hint is not here at all but in the list (`correctionHintExerciseID`).
+  /// `SingleThumbReachTests` measures what is left.
   @ViewBuilder private var bottomInset: some View {
     if keypad != nil {
       Color.clear
@@ -860,6 +893,9 @@ public struct SessionView: View {
         }
         if visibility.showsCorrectionHint {
           correctionHint
+            // With the outer inset this lines the words up with the movement cards' own margin.
+            .padding(.horizontal, Tokens.Spacing.tight)
+            .onAppear { onCorrectionHintShown?() }
             .padding(.horizontal, Tokens.Spacing.regular)
             .hardsetArrival(beat: .follow)
         }
@@ -913,6 +949,10 @@ public struct SessionView: View {
           .frame(height: Tokens.Stroke.hairline)
           .accessibilityHidden(true)
       }
+      // One container around the whole stack, so the real-app reach test measures its top by its
+      // own frame and not by listing what it holds, which missed whatever the list left out.
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("session-bottom-stack")
     }
   }
 
@@ -965,16 +1005,46 @@ public struct SessionView: View {
 
   private var hasFeedback: Bool { errorMessage != nil || !records.isEmpty }
 
-  /// The correction hint is owed, and this is a moment to draw it: something is saved to correct,
-  /// the screen can write a correction, and nothing more urgent is on the bottom edge. A failure or
-  /// a new record has the line to itself, so the hint waits and is drawn, and counted as seen, only
-  /// when it is actually in front of the lifter. At accessibility sizes it also waits while a rest
-  /// runs, because it would stack on the rest bar and cover the set being logged; it is spent when it
-  /// is drawn, so it is still owed when the rest ends.
+  /// The correction hint is owed and has something to be about: something is saved to correct and
+  /// the screen can write a correction.
+  private var owesCorrectionHint: Bool {
+    showsCorrectionHint && onCorrectSet != nil && exercises.contains { $0.loggedCount > 0 }
+  }
+
+  /// The hint at the bottom edge, at ordinary sizes, when this is a moment to draw it: nothing more
+  /// urgent is on that edge. A failure or a new record has the line to itself, so the hint waits and
+  /// is drawn, and counted as seen, only when it is actually in front of the lifter.
+  ///
+  /// Never at accessibility sizes. There a stacked row is about a third of the screen, and the hint
+  /// pinned at the bottom covered the log control just tapped on the follow beat, and arrived when a
+  /// rest ended over the next set the list had just brought into view.
   private var isShowingCorrectionHint: Bool {
-    showsCorrectionHint && onCorrectSet != nil && !hasFeedback
-      && !(dynamicTypeSize.isAccessibilitySize && !isRestIdle)
-      && exercises.contains { $0.loggedCount > 0 }
+    owesCorrectionHint && !hasFeedback && !dynamicTypeSize.isAccessibilitySize
+  }
+
+  /// At accessibility sizes, the movement whose card draws the hint, under its last set row. It is
+  /// the first movement in the workout with a saved set, which is where the first set was logged when
+  /// the hint first appears. Logging in a later movement never moves it, so it is never taken out of
+  /// one card and put in another above the rows the lifter is working in. It covers nothing, so it
+  /// does not wait for an error, a record or a rest.
+  private var correctionHintExerciseID: UUID? {
+    guard dynamicTypeSize.isAccessibilitySize, owesCorrectionHint,
+      keypad == nil || isCorrectionHintPlaced
+    else { return nil }
+    return exercises.first { $0.loggedCount > 0 }?.id
+  }
+
+  /// The hint in the list, on the card's own margin. A card is built whole when the list reaches it,
+  /// so the hint is counted as seen when at least half of it is in the scroll's view, not when the
+  /// card is built: under a long movement it can be well below the screen when its card appears.
+  private var inlineCorrectionHint: some View {
+    correctionHint
+      .onScrollVisibilityChange(threshold: 0.5) { isVisible in
+        guard isVisible else { return }
+        onCorrectionHintShown?()
+      }
+      .onAppear { isCorrectionHintPlaced = true }
+      .hardsetArrival(beat: .follow)
   }
 
   /// One quiet line in `provenance` and `chalkDim`, with an inline "Got it" to put it away. It is
@@ -1000,9 +1070,6 @@ public struct SessionView: View {
         .buttonStyle(InlineControlStyle(minHeight: Tokens.minimumTapTarget, alignment: .trailing))
       }
     }
-    // With the outer inset this lines the words up with the movement cards' own margin.
-    .padding(.horizontal, Tokens.Spacing.tight)
-    .onAppear { onCorrectionHintShown?() }
   }
 
   private var isRestIdle: Bool {

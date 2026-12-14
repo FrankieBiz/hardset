@@ -34,6 +34,7 @@ public struct ExerciseSectionView: View {
   private let onMoveUp: (() -> Void)?
   private let onMoveDown: (() -> Void)?
   private let onRemove: (() -> Void)?
+  private let belowRows: AnyView?
   /// The moment the card draws against, so a snapshot can pin it. Plain state, not a clock:
   /// nothing here ticks, and a card built at any time states the dates it was handed.
   private let now: Date
@@ -70,6 +71,9 @@ public struct ExerciseSectionView: View {
   ///   the action disabled rather than absent, so the menu keeps its shape.
   /// - Parameter onRemove: Removes the movement from the workout. The caller confirms first when
   ///   it has logged sets.
+  /// - Parameter belowRows: A note the host draws in the card, directly under the last set row and
+  ///   above the rest control and "Add set". The session puts its one-time correction tip here at
+  ///   accessibility sizes, where pinned at the bottom edge it would cover the set being logged.
   public init(
     state: Binding<ExerciseLogState>,
     unit: WeightUnit,
@@ -94,6 +98,7 @@ public struct ExerciseSectionView: View {
     onMoveUp: (() -> Void)? = nil,
     onMoveDown: (() -> Void)? = nil,
     onRemove: (() -> Void)? = nil,
+    belowRows: AnyView? = nil,
     now: Date = .now
   ) {
     self._state = state
@@ -119,6 +124,7 @@ public struct ExerciseSectionView: View {
     self.onMoveUp = onMoveUp
     self.onMoveDown = onMoveDown
     self.onRemove = onRemove
+    self.belowRows = belowRows
     self.now = now
   }
 
@@ -165,6 +171,10 @@ public struct ExerciseSectionView: View {
           // Lets the session scroll a row clear of the keypad.
           .id(slot.id)
         }
+      }
+
+      if let belowRows {
+        belowRows
       }
 
       // Directly under the rows, where the thumb is after the log tap: resting is the next thing
