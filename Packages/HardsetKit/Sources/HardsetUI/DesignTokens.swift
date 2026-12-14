@@ -266,7 +266,7 @@ public enum Tokens {
     public static let regular: CGFloat = 12
     public static let loose: CGFloat = 16
     public static let section: CGFloat = 24
-    /// Between major blocks of a screen, such as the start screen's gym card and its last-workout
+    /// Between major blocks of a screen, such as the start screen's Start block and its last-workout
     /// summary. Also the page margin's vertical counterpart under a screen header.
     public static let block: CGFloat = 32
   }

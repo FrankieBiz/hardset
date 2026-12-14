@@ -5,10 +5,10 @@
   import Testing
   import UIKit
 
-  /// Renders the ledger the way the Train tab's last-workout card and the live session's totals
+  /// Renders the ledger the way the Train tab's last-workout record and the live session's totals
   /// draw it, for review from images. The real root view cannot stand in: this renderer cannot draw
-  /// the tab bar's glass and veils the whole screen, so the card's ledger is drawn through the same
-  /// `StatLedger`, inside the same card, instead.
+  /// the tab bar's glass and veils the whole screen, so the ledger is drawn through the same
+  /// `StatLedger`, inside a gallery card, instead.
   ///
   /// It exists to look at the layouts a ledger can take that the screens' own captures do not
   /// reach: a measured monument over its columns at five-digit volume, at 72 pt where the screen's

@@ -658,8 +658,9 @@ Selection rows, the unit switch and pickers stay silent.
   equipment; only a chip the lifter taps does.
 - **Train start screen** (`HardsetRootView.startView`, `WorkoutCardsView`): nothing on it is boxed,
   and it carries one decision. Top to bottom: the header, "Train" with no date line, with Library and
-  Settings as `.bare` header glyphs and the gym as the header's own line; the one primary Start, the
-  line under it and "All workouts"; then, under a hairline, the last workout. The Start is the first
+  Settings as `.bare` header glyphs and the gym as the header's own line, `snug` under the title; the
+  one primary Start at `loose`, the line under it and "All workouts"; then, after a composed `section`
+  plus `block` gap and with no drawn rule, the last workout. The Start is the first
   control in the column in every state, so it never moves: it starts the up-next saved workout and
   names it ("Start Upper B") when one is saved, and otherwise reads "Start workout" and starts an empty
   one, which is also what it does before the saved workouts have been read and when that read failed.
@@ -668,20 +669,23 @@ Selection rows, the unit switch and pickers stay silent.
   "Add a gym to track machines" in full `chalk` with a plus, an invitation and not a warning, whose own
   words carry the reason (the sentence about gyms and machines is in the "Add a gym" sheet). Its
   accessible name is unchanged, and Voice Control also answers to "Change gym". The last workout is a
-  section label and one button: the workout's title (or its date) in `headline`, its length in
-  `figure` with a clock, said as a length and never as a clock face ("2 min", "1 h 44 min", nothing
-  under a minute, so "1:44" is never read as an hour and forty-four minutes; History says it the same
-  way), a chevron, the volume as the screen's one monument (`monumentAside`, 72 pt, its unit word "lb
-  volume" beside the figure, as History says "800 lb volume", and under it "Sum of weight × reps, as
-  labelled on each machine" (the words come from `MachineLoadType.volumeCaption`, read from the machines
-  the working sets were on, and say only "Sum of weight × reps" when none was on a machine), so a bare
-  "800 lb" is never read as a lift or as a force measured at a handle: the subject of this screen is
-  starting a workout, so the number sits beside the action and does not outrank it), then the counts as
-  one line in `label` and `chalkDim` with tabular digits, "6 working sets · 48 reps", so no second tier
-  of large figures competes with it. The movements are on the receipt the block opens. With no volume,
-  as in a bodyweight session, there is no monument and a `StatLedger` of the counts at `figureXL` takes
-  its place. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as its
-  own control and never inside it, an inline "Worked from" opens the sets the volume was summed from.
+  section label and one button with three stops: the title (or its date) in `headline` with the other
+  as a dim `caption` suffix and its length in `figure` with a clock trailing, said as a length and
+  never as a clock face ("2 min", "1 h 44 min", nothing under a minute, so "1:44" is never read as an
+  hour and forty-four minutes; History says it the same way); the volume as the screen's one monument
+  (`monumentAside`, 72 pt, its unit word "lb volume" beside the figure, as History says "800 lb
+  volume"), so a bare "800 lb" is never read as a lift or as a force measured at a handle: the subject
+  of this screen is starting a workout, so the number sits beside the action and does not outrank it;
+  and one dim line in `label` and `chalkDim` with tabular digits carrying the counts and the volume's
+  derivation together, "6 working sets · 48 reps · Sum of weight × reps, as labelled on each machine"
+  (the derivation comes from `MachineLoadType.volumeCaption`, read from the machines the working sets
+  were on, and says only "Sum of weight × reps" when none was on a machine), so the record has no
+  second tier of large figures and no caption of its own under the monument. The title, date and
+  length share one row at ordinary sizes and stack at accessibility sizes, and the dim line wraps
+  rather than truncating. The movements are on the receipt the block opens. With no volume, as in a
+  bodyweight session, there is no monument and a `StatLedger` of the counts at `figureXL` takes its
+  place. It is a 56 pt `InlineControlStyle` region that opens the receipt, and beneath it, as its own
+  control and never inside it, an inline "Worked from" opens the sets the volume was summed from.
   With no finished workout the section is not drawn at all: the Start already says what to do, and a
   heading that only said "nothing yet" repeated it. The one accent is the primary Start. It adds no
   token and no motion.

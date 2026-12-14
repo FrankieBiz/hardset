@@ -54,6 +54,23 @@ public struct SessionVolume: Hashable, Sendable {
   public var isEmpty: Bool { workingSets == 0 && warmupSets == 0 }
 }
 
+extension SessionVolume {
+  /// "1 working set · 8 reps": the counts as the last workout's record says them, singular
+  /// included. Sets and reps are one stop, so they never read as two competing lines.
+  public var countsLine: String {
+    let sets = workingSets == 1 ? "1 working set" : "\(workingSets.formatted()) working sets"
+    let reps = reps == 1 ? "1 rep" : "\(reps.formatted()) reps"
+    return "\(sets) · \(reps)"
+  }
+
+  /// "1 working set · 8 reps · Sum of weight × reps.": the record's one dim line, the counts
+  /// followed by what the volume adds up. `loadTypes` are the machines the working sets were on, so
+  /// the derivation says what the logged labels are; with none it says only what the sum is.
+  public func recordLine(loadTypes: Set<MachineLoadType> = []) -> String {
+    "\(countsLine) · \(MachineLoadType.volumeCaption(for: loadTypes))"
+  }
+}
+
 extension Duration {
   /// A finished workout's length as a lifter says it: "2 min" under an hour, "1 h 44 min" from an
   /// hour up, and `nil` under a minute.
