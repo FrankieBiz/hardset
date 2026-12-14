@@ -94,6 +94,23 @@ struct FigureScaleTests {
     #expect(StatLedger.figureRole(for: item, monument: .aside) == .monumentAside)
   }
 
+  /// Train draws its record as three stops: the title row, the monument row, and one dim line
+  /// carrying the counts and the derivation. The monument keeps its figure, unit and role; only
+  /// the caption moves to the line below, so the figure is never drawn without its derivation.
+  @Test func trainsCombinedRecordMovesOnlyTheCaption() {
+    let item = StatLedger.Item.volume(
+      800, unit: .pounds, loadTypes: [.unknown], showsCaption: false)
+    #expect(item.label.isEmpty)
+    #expect(item.value == "800")
+    #expect(item.unit == "lb volume")
+    #expect(!item.isEstimate)
+    #expect(StatLedger.figureRole(for: item, monument: .aside) == .monumentAside)
+    // The default is unchanged for every other caller that draws the caption under the figure.
+    #expect(
+      StatLedger.Item.volume(800, unit: .pounds, loadTypes: [.unknown]).label
+        == "Sum of weight × reps, as labelled on each machine.")
+  }
+
   /// The three scale roles stop at accessibility1 and every other role keeps growing, measured by
   /// rendering one figure at three settings and comparing widths.
   @Test func theScaleRolesStopGrowingAtAccessibility1() throws {

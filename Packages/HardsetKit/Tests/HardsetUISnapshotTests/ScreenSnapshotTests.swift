@@ -430,8 +430,10 @@
 
     // MARK: - The real root view, on a real database
 
-    /// The start screen as a lifter sees it after one finished workout: header, gym card, the
-    /// start action and the last-workout card, with the tab bar beneath.
+    /// The start screen as a lifter sees it after one finished workout: the header and gym read as
+    /// one block, the one primary Start with its context, then the last workout as three stops —
+    /// title row, monument row, and one counts-and-derivation line — with no rule between them.
+    /// The record's space is the only separator, so Increase Contrast is rendered too.
     @Test func startScreen() async throws {
       guard Snapshot.directory != nil else { return }
       let database = try Fixtures.database()
@@ -450,6 +452,11 @@
       try await Snapshot.capture("root-start-light", style: .light) {
         HardsetRootView(environment: environment, unit: .kilograms)
       }
+      // No surface or colour moved, so the record's hierarchy must survive on space alone when
+      // Increase Contrast collapses the palette's steps.
+      try await Snapshot.capture("root-start-dark-contrast", contrast: .high) {
+        HardsetRootView(environment: environment, unit: .kilograms)
+      }
       // The last-workout section leads with its volume at 72 pt; at accessibility3 the unit and the
       // ledger stack, and the screen scrolls, so the window is tall enough to hold all of it.
       try await Snapshot.capture(
@@ -460,16 +467,18 @@
     }
 
     /// The start screen with the most on it: a gym, two saved workouts (one up next, on the primary
-    /// Start; the other in "All workouts"), and the last workout. Tall, so the whole column is in
-    /// view, in both appearances and at an accessibility size.
+    /// Start; the other in "All workouts"), and the last workout as three stops. Tall, so the whole
+    /// column is in view, in both appearances, at an accessibility size and under Increase Contrast.
     @Test func startScreenWithSavedWorkouts() async throws {
       guard Snapshot.directory != nil else { return }
       let database = try Fixtures.database()
       let environment = HardsetEnvironment(database: database)
       try environment.catalog.seed()
       let gym = try environment.gyms.createGym(name: "Metroflex Gym")
+      // Titled, so the record's first stop draws the title with the date as its dim suffix; the
+      // untitled case above already covers the date leading as the title.
       let coordinator = try SessionCoordinator.start(
-        store: environment.logger, gymID: gym, plan: [], restAfterSet: nil
+        store: environment.logger, gymID: gym, title: "Upper A", plan: [], restAfterSet: nil
       )
       try Fixtures.logTwoSets(in: coordinator, catalog: environment.catalog)
       try coordinator.finish()
@@ -495,6 +504,11 @@
         HardsetRootView(environment: environment, unit: .kilograms)
       }
       try await Snapshot.capture("train-saved-light", size: tall, style: .light, settle: settle) {
+        HardsetRootView(environment: environment, unit: .kilograms)
+      }
+      try await Snapshot.capture(
+        "train-saved-dark-contrast", size: tall, contrast: .high, settle: settle
+      ) {
         HardsetRootView(environment: environment, unit: .kilograms)
       }
       try await Snapshot.capture(

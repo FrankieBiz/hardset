@@ -169,9 +169,13 @@ public struct StatLedger: View {
             .foregroundStyle(Tokens.Color.chalkDim)
         }
       }
-      Text(item.label)
-        .hardsetText(.caption)
-        .foregroundStyle(Tokens.Color.chalkDim)
+      // A caller that combines the caption with another line, as Train's record does, passes an
+      // empty label: the figure is still the monument, and its words live on the line below.
+      if !item.label.isEmpty {
+        Text(item.label)
+          .hardsetText(.caption)
+          .foregroundStyle(Tokens.Color.chalkDim)
+      }
     }
     .accessibilityElement(children: .combine)
   }
@@ -186,11 +190,15 @@ extension StatLedger.Item {
   /// The caption says what the sum adds up, in words `MachineLoadType` supplies from the machines
   /// the workout's working sets were on: loads are the machines' own labels, never a measured force
   /// at the handle, and with no machine in the workout it says only what the figure is.
+  /// - Parameter showsCaption: `false` leaves the label empty, for the one screen that combines
+  ///   the derivation with its counts line instead of drawing it under the figure. The figure, its
+  ///   unit word and its role do not change.
   public static func volume(
-    _ displayed: Double, unit: WeightUnit, loadTypes: Set<MachineLoadType> = []
+    _ displayed: Double, unit: WeightUnit, loadTypes: Set<MachineLoadType> = [],
+    showsCaption: Bool = true
   ) -> StatLedger.Item {
     StatLedger.Item(
-      label: MachineLoadType.volumeCaption(for: loadTypes),
+      label: showsCaption ? MachineLoadType.volumeCaption(for: loadTypes) : "",
       value: displayed.formatted(.number.precision(.fractionLength(0))),
       unit: "\(unit.abbreviation) volume")
   }

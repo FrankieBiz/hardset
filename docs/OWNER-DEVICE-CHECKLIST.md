@@ -72,7 +72,7 @@ physical iPhone, in the gym lighting where it matters.
 - [ ] **Volume.** Each muscle carries its own certainty; none speaks for the whole report. The
       88 pt weekly count has "Worked from" under it: it opens a line per movement that adds up to the
       figure, with warm-ups under "Left out", and says it is counted and not estimated.
-- [ ] **Train.** The last-workout card opens its receipt, and the "Worked from" beneath it opens a
+- [ ] **Train.** The last-workout block opens its receipt, and the "Worked from" beneath it opens a
       line per set (weight × reps = its volume) whose sum is the 72 pt figure, with warm-ups under
       "Left out". With no history the start screen draws no last-workout section.
 - [ ] **Train start.** One blue Start, in the same place with and without saved workouts; "All

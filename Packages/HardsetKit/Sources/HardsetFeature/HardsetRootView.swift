@@ -62,7 +62,7 @@ private nonisolated struct SavedWorkouts: Sendable {
   let templates: [WorkoutTemplate]
   let lastResult: WorkoutCard.LastResult?
   /// Whether "Repeat last workout" has a workout of the lifter's own to repeat. The start screen's
-  /// last-workout card counts every finished workout, an imported one included, so it cannot say.
+  /// last-workout block counts every finished workout, an imported one included, so it cannot say.
   let canRepeatLast: Bool
 }
 
@@ -118,7 +118,7 @@ public struct HardsetRootView: View {
   @State private var isChoosingGym = false
   @State private var isAddingGym = false
   @State private var isShowingSettings = false
-  /// The receipt of the last workout, open from the start screen's card.
+  /// The receipt of the last workout, open from the start screen's last-workout block.
   @State private var receiptSelection: LastWorkoutReceipt?
   /// Set when the open receipt changed saved data, so the start screen re-reads once it closes.
   @State private var receiptChanged = false
@@ -598,9 +598,11 @@ public struct HardsetRootView: View {
   /// filled in that the lifter has not recorded — with no history, the last-workout section is
   /// absent rather than a placeholder implying one.
   ///
-  /// Three things, top to bottom: the header with the gym under it, the one primary Start with
-  /// everything else behind "All workouts", and the last workout with its volume. The Start is the
-  /// first control in the column in every state, so it never moves.
+  /// Three things, top to bottom: the header with the gym tucked under it as one block, the one
+  /// primary Start with everything else behind "All workouts", and the last workout with its
+  /// volume. The Start is the first control in the column in every state, so it never moves. The
+  /// header and gym stay `snug` together; the Start follows at `loose`, so the title and the place
+  /// read as the context that qualifies it rather than as separate stops.
   ///
   /// The same screen while the workout is prepared: the header, already whole, and a quiet line
   /// where the Start will be. When the workout is ready the line goes and the gym and the controls
@@ -609,7 +611,7 @@ public struct HardsetRootView: View {
   /// screen at once, as it always has.
   private var startView: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.loose) {
         // The gym is the header's own line, as it is on the live session: where the lifter is is
         // context for the title, not a card of its own.
         VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
@@ -659,6 +661,9 @@ public struct HardsetRootView: View {
         .hardsetSheet()
       }
 
+      // No rule: the record is separated by `block` from this stack's spacing plus its own
+      // `section` above, 56 pt of composed space, so space does the work the hairline used to.
+      // The section adds that padding only when it is drawn, so no history leaves no gap.
       lastWorkoutSection
         .padding(.horizontal, Tokens.Spacing.loose)
     }
@@ -806,8 +811,9 @@ public struct HardsetRootView: View {
 
   private var lastWorkout: SessionSummary? { lastWorkoutSnapshot.value?.first }
 
-  /// The newest finished workout, as it was recorded, opening its receipt. The hairline above the
-  /// section is where it meets the start controls; nothing is boxed.
+  /// The newest finished workout, as it was recorded, opening its receipt. It is separated from the
+  /// start controls by the composed `section` plus `block` gap at the call site, with no drawn rule;
+  /// nothing is boxed.
   ///
   /// The receipt is a static record, so the section still cannot be mistaken for a plan to repeat.
   /// Duration appears only when the timeline is plausible — a forgotten session is not presented as
@@ -818,7 +824,6 @@ public struct HardsetRootView: View {
   @ViewBuilder private var lastWorkoutSection: some View {
     if let lastWorkout {
       VStack(alignment: .leading, spacing: Tokens.Spacing.regular) {
-        sectionRule
         SectionLabel("Last workout")
         Button {
           receiptSelection = LastWorkoutReceipt(id: lastWorkout.id)
@@ -845,6 +850,7 @@ public struct HardsetRootView: View {
           }
         }
       }
+      .padding(.top, Tokens.Spacing.section)
       .sheet(item: $volumeWorking) { presentation in
         WorkedFromSheet(account: presentation.account)
           .hardsetSheet()
@@ -875,14 +881,6 @@ public struct HardsetRootView: View {
     }
   }
 
-  /// The hairline that separates the last workout from the controls above it.
-  private var sectionRule: some View {
-    Rectangle()
-      .fill(Tokens.Color.hairline)
-      .frame(height: Tokens.Stroke.hairline)
-      .accessibilityHidden(true)
-  }
-
   private func lastWorkoutContent(_ summary: SessionSummary) -> some View {
     let title = summary.title.trimmingCharacters(in: .whitespacesAndNewlines)
     let date = Self.sessionDate(summary.timeline.startedAt)
@@ -892,17 +890,8 @@ public struct HardsetRootView: View {
       // Side by side at ordinary sizes; at accessibility sizes the duration drops under the
       // title instead of squeezing it into a narrow column.
       headerLayout {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
-          Text(title.isEmpty ? date : title)
-            .font(Tokens.Text.headline)
-            .foregroundStyle(Tokens.Color.chalk)
-          if !title.isEmpty {
-            Text(date)
-              .font(Tokens.Text.caption)
-              .foregroundStyle(Tokens.Color.chalkDim)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        titleRow(title: title, date: date)
+          .frame(maxWidth: .infinity, alignment: .leading)
 
         if let length = duration?.workoutLengthText {
           // The same length format the history list uses, so the two never disagree.
@@ -931,14 +920,15 @@ public struct HardsetRootView: View {
         // The volume leads when there is one, the screen's one monument: a sum of the loads and
         // reps the lifter logged, so it is a measurement and earns the size. It is the aside kind,
         // 72 pt and not 88: this screen's subject is starting a workout, and a number that
-        // outranked the Start button would make it harder to use. The counts are one quiet line
-        // under it, so nothing else on the screen competes with the one large figure. With no
-        // volume, as in a bodyweight session, there is nothing honest to lead with and the counts
-        // are the ledger. The movements are on the receipt the block opens.
+        // outranked the Start button would make it harder to use. Its derivation is not a third
+        // caption under it: it joins the counts on the one dim line below, so the record is three
+        // stops and nothing else competes with the one large figure. With no volume, as in a
+        // bodyweight session, there is nothing honest to lead with and the counts are the ledger.
+        // The movements are on the receipt the block opens.
         let ledger = ledgerItems(summary)
         if let volume = ledger.volume {
           StatLedger([], monument: volume, monumentKind: .aside)
-          Text(Self.countsLine(summary.volume))
+          Text(summary.volume.recordLine(loadTypes: summary.loadTypes))
             .font(Tokens.Text.label)
             .monospacedDigit()
             .foregroundStyle(Tokens.Color.chalkDim)
@@ -950,6 +940,45 @@ public struct HardsetRootView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
+  }
+
+  /// The record's first stop: the title in `headline`, the date as a dim `caption` suffix, and the
+  /// length trailing from `headerLayout`. At accessibility sizes the title and date stack so a long
+  /// title never squeezes the date into a truncated fragment; at ordinary sizes a title too wide for
+  /// 375 pt falls back to the same stack rather than clipping either word.
+  @ViewBuilder private func titleRow(title: String, date: String) -> some View {
+    if dynamicTypeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+        recordTitle(title: title, date: date)
+        if !title.isEmpty { recordDate(date) }
+      }
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.snug) {
+          recordTitle(title: title, date: date)
+          if !title.isEmpty { recordDate(date) }
+        }
+        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+          recordTitle(title: title, date: date)
+          if !title.isEmpty { recordDate(date) }
+        }
+      }
+    }
+  }
+
+  /// An untitled workout leads with its date, because the record has no other name.
+  private func recordTitle(title: String, date: String) -> some View {
+    Text(title.isEmpty ? date : title)
+      .font(Tokens.Text.headline)
+      .foregroundStyle(Tokens.Color.chalk)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func recordDate(_ date: String) -> some View {
+    Text(date)
+      .font(Tokens.Text.caption)
+      .foregroundStyle(Tokens.Color.chalkDim)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private var headerLayout: AnyLayout {
@@ -976,14 +1005,13 @@ public struct HardsetRootView: View {
     ]
     let displayed = unit.fromKilograms(volume.volumeKg).rounded()
     guard displayed > 0 else { return (counts, nil) }
-    return (counts, StatLedger.Item.volume(displayed, unit: unit, loadTypes: summary.loadTypes))
-  }
-
-  /// "6 working sets · 48 reps": the last workout's counts as one line under its volume.
-  private static func countsLine(_ volume: SessionVolume) -> String {
-    let sets = volume.workingSets == 1 ? "1 working set" : "\(volume.workingSets.formatted()) working sets"
-    let reps = volume.reps == 1 ? "1 rep" : "\(volume.reps.formatted()) reps"
-    return "\(sets) · \(reps)"
+    // The caption is not drawn under the monument; it joins the counts on the record's one dim
+    // line through `SessionVolume.recordLine`, so the derivation is not a separate stop.
+    return (
+      counts,
+      StatLedger.Item.volume(
+        displayed, unit: unit, loadTypes: summary.loadTypes, showsCaption: false)
+    )
   }
 
   /// "Thursday 5 November", with the year added only when it is not this year, so an old session

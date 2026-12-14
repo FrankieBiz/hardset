@@ -105,6 +105,43 @@ struct SessionVolumeTests {
   }
 }
 
+/// The last workout's record is three stops, and the third is one line: the counts and the
+/// derivation together. The facts are unchanged; only their tiers moved.
+@Suite("The last workout's record line")
+struct SessionVolumeRecordLineTests {
+  @Test("The counts are one stop, singular included")
+  func countsAreOneStop() {
+    #expect(
+      SessionVolume(workingSets: 1, warmupSets: 0, volumeKg: 800, reps: 8).countsLine
+        == "1 working set · 8 reps")
+    #expect(
+      SessionVolume(workingSets: 6, warmupSets: 0, volumeKg: 12_800, reps: 48).countsLine
+        == "6 working sets · 48 reps")
+    #expect(
+      SessionVolume(workingSets: 1, warmupSets: 0, volumeKg: 0, reps: 1).countsLine
+        == "1 working set · 1 rep")
+  }
+
+  @Test("The counts and the derivation share one line, verbatim")
+  func countsAndDerivationShareOneLine() {
+    let volume = SessionVolume(workingSets: 1, warmupSets: 0, volumeKg: 800, reps: 8)
+    #expect(volume.recordLine() == "1 working set · 8 reps · Sum of weight × reps.")
+    #expect(
+      volume.recordLine(loadTypes: [.unknown])
+        == "1 working set · 8 reps · Sum of weight × reps, as labelled on each machine.")
+    #expect(
+      volume.recordLine(loadTypes: [.plateLoaded])
+        == "1 working set · 8 reps · Sum of weight × reps, as the plates you added to each machine.")
+    #expect(
+      volume.recordLine(loadTypes: [.cable])
+        == "1 working set · 8 reps · Sum of weight × reps, as labelled on each machine's weight stack.")
+    // A mix is worded as `unknown`, which is true of all of them.
+    #expect(
+      volume.recordLine(loadTypes: [.cable, .plateLoaded])
+        == "1 working set · 8 reps · Sum of weight × reps, as labelled on each machine.")
+  }
+}
+
 @Suite("Durations render as clock time")
 struct DurationClockStringTests {
   @Test(
