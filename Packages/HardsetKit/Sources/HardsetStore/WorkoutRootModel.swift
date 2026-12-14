@@ -31,12 +31,15 @@ public final class WorkoutRootModel {
   private let restAfterSet: Duration?
   private let onStartRest: (Duration, RestMetadata) -> Void
   private let restPreferences: RestPreferences?
+  private let showsRIR: () -> Bool
   private let onCancelRest: () -> Void
   @ObservationIgnored private var preparation: Task<Void, Never>?
 
   /// - Parameters:
   ///   - restPreferences: Where each movement's last chosen rest is remembered, handed to every
   ///     workout this model starts or recovers. Without it no workout starts a rest of its own.
+  ///   - effortPreferences: Whether the optional reps-in-reserve field is offered, handed to every
+  ///     workout this model starts or recovers. Without it RIR is off and nothing records it.
   ///   - onCancelRest: Where a workout ending, or the lifter skipping the rest, sends the end of
   ///     the rest.
   public init(
@@ -44,6 +47,7 @@ public final class WorkoutRootModel {
     now: @escaping () -> Date = { Date() }, restAfterSet: Duration? = nil,
     onStartRest: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
     restPreferences: RestPreferences? = nil,
+    effortPreferences: EffortPreferences? = nil,
     onCancelRest: @escaping () -> Void = {}
   ) {
     self.logger = logger
@@ -53,6 +57,7 @@ public final class WorkoutRootModel {
     self.restAfterSet = restAfterSet
     self.onStartRest = onStartRest
     self.restPreferences = restPreferences
+    self.showsRIR = effortPreferences.map { preferences in { preferences.showsRIR } } ?? { false }
     self.onCancelRest = onCancelRest
   }
 
@@ -80,7 +85,8 @@ public final class WorkoutRootModel {
       try await catalog.loadCatalog(now: now())
       let recovered = try await SessionCoordinator.loadResume(
         store: logger, weightUnit: weightUnit, now: now, restAfterSet: restAfterSet,
-        onStartRest: onStartRest, restPreferences: restPreferences, onCancelRest: onCancelRest
+        onStartRest: onStartRest, restPreferences: restPreferences,
+        showsRIR: showsRIR, onCancelRest: onCancelRest
       )
       let selection = try await gyms.loadSelection()
       try Task.checkCancellation()
@@ -99,7 +105,7 @@ public final class WorkoutRootModel {
     coordinator = try SessionCoordinator.start(
       store: logger, gymID: selectedGym, plan: [], now: now,
       restAfterSet: restAfterSet, onStartRest: onStartRest,
-      restPreferences: restPreferences, onCancelRest: onCancelRest
+      restPreferences: restPreferences, showsRIR: showsRIR, onCancelRest: onCancelRest
     )
   }
 
@@ -133,7 +139,7 @@ public final class WorkoutRootModel {
       store: logger, gymID: selectedGym, title: template.name, plan: plan,
       templateID: template.id, weightUnit: unit, now: now,
       restAfterSet: restAfterSet, onStartRest: onStartRest,
-      restPreferences: restPreferences, onCancelRest: onCancelRest
+      restPreferences: restPreferences, showsRIR: showsRIR, onCancelRest: onCancelRest
     )
     coordinator = started
     for exercise in template.exercises {
@@ -171,7 +177,7 @@ public final class WorkoutRootModel {
       store: logger, gymID: selectedGym, title: last.title, plan: plan,
       templateID: last.templateID, weightUnit: unit, now: now,
       restAfterSet: restAfterSet, onStartRest: onStartRest,
-      restPreferences: restPreferences, onCancelRest: onCancelRest
+      restPreferences: restPreferences, showsRIR: showsRIR, onCancelRest: onCancelRest
     )
   }
 

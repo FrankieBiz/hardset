@@ -55,6 +55,7 @@ public struct SessionView: View {
   private let onExplainRecords: (() -> Void)?
   private let recordsWorkingError: String?
   private let showsCorrectionHint: Bool
+  private let showsRIR: Bool
   private let onCorrectionHintShown: (() -> Void)?
   private let onDismissCorrectionHint: (() -> Void)?
   private let onFinish: () -> Void
@@ -149,6 +150,8 @@ public struct SessionView: View {
   ///   so the line does not vanish the moment it is noted.
   /// - Parameter onDismissCorrectionHint: Called when the lifter dismisses the hint, and when they
   ///   open a saved figure to correct it, which is the thing the hint was about.
+  /// - Parameter showsRIR: Offers the optional reps-in-reserve field on each row. Off unless the
+  ///   lifter turned it on in Settings, and only ever display-only.
   /// - Parameter onFinishAt: Finishes at a given instant; offered with the last set's time when
   ///   the workout is stale.
   /// - Parameter onDiscard: Deletes the workout. Always behind a confirmation.
@@ -190,6 +193,7 @@ public struct SessionView: View {
     onExplainRecords: (() -> Void)? = nil,
     recordsWorkingError: String? = nil,
     showsCorrectionHint: Bool = false,
+    showsRIR: Bool = false,
     onCorrectionHintShown: (() -> Void)? = nil,
     onDismissCorrectionHint: (() -> Void)? = nil,
     onFinish: @escaping () -> Void = {},
@@ -233,6 +237,7 @@ public struct SessionView: View {
     self.onExplainRecords = onExplainRecords
     self.recordsWorkingError = recordsWorkingError
     self.showsCorrectionHint = showsCorrectionHint
+    self.showsRIR = showsRIR
     self.onCorrectionHintShown = onCorrectionHintShown
     self.onDismissCorrectionHint = onDismissCorrectionHint
     self.onFinish = onFinish
@@ -738,6 +743,7 @@ public struct SessionView: View {
       accentedSlotID: accentSlotID,
       entryTargetSlotID: entryTargetSlotID,
       allowsCorrection: onCorrectSet != nil,
+      showsRIR: showsRIR,
       editingSlotID: editsThisCard ? keypad?.slotID : nil,
       editingField: editsThisCard ? keypad?.field : nil,
       editingText: editingText,
@@ -1783,7 +1789,7 @@ public struct SessionView: View {
       let slot = exercise.slots[slotIndex]
       ExerciseSetRow(
         exercise: exercise, slot: $exercises[exerciseIndex].slots[slotIndex], unit: unit,
-        accentOverride: false, allowsCorrection: onCorrectSet != nil,
+        accentOverride: false, allowsCorrection: onCorrectSet != nil, showsRIR: showsRIR,
         editingField: target.field, editingText: keypadBuffer.displayText,
         onLog: { logFromRow(target.exerciseID, slot) },
         onBeginEditing: { field in

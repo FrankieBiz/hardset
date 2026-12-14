@@ -23,6 +23,9 @@ import SwiftUI
 @MainActor
 public struct SettingsSheet: View {
   @Binding private var useImperial: Bool
+  /// Whether the logger offers the optional effort report. A device display choice, not training
+  /// data, so it is stored in the same defaults as the unit and never synchronized.
+  @AppStorage(EffortPreferences.showsRIRKey) private var showsRIR = false
   /// Which disclosure is open. One optional rather than a flag per row, so two can never be asked
   /// to present at once.
   @State private var disclosure: Disclosure?
@@ -58,6 +61,7 @@ public struct SettingsSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: Tokens.Spacing.block) {
           unitsSection
+          effortSection
           // Where the workouts live, then how to take a copy: on a local-only build the export is
           // the only copy off this phone, so it sits near the top, above anything optional.
           if let sync { syncSection(sync) }
@@ -159,6 +163,43 @@ public struct SettingsSheet: View {
       .foregroundStyle(Tokens.Color.chalkDim)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Tokens.Spacing.tight)
+    }
+  }
+
+  // MARK: - Effort
+
+  /// Reps in reserve is a report a lifter may not want to make, so it is off until asked for. It is
+  /// recorded with the set and shown beside it, and nothing is computed from it; the caption says
+  /// both, because an optional number that silently moved estimates would be worse than no field.
+  private var effortSection: some View {
+    VStack(alignment: .leading, spacing: Tokens.Spacing.snug) {
+      SectionLabel("Logging")
+
+      Toggle(isOn: $showsRIR) {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.hairline) {
+          Text("Reps in reserve")
+            .font(Tokens.Text.headline)
+            .foregroundStyle(Tokens.Color.chalk)
+          Text(
+            "Adds an optional 0 to 4+ field to each set, for how many reps were left in the "
+              + "tank. It is shown beside the set and never changes a target, estimate or record."
+          )
+          .font(Tokens.Text.caption)
+          .foregroundStyle(Tokens.Color.chalkDim)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .tint(Tokens.Color.plateBlue)
+      .padding(Tokens.Spacing.loose)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .hardsetCard()
+      .accessibilityHint("Shows the optional reps in reserve field on each set.")
+
+      Text("The choice is kept on this phone. Recorded reports stay with their sets either way.")
+        .font(Tokens.Text.provenance)
+        .foregroundStyle(Tokens.Color.chalkDim)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Tokens.Spacing.tight)
     }
   }
 

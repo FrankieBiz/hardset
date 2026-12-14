@@ -19,7 +19,7 @@
       switch section {
       case .logControl: 780
       case .fields: 760
-      case .rows: 3000
+      case .rows: 3400
       }
     }
 

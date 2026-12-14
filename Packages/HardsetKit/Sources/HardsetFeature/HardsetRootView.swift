@@ -204,6 +204,7 @@ public struct HardsetRootView: View {
       restAfterSet: restAfterSet,
       onStartRest: { duration, metadata in hooks.start(duration, metadata) },
       restPreferences: RestPreferences(),
+      effortPreferences: EffortPreferences(),
       onCancelRest: { hooks.cancel() }
     ))
   }

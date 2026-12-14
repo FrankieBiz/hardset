@@ -192,6 +192,8 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
     public let setID: SetID
     public let weightKg: Double
     public let reps: Int
+    /// The optional effort report recorded with the set, read back from `loggedSets.rpe`.
+    public let rir: RIR?
     public let isWarmup: Bool
     public let machineID: MachineID?
     public let completedAt: Date
@@ -200,6 +202,7 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
       setID: SetID,
       weightKg: Double,
       reps: Int,
+      rir: RIR? = nil,
       isWarmup: Bool,
       machineID: MachineID? = nil,
       completedAt: Date = Date(timeIntervalSince1970: 0)
@@ -207,6 +210,7 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
       self.setID = setID
       self.weightKg = weightKg
       self.reps = reps
+      self.rir = rir
       self.isWarmup = isWarmup
       self.machineID = machineID
       self.completedAt = completedAt
@@ -258,7 +262,8 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
     slots.reserveCapacity(loggedSets.count)
     for logged in loggedSets {
       let slot = SetSlot(
-        draft: SetEntryDraft(weightKg: logged.weightKg, reps: logged.reps),
+        draft: SetEntryDraft(
+          weightKg: logged.weightKg, reps: logged.reps, rir: logged.rir),
         isWarmup: logged.isWarmup,
         loggedSetID: logged.setID,
         loggedMachineID: logged.machineID,
@@ -564,7 +569,8 @@ public struct ExerciseLogState: Hashable, Sendable, Identifiable {
   /// time and its write identity, and only the two figures change. What the next row opens at and
   /// what the row is compared with follow the corrected figures, because the values captured at
   /// the save are replaced by them. The draft's suggestion and target, which say where the row's
-  /// numbers first came from, are left alone.
+  /// numbers first came from, are left alone, as is its optional RIR report: that feature is
+  /// display-only and a weight-or-reps correction never rewrites it.
   ///
   /// Returns `false`, and changes nothing, for an unknown or unlogged row, and for a draft that is
   /// not a complete set: the same predicate that gates writing one.

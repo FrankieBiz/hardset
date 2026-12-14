@@ -255,6 +255,26 @@ private struct RowStates: View {
             draft(40, 9), ordinal: 1, isLogged: true, previous: setRowPrior(40, 10),
             onUndo: {}, onEdit: {})
         }
+        // Reps in reserve is off by default, so the first two samples are identical. The field
+        // appears only when Settings offers it, and a saved report is display-only.
+        setRowSample("RIR off: no field beside the set, exactly as before") {
+          row(draft(100, 8), ordinal: 1, previous: setRowPrior(100, 8), editable: true)
+        }
+        setRowSample("RIR offered, not yet reported: a quiet menu") {
+          row(
+            draft(100, 8), ordinal: 1, previous: setRowPrior(100, 8), showsRIR: true,
+            editable: true)
+        }
+        setRowSample("RIR recorded: display-only beside the saved set") {
+          row(
+            draft(100, 8, rir: .two), ordinal: 1, isLogged: true, previous: setRowPrior(100, 8),
+            showsRIR: true, onUndo: {}, onEdit: {})
+        }
+        setRowSample("RIR 4+: the open-ended report") {
+          row(
+            draft(100, 8, rir: .fourOrMore), ordinal: 1, isLogged: true,
+            previous: setRowPrior(100, 8), showsRIR: true, onUndo: {}, onEdit: {})
+        }
       }
     }
   }
@@ -269,8 +289,8 @@ private struct RowStates: View {
 
   private var blank: SetEntryDraft { SetEntryDraft(suggestion: nil) }
 
-  private func draft(_ weightKg: Double, _ reps: Int) -> SetEntryDraft {
-    SetEntryDraft(weightKg: weightKg, reps: reps)
+  private func draft(_ weightKg: Double, _ reps: Int, rir: RIR? = nil) -> SetEntryDraft {
+    SetEntryDraft(weightKg: weightKg, reps: reps, rir: rir)
   }
 
   private func row(
@@ -284,6 +304,7 @@ private struct RowStates: View {
     previous: PriorSetRecord? = nil,
     priorNote: String? = nil,
     comparison: SetComparison? = nil,
+    showsRIR: Bool = false,
     editingField: SetRowField? = nil,
     editingText: String? = nil,
     editable: Bool = false,
@@ -296,6 +317,7 @@ private struct RowStates: View {
       isWarmup: isWarmup,
       isLogged: isLogged,
       isNext: isNext,
+      showsRIR: showsRIR,
       unit: unit,
       machineIncrementKg: increment,
       previous: previous,

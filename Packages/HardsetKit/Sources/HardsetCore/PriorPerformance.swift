@@ -102,6 +102,12 @@ public struct PriorPerformanceSnapshot: Hashable, Sendable {
 public struct SetEntryDraft: Hashable, Sendable {
   public var weightKg: Double?
   public var reps: Int?
+  /// The optional reps-in-reserve report for this set.
+  ///
+  /// Hidden behind the Settings preference and never required. It is recorded in the existing
+  /// `loggedSets.rpe` column when the set is written, and is otherwise display-only: `resolved()`
+  /// and every estimate, target and record ignore it.
+  public var rir: RIR?
   /// What history suggested, retained so the UI can show "same as last time" affordances.
   public let suggestion: PriorSetRecord?
   /// The double-progression target this row was prefilled with, when it was. Kept apart from
@@ -114,6 +120,7 @@ public struct SetEntryDraft: Hashable, Sendable {
     self.target = nil
     self.weightKg = suggestion?.weightKg
     self.reps = suggestion?.reps
+    self.rir = nil
   }
 
   /// Seeds the draft with a target as an actual value, so a lifter who hits it logs in one tap.
@@ -123,13 +130,17 @@ public struct SetEntryDraft: Hashable, Sendable {
     self.target = target
     self.weightKg = target.weightKg
     self.reps = target.reps
+    self.rir = nil
   }
 
-  public init(weightKg: Double?, reps: Int?, suggestion: PriorSetRecord? = nil) {
+  public init(
+    weightKg: Double?, reps: Int?, suggestion: PriorSetRecord? = nil, rir: RIR? = nil
+  ) {
     self.weightKg = weightKg
     self.reps = reps
     self.suggestion = suggestion
     self.target = nil
+    self.rir = rir
   }
 
   /// True only when both fields hold a real, usable value. Bind the log control's
