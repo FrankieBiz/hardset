@@ -660,11 +660,11 @@ public struct HardsetRootView: View {
         .hardsetSheet()
       }
 
-      // No rule: the record is separated by `block` from this stack's spacing plus `section`
-      // here, 56 pt of composed space, so space does the work the hairline used to.
+      // No rule: the record is separated by `block` from this stack's spacing plus its own
+      // `section` above, 56 pt of composed space, so space does the work the hairline used to.
+      // The section adds that padding only when it is drawn, so no history leaves no gap.
       lastWorkoutSection
         .padding(.horizontal, Tokens.Spacing.loose)
-        .padding(.top, Tokens.Spacing.section)
     }
   }
 
@@ -849,6 +849,7 @@ public struct HardsetRootView: View {
           }
         }
       }
+      .padding(.top, Tokens.Spacing.section)
       .sheet(item: $volumeWorking) { presentation in
         WorkedFromSheet(account: presentation.account)
           .hardsetSheet()
