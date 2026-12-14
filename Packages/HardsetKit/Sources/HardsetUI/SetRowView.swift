@@ -58,6 +58,7 @@ public struct SetRowView: View {
   private let allowsCorrection: Bool
   private let isSeparated: Bool
   private let showsInlineLabels: Bool
+  private let showsRIR: Bool
   private let unit: WeightUnit
   private let machineIncrementKg: Double?
   private let previous: PriorSetRecord?
@@ -118,6 +119,7 @@ public struct SetRowView: View {
     allowsCorrection: Bool = false,
     isSeparated: Bool = false,
     showsInlineLabels: Bool = true,
+    showsRIR: Bool = false,
     unit: WeightUnit,
     machineIncrementKg: Double? = nil,
     previous: PriorSetRecord? = nil,
@@ -141,6 +143,7 @@ public struct SetRowView: View {
     self.allowsCorrection = allowsCorrection
     self.isSeparated = isSeparated
     self.showsInlineLabels = showsInlineLabels
+    self.showsRIR = showsRIR
     self.unit = unit
     self.machineIncrementKg = machineIncrementKg
     self.previous = previous
@@ -178,12 +181,14 @@ public struct SetRowView: View {
         VStack(spacing: Tokens.Spacing.snug) {
           stackedLayout
           targetOrBeatMark
+          rirControl
           inlineAdjusters
         }
       } else {
         VStack(spacing: Tokens.Spacing.snug) {
           rowLayout
           targetOrBeatMark
+          rirControl
           inlineAdjusters
         }
       }
@@ -242,6 +247,16 @@ public struct SetRowView: View {
         if let onBeginEditing {
           Button("Edit weight") { onBeginEditing(.weight) }
           Button("Edit reps") { onBeginEditing(.reps) }
+        }
+        if showsRIR {
+          ForEach(RIR.values, id: \.self) { value in
+            if let rir = RIR(value: value) {
+              Button(rir.label) { draft.rir = rir }
+            }
+          }
+          if draft.rir != nil {
+            Button("Clear RIR") { draft.rir = nil }
+          }
         }
         if let step = machineIncrementKg, step.isFinite, step > 0 {
           Button("Increase load by one machine step") { adjustLoad(by: step) }
@@ -378,6 +393,63 @@ public struct SetRowView: View {
       beatMark(comparison)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, markInset)
+    }
+  }
+
+  /// The optional effort report, under the figures. Off unless the lifter turned it on in Settings.
+  ///
+  /// An unsaved row offers the five whole answers as a menu. A saved row states what was recorded
+  /// and offers no control: RIR is display-only, so revising it is undo-and-log rather than a
+  /// correction the app invents. The menu is hidden from VoiceOver because the row is one
+  /// accessibility element; the same answers are named custom actions on it instead.
+  @ViewBuilder private var rirControl: some View {
+    if showsRIR {
+      if isLogged {
+        if let rir = draft.rir {
+          Text(rir.label)
+            .hardsetText(.caption, weight: .semibold)
+            .monospacedDigit()
+            .foregroundStyle(Tokens.Color.chalkDim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, markInset)
+        }
+      } else {
+        Menu {
+          ForEach(RIR.values, id: \.self) { value in
+            if let rir = RIR(value: value) {
+              Button {
+                draft.rir = rir
+              } label: {
+                if draft.rir == rir {
+                  Label(rir.optionLabel, systemImage: "checkmark")
+                } else {
+                  Text(rir.optionLabel)
+                }
+              }
+              .accessibilityLabel(rir.spokenLabel)
+            }
+          }
+          if draft.rir != nil {
+            Divider()
+            Button("Clear") { draft.rir = nil }
+          }
+        } label: {
+          HStack(spacing: Tokens.Spacing.tight) {
+            Text(draft.rir?.label ?? "RIR")
+            Image(systemName: "chevron.up.chevron.down")
+              .font(.system(size: 9, weight: .semibold))
+              .accessibilityHidden(true)
+          }
+          .hardsetText(.caption, weight: .semibold)
+          .monospacedDigit()
+          .foregroundStyle(draft.rir == nil ? Tokens.Color.chalkDim : Tokens.Color.chalk)
+          .frame(minHeight: Tokens.minimumTapTarget)
+          .contentShape(Rectangle())
+        }
+        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, markInset)
+      }
     }
   }
 
@@ -611,6 +683,7 @@ public struct SetRowView: View {
       )
     }
     if let priorNote { parts.append(priorNote) }
+    if showsRIR, let rir = draft.rir { parts.append(rir.spokenLabel) }
     // What the numbers came from, or how they went, said once and in the same words as the mark.
     if !isLogged, let target = draft.target { parts.append(target.spokenLabel(in: unit)) }
     if isLogged, let comparison { parts.append(comparison.spokenLabel(in: unit)) }

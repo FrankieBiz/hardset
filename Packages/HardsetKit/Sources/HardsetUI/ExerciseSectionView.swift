@@ -23,6 +23,7 @@ public struct ExerciseSectionView: View {
   private let entryTargetSlotID: UUID?
   private let decidesAccent: Bool
   private let allowsCorrection: Bool
+  private let showsRIR: Bool
   private let editingSlotID: UUID?
   private let editingField: SetRowField?
   private let editingText: String?
@@ -83,6 +84,7 @@ public struct ExerciseSectionView: View {
     accentedSlotID: UUID? = nil,
     entryTargetSlotID: UUID? = nil,
     allowsCorrection: Bool = false,
+    showsRIR: Bool = false,
     editingSlotID: UUID? = nil,
     editingField: SetRowField? = nil,
     editingText: String? = nil,
@@ -108,6 +110,7 @@ public struct ExerciseSectionView: View {
     self.accentedSlotID = accentedSlotID
     self.entryTargetSlotID = entryTargetSlotID
     self.allowsCorrection = allowsCorrection
+    self.showsRIR = showsRIR
     self.editingSlotID = editingSlotID
     self.editingField = editingField
     self.editingText = editingText
@@ -149,6 +152,7 @@ public struct ExerciseSectionView: View {
                 isEntryTarget: slot.id == entryTargetSlotID,
                 allowsCorrection: allowsCorrection,
                 isSeparated: slot.id != state.slots.first?.id,
+                showsRIR: showsRIR,
                 editingField: isEditingRow ? editingField : nil,
                 editingText: isEditingRow ? editingText : nil,
                 onLog: { onLogSet(slot) },
@@ -627,6 +631,7 @@ struct ExerciseSetRow: View {
   var isEntryTarget = false
   var allowsCorrection = false
   var isSeparated = false
+  var showsRIR = false
   var editingField: SetRowField? = nil
   var editingText: String? = nil
   let onLog: () -> Void
@@ -644,7 +649,7 @@ struct ExerciseSetRow: View {
       isNext: slot.id == exercise.nextUnloggedSlotID,
       accentOverride: accentOverride, isEntryTarget: isEntryTarget,
       allowsCorrection: allowsCorrection,
-      isSeparated: isSeparated, showsInlineLabels: false, unit: unit,
+      isSeparated: isSeparated, showsInlineLabels: false, showsRIR: showsRIR, unit: unit,
       machineIncrementKg: exercise.machineIncrementKg,
       previous: exercise.previousSet(forSlotID: slot.id), priorNote: nil,
       comparison: exercise.comparison(forSlotID: slot.id),

@@ -105,6 +105,7 @@ public final class SessionCoordinator {
   private let restAfterSet: Duration?
   private let onStartRest: (Duration, RestMetadata) -> Void
   private let restPreferences: RestPreferences?
+  private let showsRIR: () -> Bool
   private let onCancelRest: () -> Void
 
   /// - Parameters:
@@ -117,6 +118,9 @@ public final class SessionCoordinator {
   ///     set starts the rest the lifter last chose for its movement: the app's own path. Without it,
   ///     only what is chosen during this workout is remembered.
   ///   - onCancelRest: Where the end of a rest goes: skipping it, and the workout closing.
+  ///   - showsRIR: Whether the optional reps-in-reserve report is recorded with a set. Read at the
+  ///     moment of the write, so turning the device preference off stops new reports without
+  ///     touching what is already stored. Defaults to off, which writes nothing.
   /// The gym this session is at, when one is known.
   ///
   /// Retained rather than re-read per render: the machine picker needs it to offer the rest of the
@@ -136,6 +140,7 @@ public final class SessionCoordinator {
     restAfterSet: Duration? = nil,
     onStartRest: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
     restPreferences: RestPreferences? = nil,
+    showsRIR: @escaping () -> Bool = { false },
     onCancelRest: @escaping () -> Void = {}
   ) {
     self.store = store
@@ -147,6 +152,7 @@ public final class SessionCoordinator {
     self.restAfterSet = restAfterSet
     self.onStartRest = onStartRest
     self.restPreferences = restPreferences
+    self.showsRIR = showsRIR
     self.onCancelRest = onCancelRest
     refreshSavedSummary()
     refreshRememberedRest()
@@ -167,6 +173,7 @@ public final class SessionCoordinator {
     restAfterSet: Duration? = nil,
     onStartRest: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
     restPreferences: RestPreferences? = nil,
+    showsRIR: @escaping () -> Bool = { false },
     onCancelRest: @escaping () -> Void = {}
   ) throws -> SessionCoordinator {
     let startedAt = now()
@@ -215,6 +222,7 @@ public final class SessionCoordinator {
       restAfterSet: restAfterSet,
       onStartRest: onStartRest,
       restPreferences: restPreferences,
+      showsRIR: showsRIR,
       onCancelRest: onCancelRest
     )
     coordinator.planRowIDs = rowIDs
@@ -237,12 +245,14 @@ public final class SessionCoordinator {
     restAfterSet: Duration? = nil,
     onStartRest: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
     restPreferences: RestPreferences? = nil,
+    showsRIR: @escaping () -> Bool = { false },
     onCancelRest: @escaping () -> Void = {}
   ) throws -> SessionCoordinator? {
     guard let recovery = try store.recoverySnapshot(asOf: now()) else { return nil }
     return restore(
       recovery, store: store, weightUnit: weightUnit, now: now, restAfterSet: restAfterSet,
-      onStartRest: onStartRest, restPreferences: restPreferences, onCancelRest: onCancelRest)
+      onStartRest: onStartRest, restPreferences: restPreferences,
+      showsRIR: showsRIR, onCancelRest: onCancelRest)
   }
 
   /// Asynchronously reads the complete recovery snapshot, then builds actor-owned state.
@@ -253,20 +263,23 @@ public final class SessionCoordinator {
     restAfterSet: Duration? = nil,
     onStartRest: @escaping (Duration, RestMetadata) -> Void = { _, _ in },
     restPreferences: RestPreferences? = nil,
+    showsRIR: @escaping () -> Bool = { false },
     onCancelRest: @escaping () -> Void = {}
   ) async throws -> SessionCoordinator? {
     guard let recovery = try await store.loadRecoverySnapshot(asOf: now()) else { return nil }
     try Task.checkCancellation()
     return restore(
       recovery, store: store, weightUnit: weightUnit, now: now, restAfterSet: restAfterSet,
-      onStartRest: onStartRest, restPreferences: restPreferences, onCancelRest: onCancelRest)
+      onStartRest: onStartRest, restPreferences: restPreferences,
+      showsRIR: showsRIR, onCancelRest: onCancelRest)
   }
 
   private static func restore(
     _ recovery: SessionRecoverySnapshot, store: LoggerStore, weightUnit: WeightUnit,
     now: @escaping () -> Date, restAfterSet: Duration?,
     onStartRest: @escaping (Duration, RestMetadata) -> Void,
-    restPreferences: RestPreferences?, onCancelRest: @escaping () -> Void
+    restPreferences: RestPreferences?, showsRIR: @escaping () -> Bool,
+    onCancelRest: @escaping () -> Void
   ) -> SessionCoordinator {
     let session = recovery.session
     let planned = recovery.planned
@@ -312,7 +325,8 @@ public final class SessionCoordinator {
         }
         .map {
           ExerciseLogState.LoggedSetSummary(
-            setID: $0.id, weightKg: $0.weightKg, reps: $0.reps, isWarmup: $0.isWarmup,
+            setID: $0.id, weightKg: $0.weightKg, reps: $0.reps,
+            rir: RIR(storedValue: $0.rpe), isWarmup: $0.isWarmup,
             machineID: $0.machineID, completedAt: $0.completedAt
           )
         }
@@ -350,6 +364,7 @@ public final class SessionCoordinator {
       restAfterSet: restAfterSet,
       onStartRest: onStartRest,
       restPreferences: restPreferences,
+      showsRIR: showsRIR,
       onCancelRest: onCancelRest
     )
     coordinator.planRowIDs = rowIDs
@@ -498,6 +513,10 @@ public final class SessionCoordinator {
         // slots are renumbered, so a slot-index ordinal reissues one that is already taken.
         setOrdinal: nil,
         isWarmup: slot.isWarmup,
+        // RIR shares the existing `rpe` column. It is written only while the device preference
+        // offers the field, and read back for display only; no estimate, target or record below
+        // reads it.
+        rpe: showsRIR() ? slot.draft.rir?.storedValue : nil,
         recordIncrement: exercise.machineIncrementKg,
         at: completedAt
       )

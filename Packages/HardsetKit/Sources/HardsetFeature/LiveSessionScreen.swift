@@ -106,6 +106,9 @@ public struct LiveSessionScreen: View {
   @State private var correctionHintOwed: Bool
   private let hints: HintPreferences
   private let unit: WeightUnit
+  /// Whether the optional effort field is offered. A device display choice: turning it off hides
+  /// the field and stops it being recorded, and never touches what is already stored.
+  @AppStorage(EffortPreferences.showsRIRKey) private var showsRIR = false
   private let hooks: RestTimerHooks
   private let catalog: CatalogSeeder?
   private let gyms: GymStore?
@@ -226,6 +229,7 @@ public struct LiveSessionScreen: View {
       onExplainRecords: progression == nil ? nil : { showRecordWorking() },
       recordsWorkingError: recordsWorkingError,
       showsCorrectionHint: correctionHintOwed,
+      showsRIR: showsRIR,
       // Spent when it is drawn, not when it is dismissed, so a lifter who never taps "Got it" is
       // still told once and no more.
       onCorrectionHintShown: { hints.markSeen(.correctSavedSet) },
